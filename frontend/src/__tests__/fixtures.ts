@@ -122,6 +122,7 @@ export function ingestRun(overrides: Partial<ProgressRun> = {}): ProgressRun {
     stalled: false,
     eta_seconds: 1318,
     card_removable: false,
+    card_unmounts: true,
     ...overrides,
   }
 }
@@ -146,6 +147,7 @@ export function analysisRun(overrides: Partial<ProgressRun> = {}): ProgressRun {
     files_per_second: 1.56,
     eta_seconds: 336,
     card_removable: null,
+    card_unmounts: null,
     ...overrides,
   }
 }

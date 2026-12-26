@@ -148,7 +148,8 @@ export interface ReadyToEdit {
   of: number
   /** Not ready, and not tried again by the server itself. */
   given_up: number
-  /** The end of the quiet hours, with the offset of their zone, while they hold up the rest. */
+  /** The end of the quiet hours, with the offset of their zone, while they last: also with nothing
+   *  left to prepare, for each answer reads the dataset. */
   waits_until: string | null
   /** Why the rest waits until a person does something. */
   held_up_by: 'no_room' | 'program' | 'not_started' | null
@@ -391,8 +392,8 @@ export interface ShotEdit {
   frame?: { width: number; height: number } | null
   /** The presets that this photo can have, by name. */
   presets: string[]
-  /** Why there are none: no RAW, or no preset was fitted to its camera. */
-  presets_off: 'no_raw' | 'no_preset_fits' | null
+  /** Why there are none: no RAW, no preset was fitted to its camera, or their LUTs are damaged. */
+  presets_off: 'no_raw' | 'no_preset_fits' | 'damaged' | null
   /** The edit has a preset that is not in `presets` any more. */
   preset_missing: boolean
 }
@@ -694,6 +695,8 @@ export interface ProgressRun {
   eta_seconds: number | null
   /** Null for an analysis. True once the card script is done with the card. */
   card_removable: boolean | null
+  /** Null for an analysis. True when the card script unmounts this card as the copy ends. */
+  card_unmounts: boolean | null
 }
 
 /**

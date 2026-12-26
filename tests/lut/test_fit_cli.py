@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from image_roll.cli import main
 from image_roll.config import ENV_PHOTOS_ROOT
 from image_roll.lut import cli
 from image_roll.lut import folder as folder_module
+from image_roll.lut.exports import Exports, read_all_exports
 from image_roll.lut.folder import judge_folder
 from image_roll.lut.matching import CHART_NAME, UNTOUCHED, read_fitted, record_path
 from image_roll.lut.own_change import Change
@@ -252,6 +254,42 @@ def test_a_file_that_is_no_photos_export_is_named(
     assert unjudged["P2-Edit.tif"] == "No RAW file has its name."
     assert "was not exported" in unjudged["P2"]
     assert "P4.tif: it is in no preset's folder" in capsys.readouterr().err
+
+
+#: A folder named with the byte 0xFF, as Python reads it. Linux allows such a name.
+NO_TEXT = "Bad\udcff"
+
+
+def test_a_folder_name_that_is_no_text_stops_nothing(
+    mine: Shoot, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: Any
+) -> None:
+    """macOS refuses such a file name, so there the name is put on what was read, and the LUT is
+    not written. ``capsys`` encodes strictly, as a UTF-8 terminal does."""
+    write_tiff(mine.exports / "P4.tif", develop(scene(9)))
+    (mine.exports / "Warm" / "P2.tif").unlink()
+    try:
+        (mine.exports / "Warm").rename(mine.exports / NO_TEXT)
+    except OSError:
+
+        def renamed(exports: Path, photos: Sequence[str]) -> list[Exports]:
+            found = read_all_exports(exports, photos)
+            for each in found:
+                each.name = each.name and NO_TEXT
+            return found
+
+        monkeypatch.setattr(cli, "read_all_exports", renamed)
+        monkeypatch.setattr(cli, "write_fitted", lambda path, fitted: None)
+    monkeypatch.setattr(cli, "find_strays", lambda folder, names: [folder / f"{NO_TEXT}.tif"])
+
+    assert fit(mine, tmp_path / "luts") == 1
+
+    said = capsys.readouterr()
+    assert "\nBad\ufffd\n" in said.out
+    assert "Bad\ufffd: passes. 1 of 6 photos do not pass, and 1 may." in said.out
+    assert f"{cube_of('Bad\ufffd')}, from 5 photos." in said.out
+    assert "Bad\ufffd.tif: it is in no preset's folder." in said.err
+    # The report keeps the name itself, as JSON can.
+    assert verdicts(tmp_path / "luts")[NO_TEXT]["verdict"] == "passes"
 
 
 def test_files_already_there_are_kept_unless_told(

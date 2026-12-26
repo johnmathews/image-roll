@@ -9,7 +9,7 @@ record of the camera and the recipe it holds for. They are only read here.
 from __future__ import annotations
 
 import logging
-from collections.abc import Container, Iterable, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -26,6 +26,7 @@ from image_roll.catalogue.edit import (
 from image_roll.catalogue.models import FileRecord, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.finished.freeze import changes_the_photo
 from image_roll.presets.errors import LutsNotReadError
 from image_roll.presets.fitted import Luts, camera_named, look_up
 from image_roll.render.camera import camera_picture
@@ -38,8 +39,11 @@ type Json = dict[str, Any]
 #: Why a photo can have no preset.
 NO_RAW = "no_raw"
 NO_PRESET_FITS = "no_preset_fits"
+DAMAGED = "damaged"
 #: The EXIF orientations that swap the width and the height.
 _QUARTER_TURNS = frozenset({5, 6, 7, 8})
+
+_NO_LUTS = Luts({}, {})
 
 logger = logging.getLogger(__name__)
 
@@ -125,15 +129,17 @@ def edit_json(
     if found is None:
         return None
     document = edit or NO_EDIT
-    presets: list[str] = []
-    known, off = True, None
+    luts, known = _NO_LUTS, True
     try:
-        presets = _presets_for(settings, shot, found)
+        if found.raw is not None:
+            luts = fits(settings, shot, found.raw)
     except LutsNotReadError as error:
         logger.warning("the presets of shot %d are not known: %s", shot.id, error)
         known = False
+    presets = names_of(luts.fitted)
+    off = None
     if known and not presets:
-        off = NO_RAW if found.raw is None else NO_PRESET_FITS
+        off = NO_RAW if found.raw is None else _why_none(luts)
     frame = frame_of_shot(settings, roll, shot, found)
     return {
         "version": version_of(edit),
@@ -144,6 +150,23 @@ def edit_json(
         "presets_off": off,
         "preset_missing": known and document.preset is not None and document.preset not in presets,
     }
+
+
+def _why_none(luts: Luts) -> str:
+    """Why the photo of a RAW has no preset. A LUT that nobody can name can be any preset's."""
+    return DAMAGED if names_of(luts.damaged) or luts.unnamed is not None else NO_PRESET_FITS
+
+
+def is_edited(found: Originals | None, edits: Mapping[str, Edit | None]) -> bool:
+    """Whether a shot counts as edited, by the approval's own rule (``changes_the_photo``): an edit
+    that is stored and changes nothing is none.
+
+    ``edits`` are the roll's, as the store has them. One that can't be read counts.
+    """
+    if found is None or found.owner.sha256 not in edits:
+        return False
+    edit = edits[found.owner.sha256]
+    return edit is None or changes_the_photo(edit, found)
 
 
 def save(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import io
 import os
 import shutil
 import signal
@@ -1544,8 +1545,9 @@ def test_the_count_says_until_when_the_quiet_hours_keep_a_photo_waiting(
     assert count.waits_until == quiet.quiet_hours.until()
     stub.goes("nothing", roll.sha256s[1])
     run(settings)
-    # One is ready and one is given up, so nothing waits.
-    assert counted(quiet, catalogue) == Count(1, 2, 1, None, None)
+    # One is ready and one is given up, so nothing waits. The disks sleep all the same.
+    assert counted(quiet, catalogue) == Count(1, 2, 1, quiet.quiet_hours.until(), None)
+    assert counted(settings, catalogue) == Count(1, 2, 1, None, None)
 
 
 def test_the_count_says_that_there_is_no_room_while_there_is_none(
@@ -1630,6 +1632,44 @@ def test_what_held_up_a_roll_that_went_is_not_said_of_the_next_one(
     assert counted(settings, catalogue, other) == Count(0, 1, 0, None, None)
 
 
+OTHER = "2026-12-02_test_01"
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_an_approval_keeps_the_reason_no_longer_than_the_next_look_does_without_one(
+    settings: Settings, catalogue: Catalogue, queue: Queue, approved: bool
+) -> None:
+    """The program is back, and nobody has tried since: the reason is the one of the last try. The
+    next look of the upload's service ends that, with the roll it was noted for or without it."""
+    keep(settings, catalogue, raws(settings, catalogue, 1))
+    run(replace(settings, darktable_cli="/nowhere/darktable-cli"))
+    if approved:
+        promote_roll(catalogue, settings, ROLL)
+        assert counted(settings, catalogue) is None  # Nobody reads it on the roll that went.
+    keep(settings, catalogue, raws(settings, catalogue, 1, OTHER))
+    said = counted(settings, catalogue, OTHER)
+    assert said is not None and said.held_up_by is Why.PROGRAM
+
+    assert wake_if_due(settings)
+    run(settings)
+    assert not queue.is_paused()
+    assert counted(settings, catalogue, OTHER) == Count(1, 1, 0, None, None)
+
+
+def test_after_an_approval_the_reason_is_true_while_the_program_is_missing(
+    settings: Settings, catalogue: Catalogue, queue: Queue
+) -> None:
+    without = replace(settings, darktable_cli="/nowhere/darktable-cli")
+    keep(without, catalogue, raws(settings, catalogue, 1))
+    run(without)
+    promote_roll(catalogue, settings, ROLL)
+    keep(without, catalogue, raws(settings, catalogue, 1, OTHER))
+    before = counted(without, catalogue, OTHER)
+    assert wake_if_due(without)
+    run(without)
+    assert before == counted(without, catalogue, OTHER) == Count(0, 1, 0, None, Why.PROGRAM)
+
+
 def test_nothing_is_held_up_when_no_photo_waits(
     settings: Settings, catalogue: Catalogue, queue: Queue
 ) -> None:
@@ -1694,6 +1734,75 @@ def test_counting_changes_nothing(settings: Settings, catalogue: Catalogue, queu
     before = there()
     assert counted(settings, catalogue) == Count(3, 3, 0, None, None)
     assert there() == before and catalogue.events(roll_id=roll.roll.id) == events
+
+
+@dataclass(frozen=True, slots=True)
+class Looks:
+    """What was asked of the photos dataset, by the name of each file or folder."""
+
+    opened: list[str]
+    looked_at: list[str]
+
+
+@pytest.fixture
+def looks(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Looks:
+    found = Looks([], [])
+
+    def spy(module: Any, function: str, names: list[str]) -> None:
+        real = getattr(module, function)
+
+        def noted_down(path: Any, *args: Any, **more: Any) -> Any:
+            if isinstance(path, str | os.PathLike):
+                place = Path(path)
+                if any(place.is_relative_to(d) for d in (settings.previews, settings.inbox)):
+                    names.append(place.name)
+            return real(path, *args, **more)
+
+        monkeypatch.setattr(module, function, noted_down)
+
+    spy(io, "open", found.opened)
+    spy(os, "stat", found.looked_at)
+    spy(os, "lstat", found.looked_at)
+    return found
+
+
+@pytest.mark.parametrize(("ready", "failed"), [(0, 1), (2, 1), (2, 0)])
+def test_an_answer_that_reads_the_dataset_in_the_quiet_hours_says_when_they_end(
+    settings: Settings,
+    catalogue: Catalogue,
+    stub: StubEngine,
+    looks: Looks,
+    ready: int,
+    failed: int,
+) -> None:
+    """Also with nothing left to prepare, so that no page asks again before that."""
+    roll = raws(settings, catalogue, ready + failed)
+    keep(settings, catalogue, roll)
+    for sha256 in roll.sha256s[ready:]:
+        stub.goes("nothing", sha256)
+    run(settings)
+    looks.opened.clear()
+    looks.looked_at.clear()
+
+    quiet = quiet_now(settings)
+    count = counted(quiet, catalogue)
+
+    # Two files of each that is ready, and a try at the picture of the one that is not.
+    pictures = [reduced_file(settings, ROLL, sha256) for sha256 in roll.sha256s]
+    both = [name for each in pictures[:ready] for name in (each.name, measured_file(each).name)]
+    assert sorted(looks.opened) == sorted([*both, *(each.name for each in pictures[ready:])])
+    assert all(f"IMG_{number:04}.RAF" in looks.looked_at for number in range(ready, ready + failed))
+    assert count == Count(ready, ready + failed, failed, quiet.quiet_hours.until(), None)
+
+
+def test_an_answer_about_a_roll_without_a_kept_raw_leaves_the_dataset_alone(
+    settings: Settings, catalogue: Catalogue, looks: Looks
+) -> None:
+    raws(settings, catalogue, 2)
+    looks.opened.clear()
+    looks.looked_at.clear()
+    assert counted(quiet_now(settings), catalogue) is None
+    assert looks == Looks([], [])
 
 
 def failing(*_: Any, **__: Any) -> Any:

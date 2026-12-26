@@ -15,11 +15,18 @@ from typing import Any
 
 import pytest
 
-from image_roll.catalogue.models import REJECT_RETENTION, Decision, RollState, Stage
+from image_roll.catalogue.models import (
+    REJECT_RETENTION,
+    REVIEWABLE_ROLL_STATES,
+    Decision,
+    RollState,
+    Stage,
+)
 from image_roll.catalogue.store import (
     ROLL_STATE_CHANGED,
     STAGE_CHANGED,
     Catalogue,
+    IllegalStageMoveError,
     RollNotReviewableError,
     UnknownRollError,
 )
@@ -495,12 +502,30 @@ def test_an_analysed_roll_is_promoted_too(
     assert catalogue.get_roll(ROLL).state is RollState.APPROVED
 
 
-def test_a_kept_shot_whose_files_were_at_stage_rejected_is_promoted_through_the_inbox(
-    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll
+def approved_with_a_kept_shot_at_rejected(
+    settings: Settings,
+    catalogue: Catalogue,
+    built: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The store moves no file before the approval. Promote still copes with one that was."""
+    """An approved roll whose promote stopped before the rename, with ``RAW_ONLY`` at rejected."""
+    with monkeypatch.context() as patch:
+        crash_in(patch, promote_module, "_publish")
+        with pytest.raises(Crash):
+            promote_roll(catalogue, settings, ROLL)
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    set_stage_behind_the_store(settings, built.shots[RAW_ONLY].id, Stage.REJECTED)
+
+
+def test_a_kept_shot_whose_files_were_at_stage_rejected_is_promoted_through_the_inbox(
+    settings: Settings,
+    catalogue: Catalogue,
+    kept_roll: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Promote never leaves this on an approved roll. A rerun still copes with it."""
     shot = kept_roll.shots[RAW_ONLY]
-    set_stage_behind_the_store(settings, shot.id, Stage.REJECTED)
+    approved_with_a_kept_shot_at_rejected(settings, catalogue, kept_roll, monkeypatch)
 
     promote_roll(catalogue, settings, ROLL)
 
@@ -515,11 +540,14 @@ def test_a_kept_shot_whose_files_were_at_stage_rejected_is_promoted_through_the_
 
 
 def test_the_stage_changes_of_an_approval_are_one_transaction(
-    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll
+    settings: Settings,
+    catalogue: Catalogue,
+    kept_roll: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A commit per shot locked the review app's reads out once per shot (#56)."""
     clear(catalogue, kept_roll, VIDEO, OTHER)
-    set_stage_behind_the_store(settings, kept_roll.shots[RAW_ONLY].id, Stage.REJECTED)
+    approved_with_a_kept_shot_at_rejected(settings, catalogue, kept_roll, monkeypatch)
     before = len(catalogue.events())
     statements = trace(catalogue)
 
@@ -1638,6 +1666,29 @@ def test_a_crash_in_the_nothing_kept_case_is_finished_by_a_rerun_that_needs_no_f
     assert len(changed) == len(kept_roll.contents)  # one change per file, none repeated
 
 
+def test_a_nothing_kept_roll_that_stopped_with_its_files_at_rejected_is_finished_by_a_rerun(
+    settings: Settings,
+    catalogue: Catalogue,
+    kept_roll: BuiltRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Why an approved roll's restart takes files at ``rejected``: this crash leaves them (#28)."""
+    clear(catalogue, kept_roll, *ALL_SHOTS)
+    with monkeypatch.context() as patch:
+        crash_in(patch, Catalogue, "set_roll_state")
+        with pytest.raises(Crash):
+            promote_roll(catalogue, settings, ROLL, keep_nothing=True)
+    assert catalogue.get_roll(ROLL).state is RollState.APPROVED
+    assert set(stages(catalogue, kept_roll).values()) == {Stage.REJECTED}
+    assert outbox_entries(settings) == [".staging"]
+
+    result = promote_roll(catalogue, settings, ROLL)
+
+    assert result.status is PromoteStatus.NOTHING_TO_UPLOAD
+    assert catalogue.get_roll(ROLL).state is RollState.NOTHING_KEPT
+    assert set(stages(catalogue, kept_roll).values()) == {Stage.REJECTED}
+
+
 def test_a_nothing_kept_rerun_clears_the_staging_folder_an_earlier_crash_left(
     settings: Settings,
     catalogue: Catalogue,
@@ -1718,18 +1769,36 @@ def test_a_roll_with_nothing_kept_stays_so_whatever_promote_is_asked(
     assert len(catalogue.events()) == events_before
 
 
+@pytest.mark.parametrize("state", sorted(REVIEWABLE_ROLL_STATES))
+def test_the_store_moves_no_file_to_rejected_while_its_roll_is_under_review(
+    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll, state: RollState
+) -> None:
+    """The state promote refuses below can't come from the catalogue (#28)."""
+    if state is not RollState.INGESTED:
+        catalogue.set_roll_state(kept_roll.roll.id, state, actor="test")
+    shot = kept_roll.shots[VIDEO]
+
+    with pytest.raises(IllegalStageMoveError):
+        catalogue.move_shot_files(shot.id, Stage.REJECTED, actor="test")
+    with pytest.raises(IllegalStageMoveError):
+        catalogue.move_roll_files(kept_roll.roll.id, [(shot.id, Stage.REJECTED)], actor="test")
+
+    assert set(stages(catalogue, kept_roll).values()) == {Stage.INBOX}
+
+
+@pytest.mark.parametrize("stage", [Stage.PROMOTED, Stage.REJECTED])
 def test_a_file_already_past_the_inbox_in_a_roll_under_review_is_refused_before_any_change(
-    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll
+    settings: Settings, catalogue: Catalogue, kept_roll: BuiltRoll, stage: Stage
 ) -> None:
     """Promote never produces this state. It refuses it before it copies anything."""
-    set_stage_behind_the_store(settings, kept_roll.shots[VIDEO].id, Stage.PROMOTED)
+    set_stage_behind_the_store(settings, kept_roll.shots[VIDEO].id, stage)
     events_before = len(catalogue.events())
 
     with pytest.raises(PromoteError) as caught:
         promote_roll(catalogue, settings, ROLL)
 
     assert "MOV_0005.MP4" in caught.value.message
-    assert "promoted" in caught.value.message
+    assert f"at stage '{stage.value}'" in caught.value.message
     assert caught.value.hint
     assert outbox_entries(settings) == [".staging"]
     assert list(settings.staging.iterdir()) == []

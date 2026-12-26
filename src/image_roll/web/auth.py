@@ -16,7 +16,8 @@
 4. **How often.** :class:`LoginThrottle`: one counter for the whole server.
    From the fifth failure in a row the server takes no login for a while,
    doubling to a cap. An attempt in that time is refused unchecked, and every
-   refusal says how many seconds are left.
+   refusal says how many seconds are left. A hold that refused any is logged
+   once, when it is over, with how many.
 
 ``docs/api.md`` §1.2 states the same rules for the person running the server.
 """
@@ -27,6 +28,7 @@ import asyncio
 import hashlib
 import hmac
 import ipaddress
+import logging
 import math
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -57,6 +59,8 @@ from image_roll.web.errors import ApiError, error_response, expected_error
 from image_roll.web.guard import ANY_HOST, host_name
 from image_roll.web.passwords import PasswordHash
 from image_roll.web.static import is_api_path
+
+logger = logging.getLogger("image_roll.web")
 
 LOGIN_REQUIRED = "login_required"
 LOGIN_FAILED = "login_failed"
@@ -445,6 +449,11 @@ class LoginThrottle:
 
     The rate of guesses is what it was when the server slept before each check:
     one per hold. ``clock`` is replaced in tests.
+
+    A hold that refused attempts gets one line in the log once it is over: from a
+    timer set by the first of them, or from the next attempt that is checked when
+    that comes first. A flood therefore costs one number, one timer and one line.
+    The line gives counts only, and a server that stops during the hold loses it.
     """
 
     FREE_FAILURES = 5
@@ -459,6 +468,9 @@ class LoginThrottle:
         self._held_until: float | None = None
         self._waiting = 0
         self._turn = asyncio.Lock()
+        #: How many attempts the hold has refused, and the timer that logs them.
+        self._refused = 0
+        self._timer: asyncio.TimerHandle | None = None
 
     def delay(self) -> float:
         """The seconds of hold that the failures so far have earned."""
@@ -492,6 +504,9 @@ class LoginThrottle:
         wait = self.wait()
         if not wait:
             return
+        self._refused += 1
+        if self._timer is None:
+            self._timer = asyncio.get_running_loop().call_later(wait, self._timer_ran)
         seconds = "1 second" if wait == 1 else f"{wait} seconds"
         raise ApiError(
             429,
@@ -504,6 +519,35 @@ class LoginThrottle:
             details=self.told(wait),
             headers=self.headers(wait),
         )
+
+    def _timer_ran(self) -> None:
+        """Log the hold if it is over. A loop's timer can be a little early: then wait again."""
+        wait = self.wait()
+        if wait:
+            self._timer = asyncio.get_running_loop().call_later(wait, self._timer_ran)
+        else:
+            self._log_refused()
+
+    def _log_refused(self) -> None:
+        """Write the one line of a hold that is over, if it refused any attempt.
+
+        Runs before the next check, so the failures and the hold are still that hold's.
+        """
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if not self._refused:
+            return
+        held = round(self.delay())
+        logger.warning(
+            "Refused %d login %s unchecked during a hold of %d %s, after %d failures in a row.",
+            self._refused,
+            "attempt" if self._refused == 1 else "attempts",
+            held,
+            "second" if held == 1 else "seconds",
+            self.failures,
+        )
+        self._refused = 0
 
     async def attempt(
         self, check: Callable[[], Awaitable[bool]], *, words: Attempted = LOGGING_IN
@@ -527,6 +571,7 @@ class LoginThrottle:
             async with self._turn:
                 # The attempt before this one may have failed and started a hold.
                 self._refuse_while_held(words)
+                self._log_refused()
                 passed = await check()
                 if passed:
                     self.failures = 0

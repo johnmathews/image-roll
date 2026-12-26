@@ -194,5 +194,6 @@ def test_the_json_the_api_serves(folder: Path) -> None:
         "stalled": False,
         "eta_seconds": 17,
         "card_removable": False,
+        "card_unmounts": True,
     }
     assert "format" not in data

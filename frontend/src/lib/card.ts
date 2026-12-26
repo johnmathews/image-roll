@@ -44,6 +44,8 @@ export type CardView =
       bytes: Figures | null
       speed: number | null
       eta: number | null
+      /** The card script unmounts this card as the copy ends. Nothing does for any other card. */
+      unmounts: boolean
       stalled: boolean
       updatedAt: string
     }
@@ -137,6 +139,7 @@ export function cardView(runs: readonly ProgressRun[]): CardView | null {
       bytes,
       speed: copying ? ingest.bytes_per_second : null,
       eta: ingest.eta_seconds,
+      unmounts: ingest.card_unmounts === true,
       stalled: ingest.stalled,
       updatedAt: ingest.updated_at,
     }

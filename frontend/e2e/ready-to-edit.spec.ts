@@ -16,7 +16,7 @@ import {
   settled,
   test,
 } from './support/fixtures.ts'
-import { decide } from './support/pipeline.ts'
+import { approve, decide } from './support/pipeline.ts'
 
 const READY = `**/api/rolls/${DEMO_ROLL}/ready-to-edit`
 const count = (page: Page): Locator => page.locator('#ready-to-edit')
@@ -101,6 +101,73 @@ test('in the quiet hours a keep takes the count away until the server has a new 
   await page.keyboard.press('p')
   await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
   await expect(count(page)).toHaveCount(0)
+})
+
+// John's yes of 2026-12-26: a phone keeps a line for the count while the roll is in review.
+// At 600 px the count would fit beside the others, and at 200% the spaces grow and the type doesn't.
+for (const [width, root] of [
+  [375, 100],
+  [375, 200],
+  [600, 100],
+  [1024, 100],
+] as const) {
+  test(`at ${width} px and a root font of ${root}% the photos keep their place as the count comes and goes`, async ({
+    page,
+    demo,
+  }) => {
+    let its: object | null = null
+    await page.route(READY, (route) => route.fulfill({ json: its }))
+    await page.setViewportSize({ width, height: 812 })
+    await openSheet(page, demo)
+    await page.addStyleTag({ content: `html { font-size: ${root}% }` })
+    await settled(page)
+    const place = async (): Promise<number> =>
+      (await page.locator('[data-shot-id]').first().boundingBox())!.y
+    const says = async (answer: object | null, words: string | null): Promise<void> => {
+      its = answer
+      // The reader comes back to the tab, so the page asks again.
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      if (words === null) await expect(count(page)).toHaveCount(0)
+      else await expect(count(page)).toHaveText(words)
+    }
+    const without = await place()
+    const awake = { ready: 12, of: 17, given_up: 0, held_up_by: null, waits_until: null }
+    await says(awake, '12of 17 ready to edit')
+    expect(await place(), 'the count came').toBe(without)
+    await says(null, null)
+    expect(await place(), 'the count went').toBe(without)
+    await says({ ...awake, waits_until: QUIET }, '12of 17 ready to edit, more from 09:00')
+    expect(await place(), 'with the quiet hours').toBe(without)
+  })
+}
+
+test('the line kept on a phone is nothing to a screen reader, and goes with the review', async ({
+  page,
+  freshDemo,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.route(READY, (route) => route.fulfill({ json: null }))
+  const counts = page.locator('[data-part="counts"]')
+  const freeLine = page.locator('[data-part="free-line"]')
+  await openSheet(page, freshDemo)
+  expect((await freeLine.boundingBox())!.height).toBeGreaterThan(16)
+  // Four counts and no fifth item, empty or not.
+  const { shots, kept: keeps, not_kept: rest, videos } = (await apiRoll(freshDemo)).roll.counts
+  expect(await counts.locator('..').ariaSnapshot()).toBe(
+    [
+      '- list:',
+      `  - listitem: ${shots} shots`,
+      `  - listitem: ${keeps} kept`,
+      `  - listitem: ${rest} undecided`,
+      `  - listitem: ${videos} videos`,
+    ].join('\n'),
+  )
+
+  await decide(freshDemo, [readingOrder(await apiRoll(freshDemo))[0]!.id], 'keep')
+  await approve(freshDemo)
+  await openSheet(page, freshDemo)
+  await expect(page.locator('[data-count="not-kept"]')).toContainText('rejected')
+  await expect(freeLine).toHaveCount(0)
 })
 
 const SAYS = [

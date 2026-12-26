@@ -1,6 +1,6 @@
 # Shots, formats and file metadata
 
-**Status:** active. **Last updated:** 2026-12-12. **Last verified:** 2026-12-12 ([tests](../tests/catalogue/test_shots.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/shots.py`, `src/image_roll/catalogue/formats.py`, `src/image_roll/catalogue/metadata.py`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([tests](../tests/catalogue/test_shots.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/shots.py`, `src/image_roll/catalogue/formats.py`, `src/image_roll/catalogue/metadata.py`.
 
 > Purpose
 >
@@ -10,7 +10,7 @@
 
 ## 1. Grouping rules
 
-`group_into_shots(files)` takes the scanned files of one roll and returns one `ShotDraft` per capture. It is a pure function: the same files in any order give the same shots. Every input file lands in exactly one shot. No rule looks at a camera make, a camera model or a format name.
+`group_into_shots(files)` takes the scanned files of one roll and returns one `ShotDraft` per capture. It is a pure function: the same files in any order give the same shots. Every input file lands in exactly one shot. No rule looks at a camera make or model. One rule reads a format name: rule 6 is about `.aae` sidecars alone.
 
 Two files are in the same place when they share a folder and a stem. The stem is the file name up to its first dot, so `DSCF0001.RAF.xmp` has the stem `DSCF0001`. A leading dot stays part of the stem, which keeps `._DSCF0001.JPG` apart from `DSCF0001.JPG`.
 
@@ -21,6 +21,7 @@ The rules apply in this order.
 3. **Video.** Every other video is its own shot. A video that shares a stem with a still and has no matching content identifier is a separate shot.
 4. **Other.** A file of kind `other` is its own shot.
 5. **Sidecars.** A sidecar joins the shot of its companion. Dropping the sidecar's extension gives a name: `IMG.RAF.xmp` gives `IMG.RAF`. When a file with that exact name sits in the same folder, the sidecar joins that file's shot. Otherwise the sidecar joins a shot with the same stem in the same folder, which covers `IMG.xmp` and `IMG.AAE`. When several shots share that stem, a shot with a rendered still wins, then RAW, then video, then the earliest capture. A sidecar with no companion is its own shot of shape `other`. Two sidecars with the same bytes each stay with their own shot: the catalogue keeps one row per sidecar, and ingest leaves sidecars out of its duplicate check by content ([ingest.md](ingest.md) §3.1).
+6. **An `.aae` with the letter O.** Apple Photos' "Export Unmodified Original" can name the edit sidecar of `IMG_0901.HEIC` `IMG_O0901.aae`, with the letter O. An `.aae` whose stem is `IMG_O` and digits, and which rule 5 gives no companion, joins the shot in its folder with the same stem less the O, chosen as in rule 5. With no such shot it is its own shot. A photo that is really named `IMG_O0901.HEIC` keeps its own `IMG_O0901.aae` by rule 5. No other name is read this way: `IMG_E0901.HEIC`, the edited picture an iPhone writes beside `IMG_0901.HEIC`, is a shot of its own, and `IMG_E0901.aae` goes with it by rule 5. Ingest asks the same rule (`sidecar_place`) which sidecars come along with a new photo ([ingest.md](ingest.md) §3.1). The rule holds when a roll is ingested. Rolls already in the catalogue keep their shots.
 
 ### 1.1 Shape
 

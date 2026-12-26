@@ -6,13 +6,15 @@ stub that records whether the card was mounted when it ran. The systemd-run stub
 the analysis in its own process group, as systemd runs it in its own unit, with the
 settings file read the way systemd reads an EnvironmentFile; the systemctl stub's stop
 ends that group. The scripts under test are the real files with their path lines
-redirected into a scratch folder (the diffs are printed first).
+redirected into a scratch folder (the diffs are printed first). The unit's ExecStopPost
+line, which systemd runs after every end of the script, is run from the real unit too.
 """
 
 from __future__ import annotations
 
 import difflib
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -24,6 +26,7 @@ from pathlib import Path
 #: The analysis helper is read from beside the card script.
 SCRIPT = Path(sys.argv[1])
 HELPER = SCRIPT.with_name("image-roll-analyse")
+UNIT = SCRIPT.parents[1] / "systemd" / "image-roll-ingest@.service"
 HERE = Path(sys.argv[2])
 FIXED_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
@@ -31,7 +34,9 @@ STUBS = {
     "mount": '#!/bin/sh\necho "mount $*" >> "$LOG"\nfor last; do :; done\n'
     '[ -n "${NO_DCIM:-}" ] || mkdir -p "$last/DCIM"\ntouch "$last/.mounted"\n',
     "mountpoint": '#!/bin/sh\n[ -e "$2/.mounted" ]\n',
+    # A folder that is gone gets the answer of util-linux 2.41.
     "umount": '#!/bin/sh\necho "umount $*" >> "$LOG"\n'
+    '[ -e "$1" ] || { echo "umount: $1: no mount point specified." >&2; exit 32; }\n'
     '[ -z "${UMOUNT_FAIL:-}" ] || exit 32\nrm -rf "$1/DCIM" "$1/.mounted"\n',
     # runuser -u <user> -- <command...>: record who, then run the command.
     "runuser": '#!/bin/sh\necho "runuser as=$2 shell=$4 settings=$8 binary=$9 args=${10} ${11:-}" >> "$LOG"\n'
@@ -259,6 +264,44 @@ def running(paths: dict[str, Path]) -> bool:
     return True
 
 
+def stop_post(paths: dict[str, Path], device: str = "sdb1", **extra: str) -> str:
+    """Run the unit's ExecStopPost line, as systemd does however the script ended.
+
+    Returns what it printed, which is what the journal gets.
+    """
+    # A backslash at the end of a line joins the next one to it.
+    unit = UNIT.read_text().replace("\\\n", " ")
+    [line] = [
+        line.partition("=")[2] for line in unit.splitlines() if line.startswith("ExecStopPost=")
+    ]
+    prefix = line[: line.index("/")]
+    # Without ":" systemd puts its own variables in place of $NAME, which this does not imitate.
+    assert "$" not in line or ":" in prefix, line
+    words = [
+        word.replace("\\\\", "\\")
+        .replace("%%", "\0")
+        .replace("%I", device)
+        .replace("\0", "%")
+        .replace("/run/image-roll", str(paths["run"]))
+        .replace("/usr/bin/umount", str(paths["bin"] / "umount"))
+        for word in shlex.split(line.removeprefix(prefix))
+    ]
+    assert words[0] == "/bin/sh", line
+    done = subprocess.run(
+        [INNER, *words[1:]],
+        env=env_for(paths, extra),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return done.stderr + done.stdout
+
+
+def umounts(paths: dict[str, Path]) -> int:
+    lines = paths["log"].read_text().splitlines() if paths["log"].exists() else []
+    return sum(line.startswith("umount ") for line in lines)
+
+
 def show(code: int, said: str, log: list[str]) -> None:
     print(f"    exit {code}")
     for line in log:
@@ -318,6 +361,10 @@ def scenarios(shell: str) -> None:
         kinds(log).count("umount") == 1,
     )
     check("the mount folder is gone", not paths["card"].exists())
+    after = stop_post(paths)
+    show(code, after, [])
+    check("the unit's stop command says nothing and does not unmount again (#37)", not after)
+    check("one umount in all, the unit's included", umounts(paths) == 1)
     check(
         "the analysis ran as image-roll in a unit with no network, the settings and the fixed binary",
         blocked_run(log[4]) and log[4].endswith("analyse --pending"),
@@ -393,6 +440,11 @@ def scenarios(shell: str) -> None:
     check("umount was tried again on exit (twice in all)", kinds(log).count("umount") == 2)
     check("each failure is reported", said.count("could not unmount") == 2)
     check("nothing says the card can be removed", "can be removed" not in said)
+    stop_post(paths)
+    check(
+        "the unit's stop command unmounts what the script could not",
+        umounts(paths) == 3 and not (paths["card"] / ".mounted").exists(),
+    )
 
     for number, target, whole_group in (
         (7, "ingest", True),
@@ -434,6 +486,10 @@ def scenarios(shell: str) -> None:
         )
         check("umount ran exactly once", kinds(log).count("umount") == 1)
         check("the mount folder is gone", not paths["card"].exists())
+        after = stop_post(paths)
+        show(process.returncode, after, [])
+        check("the unit's stop command says nothing (#37)", not after)
+        check("one umount in all, the unit's included", umounts(paths) == 1)
         if target == "ingest":
             check("no analysis ran", "image-roll analyse" not in kinds(log))
         else:
@@ -550,6 +606,83 @@ def scenarios(shell: str) -> None:
     check(
         "exit 0, and systemd-run came from the fixed PATH",
         code == 0 and not [line for line in log if line.startswith("EVIL")] and blocked_run(log[0]),
+    )
+
+    print("\n  16. SIGKILL during the ingest: the unit's stop command is the only unmount")
+    paths = build(shell)
+    process = subprocess.Popen(
+        [shell, str(paths["script"]), "sdb1"],
+        env=env_for(paths, {"INGEST_SLEEP": "30"}),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        start_new_session=True,
+    )
+    check("the step was running when the signal came", running(paths))
+    os.killpg(process.pid, signal.SIGKILL)
+    process.wait(timeout=40)
+    mounted = (paths["card"] / ".mounted").exists()
+    check("the script left the card mounted", mounted and umounts(paths) == 0)
+    after = stop_post(paths)
+    show(process.returncode, after, [])
+    check(
+        "the unit's stop command unmounted it",
+        umounts(paths) == 1 and not (paths["card"] / ".mounted").exists(),
+    )
+
+    print(
+        "\n  17. an instance with a slash, started by hand: image-roll-ingest@disk-by\\x2dlabel-CARD"
+    )
+    device = "disk/by-label/CARD"
+    for killed in (False, True):
+        paths = build(shell)
+        (paths["dev"] / device).parent.mkdir(parents=True)
+        (paths["dev"] / device).write_text("")
+        card = paths["run"] / f"card-{device}"
+        if killed:
+            card.mkdir(parents=True)
+            (card / ".mounted").touch()
+        else:
+            code, said, log = run(shell, paths, device=device)
+            check("a good run unmounts it once", code == 0 and umounts(paths) == 1)
+        after = stop_post(paths, device)
+        show(0, after, [])
+        if killed:
+            check(
+                "left mounted by a kill, the unit's stop command unmounts it",
+                umounts(paths) == 1 and not (card / ".mounted").exists(),
+            )
+        else:
+            check("and the unit's stop command says nothing", not after and umounts(paths) == 1)
+
+    print("\n  18. the check of the unit's stop command fails: it unmounts all the same")
+    for command, status in (("grep", 2), ("grep", 127), ("ls", 2)):
+        paths = build(shell)
+        (paths["evil"] / command).write_text(f"#!/bin/sh\nexit {status}\n")
+        (paths["evil"] / command).chmod(0o755)
+        paths["card"].mkdir()
+        (paths["card"] / ".mounted").touch()
+        after = stop_post(paths, PATH=f"{paths['evil']}:/usr/bin:/bin")
+        show(0, after, [])
+        check(
+            f"{command} ends with {status}: the card is unmounted",
+            umounts(paths) == 1 and not (paths["card"] / ".mounted").exists(),
+        )
+
+    print("\n  19. sdb1 beside sdb10")
+    paths = build(shell)
+    neighbour = paths["run"] / "card-sdb10"
+    neighbour.mkdir()
+    (neighbour / ".mounted").touch()
+    check("sdb1 is gone: nothing is said", not stop_post(paths) and umounts(paths) == 0)
+    paths["card"].mkdir()
+    (paths["card"] / ".mounted").touch()
+    stop_post(paths)
+    check(
+        "sdb1 is there: it alone is unmounted",
+        umounts(paths) == 1
+        and not (paths["card"] / ".mounted").exists()
+        and (neighbour / ".mounted").exists(),
     )
 
 

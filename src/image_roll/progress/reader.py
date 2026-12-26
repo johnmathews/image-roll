@@ -42,6 +42,8 @@ class RunProgress:
     eta_seconds: int | None
     #: ``None`` for a run that reads no card (``KindRules.reads_card``).
     card_removable: bool | None
+    #: Whether the card script unmounts this card when the ingest ends. ``None`` as above.
+    card_unmounts: bool | None
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -49,6 +51,7 @@ class RunProgress:
             "stalled": self.stalled,
             "eta_seconds": self.eta_seconds,
             "card_removable": self.card_removable,
+            "card_unmounts": self.card_unmounts,
         }
 
 
@@ -78,6 +81,9 @@ def read_progress(folder: Path, now: datetime) -> list[RunProgress]:
             stalled=is_stalled(record, now),
             eta_seconds=eta_seconds(record, now),
             card_removable=_card_removable(record, analyses)
+            if KIND_RULES[record.kind].reads_card
+            else None,
+            card_unmounts=_script_card(record.source_path) is not None
             if KIND_RULES[record.kind].reads_card
             else None,
         )

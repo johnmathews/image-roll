@@ -175,6 +175,7 @@ test('the progress runs have the fields the card copy band reads', async ({ fres
         'stalled',
         'eta_seconds',
         'card_removable',
+        'card_unmounts',
       ].sort(),
     )
     expect(['ingest', 'analysis']).toContain(run.kind)

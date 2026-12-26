@@ -129,6 +129,21 @@ def test_a_failed_ingest_of_any_other_folder_says_nothing(folder: Path, mounts: 
         assert the_ingest(folder).card_removable is False, source
 
 
+@pytest.mark.parametrize("phase", [Phase.SCANNING, Phase.COPYING, Phase.FINISHED, Phase.FAILED])
+def test_only_the_scripts_own_card_is_one_it_unmounts(
+    folder: Path, mounts: Path, phase: Phase
+) -> None:
+    """The app needs it from the start: during a copy ``card_removable`` is no for every card."""
+    save_record(folder, an_ingest(mounts / "card-sdb1", phase))
+    assert the_ingest(folder).card_unmounts is True
+
+    by_hand = (Path("/mnt/card"), mounts / "card-sdb1" / "DCIM", mounts / "other", mounts, None)
+    for source in by_hand:
+        save_record(folder, an_ingest(source, phase))
+
+        assert the_ingest(folder).card_unmounts is False, source
+
+
 @pytest.mark.parametrize("seen", [True, False])
 def test_an_ingest_of_any_other_path_is_not_freed_by_an_analysis(
     folder: Path, mounts: Path, seen: bool

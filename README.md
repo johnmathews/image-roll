@@ -55,7 +55,7 @@ This README records the design discussion and the decisions made so far (Decembe
 | 28 | The app has its own login for one user: a signed session cookie, a scrypt password hash, credentials in the environment file ([ADR-0011](docs/adr/0011-the-app-has-its-own-login.md)). Once changed on Profile, the password lives in the catalogue and the file's hash no longer opens the app ([ADR-0016](docs/adr/0016-the-password-lives-in-the-catalogue-once-changed.md)). The API side and the login screen are built. A login that the server holds back is refused at once with the seconds left, and the login screen counts them down. | Decided |
 | 29 | Follow the latest stable release of Immich, immich-go and every library. A new major Immich version is adopted after a test upload passes on a test instance ([ADR-0012](docs/adr/0012-follow-the-latest-stable.md)). | Decided |
 | 30 | Runs in one Proxmox guest, a VM first, with the card reader passed through. The photos are on an NFS dataset on the NAS, with the originals on a mirrored pool. The catalogue is on the guest's local disk and has its own backup. | Decided |
-| 31 | Edit is shown as a disabled control that says it is coming, until the first edit view exists. Not yet built. | Decided |
+| 31 | Edit is shown as a disabled control that says it is coming, until the first edit view exists. The Edit view is built, so the control works. | Decided |
 | 32 | **Keep or nothing.** A shot is undecided or keep. Every shot starts undecided, and only a shot marked keep goes to Immich and `library/`. Every other shot is set aside at close and deleted 14 days later. The app has no reject. A roll with nothing kept needs a second confirmation ([ADR-0013](docs/adr/0013-keep-or-nothing.md), which amends ADR-0010). | Decided |
 | 33 | **Read the card once.** Ingest checksums each new card file as it writes the copy, then reads the copy back from the NAS, not from the guest's memory. A card inserted again is read but nothing is written: a file whose path and size match a catalogued file is checksummed before any copy. The check that the card reads the same twice is gone ([ADR-0015](docs/adr/0015-a-card-file-is-read-once.md)). | Decided |
 
@@ -189,9 +189,9 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime fr
 
 - Each photo's edits are a JSON list in SQLite; originals are never touched.
 - The live preview is WebGL on a proxy image.
-- Exposure, contrast, crop.
-- **Dodge and burn**: paint a soft-edged mask on a canvas, applied as a local exposure adjustment.
-- The final render is done server-side at full resolution with numpy or libvips.
+- A preset, exposure, contrast, a tone curve, black and white points, crop, straightening and perspective ([docs/edit.md](docs/edit.md)).
+- **Dodge and burn** (not built): paint a soft-edged mask on a canvas, applied as a local exposure adjustment.
+- The final render is done server-side at full resolution with numpy.
 
 ### Render pipeline
 
@@ -199,7 +199,7 @@ Pretrained models only, with no fine-tuning. Run on the CPU with ONNX Runtime fr
 RAW (RAF, DNG, …) → RAW development (darktable-cli) → 16-bit TIFF
    (shots with no RAW start from their JPEG/HEIC instead)
     → the preset's LUT (darktable look → Lightroom's look with that preset)
-    → user edits (exposure, contrast, dodge and burn, crop)
+    → user edits (exposure, contrast, curve, crop; dodge and burn is not built)
     → JPEG
 ```
 
@@ -274,8 +274,8 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 | 0 Ingest | Done | none |
 | 1 Culling, first version | Done: John approved it on 2026-12-18 | [#76](https://github.com/johnmathews/image-roll/issues/76) |
 | 2 Composition scoring | Done: John approved it on 2026-12-18 | [#81](https://github.com/johnmathews/image-roll/issues/81) |
-| 3 RAW and presets | In progress: started on 2026-12-23 with the tech-debt pass of Phases 1 and 2 | [#94](https://github.com/johnmathews/image-roll/issues/94) |
-| 4 Edits | Designed (mockup picked, ADR-0023, ADR-0043) | [#14](https://github.com/johnmathews/image-roll/issues/14) |
+| 3 RAW and presets | Built and installed: waits for John's test on a real roll | [#94](https://github.com/johnmathews/image-roll/issues/94) |
+| 4 Edits | In progress: the Edit view and finished photos are installed, dodge and burn is not built | [#14](https://github.com/johnmathews/image-roll/issues/14) |
 | iPhone ingest | Deferred (decision 13) | none |
 
 1. **Phase 0: ingest.** Done: udev + systemd + copy and verify for SD cards, the catalogue and grouping into shots (videos included), and the dataset with its daily snapshots. Two real-hardware checks are still to run ([#2](https://github.com/johnmathews/image-roll/issues/2)): a video to the real Immich, and the sweep's first deletions on 2026-12-29.
@@ -288,8 +288,11 @@ The order was set on 2026-12-17: finish the model signals, then RAW and presets,
 
    Motion blur told apart from missed focus did not separate on a real roll and stays open ([#15](https://github.com/johnmathews/image-roll/issues/15)).
 3. **Phase 2: composition scoring.** Done: the subject's placement and size, supporting and competing subjects (D-FINE-S), depth bands (MiDaS small) and an aesthetic score (NIMA), each with its weight on the sliders, and an overlay on the shot view that shows objects, the subject mask and the depth bands ([ADR-0027](docs/adr/0027-d-fine-s-finds-the-supporting-subjects.md) to [ADR-0030](docs/adr/0030-reviewer-preferences-live-in-the-catalogue.md)). A better subject model is left for later ([#86](https://github.com/johnmathews/image-roll/issues/86)).
-4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), a LUT per Lightroom preset for the X100VI, and its validation with ΔE. Built: `image-roll render` ([docs/render.md](docs/render.md)), the tools that fit a preset's LUT and judge it ([docs/matching.md](docs/matching.md)), and the app's Presets page ([docs/presets.md](docs/presets.md)). John's first five presets are exported. The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich come in Phase 4 ([#14](https://github.com/johnmathews/image-roll/issues/14)).
-5. **Phase 4: edits.** The Edit view: exposure, contrast and crop, then dodge and burn, the WebGL preview and the server-side render. It edits the RAW for a preset or a change of tones, and the JPG or HEIC for a crop, straightening or perspective ([ADR-0043](docs/adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)).
+4. **Phase 3: RAW and presets.** Started on 2026-12-23 ([#94](https://github.com/johnmathews/image-roll/issues/94)): darktable-cli as the RAW engine (decision 9), a LUT per Lightroom preset for the X100VI, and its validation with ΔE. Built: `image-roll render` ([docs/render.md](docs/render.md)), the tools that fit a preset's LUT and judge it ([docs/matching.md](docs/matching.md)), and the app's Presets page with each preset's sliders, curve and black and white points ([docs/presets.md](docs/presets.md)). John's first five presets pass their limits. The phase stops at rendering and comparing. Choosing a preset for a photo and sending a render to Immich belong to Phase 4.
+5. **Phase 4: edits** ([#14](https://github.com/johnmathews/image-roll/issues/14)). The Edit view edits the RAW for a preset or a change of tones, and the JPG or HEIC for a crop, straightening or perspective ([ADR-0043](docs/adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)).
+   - Built and installed: the Edit view with its preview in the browser ([docs/edit.md](docs/edit.md)), finished photos sent to Immich on top of their originals ([docs/promote-upload.md](docs/promote-upload.md) §17), and the RAWs of kept photos prepared ahead of time ([docs/render.md](docs/render.md) §10.6).
+   - Not built: dodge and burn.
+   - Not yet tried: John's test on a real roll ([#94](https://github.com/johnmathews/image-roll/issues/94)), and with it the first finished photo in the real Immich.
 6. **iPhone ingest** stays deferred. Until a route is picked, `image-roll ingest <folder>` takes an exported folder.
 
 ## How to build it
@@ -362,6 +365,8 @@ image-roll/
     lut/                  ← Lightroom presets as LUTs
     presets/              ← the preset check behind the app's Presets page
     render/               ← RAW files to 16-bit TIFFs with darktable
+    edit/                 ← an edit of a photo: its document, shape and picture
+    finished/             ← finished photos: made at full size and sent to Immich
     web/                  ← FastAPI review API, and serving the built review app
     demo/                 ← a drawn demo roll with every shot shape
   tests/                  ← mirrors the package; builders for synthetic rolls of every shot shape

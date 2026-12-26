@@ -45,10 +45,11 @@ from image_roll.catalogue.models import (
 )
 from image_roll.catalogue.store import Catalogue, UnknownShotError
 from image_roll.config import Settings
+from image_roll.finished.freeze import changes_the_photo
 from image_roll.presets.errors import LutsNotReadError
 from image_roll.presets.fitted import Luts
 from image_roll.preview_cache import through_a_link
-from image_roll.web.edits import fits, frame_of_shot, reduced_of
+from image_roll.web.edits import fits, frame_of_shot, is_edited, reduced_of
 from image_roll.web.errors import ApiError
 from image_roll.web.maker import Hurry, Maker
 from image_roll.web.picture import (
@@ -164,7 +165,7 @@ class EditedPictures:
 
         def of_shot(shot: Shot, files: Sequence[FileRecord]) -> Json | None:
             found = originals(shot.shape, files)
-            if found is None or found.owner.sha256 not in edits:
+            if found is None or not is_edited(found, edits):
                 return None
             edit = edits[found.owner.sha256]
             return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
@@ -256,7 +257,8 @@ class EditedPictures:
     # --- which picture -----------------------------------------------------------------------
 
     def _current(self, catalogue: Catalogue, roll: Roll, shot: Shot) -> Wanted | Problem | None:
-        """What the shot has now. ``None`` without an edit, and without any picture to show.
+        """What the shot has now. ``None`` without an edit that changes the photo, and without any
+        picture to show.
 
         Raises ``LutsNotReadError`` when the disk does not give the LUTs. Whoever asks for the
         picture asks again then: the plain look would pass for the photo's own."""
@@ -271,7 +273,7 @@ class EditedPictures:
             edit = catalogue.edit_of(shot.id)
         except UnreadableEditError:
             return self._find(_Reads(self._settings, catalogue), roll, shot, found, None)
-        if edit is None:
+        if edit is None or not changes_the_photo(edit, found):
             return None
         return self._find(_Reads(self._settings, catalogue), roll, shot, found, edit)
 

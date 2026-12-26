@@ -23,7 +23,7 @@
  *    the same queue, draws its stars as a decision draws its state, and is undone with it.
  */
 import { defineStore } from 'pinia'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowReactive, watch } from 'vue'
 
 import { type ApiError, api, asApiError, isNotFound, isTimeout, isUnreachable } from '@/api/client'
 import type {
@@ -238,7 +238,14 @@ export const useSheetStore = defineStore('sheet', () => {
   /** True when the screen may not be the server's: the roll is read when no write is waiting. */
   let stale = false
   /** Each shot's decision and stars as the server last confirmed them: in a read, or an answer. */
-  const confirmed = new Map<number, Held>()
+  const confirmed = shallowReactive(new Map<number, Held>())
+  /** Which shots the server holds as kept, as one text to compare: their ids, in order. */
+  const keptShots = computed(() =>
+    [...confirmed]
+      .flatMap(([id, held]) => (held.decision === 'keep' ? [id] : []))
+      .sort((one, other) => one - other)
+      .join(),
+  )
   /** The presets of the edits that can't be finished, as far as they were asked for. */
   const presetOf = ref<ReadonlyMap<number, string | null>>(new Map())
 
@@ -1123,6 +1130,7 @@ export const useSheetStore = defineStore('sheet', () => {
     counts,
     figures,
     reviewable,
+    keptShots,
     focused,
     shot,
     load,

@@ -34,6 +34,7 @@ const shots = (n: number): string => count(n, 'shot')
 /** What still works while a RAW file is prepared, and what becomes of an edit saved earlier. */
 const WAIT_FOR_BOTH = 'Presets and tones wait. Crop works now.'
 const WAIT_FOR_TONES = 'Tones wait. Crop works now.'
+const TONES_NEED_RAW = 'Crop works now. Tones need the RAW file first.'
 const KEPT_WAITS = 'The saved edit is kept. It shows once the RAW file is ready.'
 
 /**
@@ -275,10 +276,10 @@ export const card = {
     reading_metadata: 'Grouping the files into shots',
     saving: 'Saving the roll',
   },
-  /** The time until the card can be removed, while the card is read. */
+  /** The time until the card can be removed, while a card that the server unmounts is read. */
   removeIn: (seconds: number | null): string =>
     seconds === null ? 'Measuring the speed' : `The card can be removed in ${timeLeft(seconds)}`,
-  /** The analysis's own time left. */
+  /** The time left of the analysis, or of a copy from a card that a person mounted by hand. */
   left: (seconds: number | null): string =>
     seconds === null ? 'Measuring the speed' : `${upperFirst(timeLeft(seconds))} left`,
   files: (done: number, total: number): string =>
@@ -358,9 +359,11 @@ export const header = {
   /**
    * What follows the figure of the kept photos that Edit opens at once: "of 17 ready to edit". At
    * most one reason why the rest stands still, then the photos that failed. What a person has to put
-   * right goes first: the end of the quiet hours alone would change nothing then.
+   * right goes first: the end of the quiet hours alone would change nothing then. Nor does it with
+   * nothing left to prepare, and the server names it all the same.
    */
-  ready: ({ of, given_up: failed, waits_until: until, held_up_by: why }: ReadyToEdit): string => {
+  ready: (now: ReadyToEdit): string => {
+    const { ready, of, given_up: failed, waits_until: until, held_up_by: why } = now
     const still =
       why !== null
         ? ({
@@ -368,7 +371,7 @@ export const header = {
             program: ', a program on the server is missing or wrong',
             not_started: ', the server hasn’t started on the rest',
           }[why] ?? '')
-        : until !== null
+        : until !== null && ready + failed < of
           ? `, more from ${clock(until)}`
           : ''
     const lost = failed > 0 ? `, ${thousands(failed)} couldn’t be prepared` : ''
@@ -1396,7 +1399,7 @@ export const edit = {
       items: [
         'The presets are made for another camera.',
         ...(camera === null ? [] : [`${name} is from a ${camera}.`]),
-        ready ? 'Tones and crop work on it.' : 'Crop works now. Tones need the RAW file first.',
+        ready ? 'Tones and crop work on it.' : TONES_NEED_RAW,
       ],
     }),
     check: (name: string, format: string): ListCopy => ({
@@ -1408,14 +1411,14 @@ export const edit = {
       ],
     }),
     /** Some LUTs of this camera are damaged. The server's reason under it names their presets. */
-    damaged: {
+    damaged: (ready: boolean): ListCopy => ({
       heading: 'Check the presets',
       items: [
         'The server has damaged LUTs for this camera.',
         'A preset with a damaged LUT isn’t in the list.',
-        'Tones and crop work.',
+        ready ? 'Tones and crop work.' : TONES_NEED_RAW,
       ],
-    } satisfies ListCopy,
+    }),
     /** `why`: no answer came, another tab saved first, or the server said no and gives its reason. */
     notSaved: (name: string, why: 'silent' | 'elsewhere' | 'refused'): ListCopy => ({
       heading: `The edits on ${name} weren’t saved.`,
