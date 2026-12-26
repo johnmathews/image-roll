@@ -14,7 +14,7 @@ import pytest
 from PIL import Image
 
 from image_roll.catalogue.edit import NO_EDIT, Crop, Edit, originals
-from image_roll.catalogue.finished import Fault, FinishedPhoto, PhotoState
+from image_roll.catalogue.finished import NOT_COMPARED, Fault, FinishedPhoto, PhotoState
 from image_roll.catalogue.look import Look
 from image_roll.catalogue.models import Decision, RollState, Stage
 from image_roll.catalogue.store import FINISHED_PHOTO_CHANGED, Catalogue
@@ -22,7 +22,7 @@ from image_roll.config import Settings
 from image_roll.edit.shape import Rect
 from image_roll.errors import ImageRollError
 from image_roll.finished import freeze as freeze_module
-from image_roll.finished.freeze import approve, unfinishable
+from image_roll.finished.freeze import approve, freeze_anew, unfinishable
 from image_roll.lut.cube import Lut
 from image_roll.lut.own_change import Part, Rule, Tones
 from image_roll.presets.files import luts_folder
@@ -163,6 +163,7 @@ def test_a_preset_that_is_gone_fails_at_once_and_holds_up_nothing(
         None,
     )
     assert failed.why is not None and "'Warm'" in failed.why and "presets check" in failed.why
+    assert failed.why.endswith(f"image-roll finish {ROLL} --retry --with-new-recipe")
 
 
 def test_what_cannot_be_finished_is_known_before_the_approval(
@@ -200,6 +201,21 @@ def test_a_lut_whose_file_is_not_what_its_record_says_counts_as_gone(
     promote_roll(catalogue, settings, ROLL)
     failed = photos_of(catalogue)[PAIR]
     assert (failed.fault, failed.lut_sha256) == (Fault.PRESET_GONE, None)
+
+
+def test_a_lut_that_goes_meanwhile_and_a_photo_without_an_edit_are_not_frozen_anew(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cube = leave_lut(settings, "Warm", Lut.identity(3))
+    edit(catalogue, built.roll, {PAIR: WARM})
+    keep(catalogue, built.roll)
+    promote_roll(catalogue, settings, ROLL)
+    [photo] = catalogue.finished_photos()
+    assert freeze_anew(settings, replace(photo, frozen=replace(photo.frozen, edit=None))) is None
+    fitted = fitted_to(settings, camera_named("Demo", "Demo Camera"))
+    monkeypatch.setattr(freeze_module, "fitted_to", lambda *_: fitted)
+    cube.unlink()
+    assert freeze_anew(settings, photo) is None
 
 
 def test_an_edit_of_another_release_fails_alone(
@@ -270,6 +286,30 @@ def test_a_crop_of_the_jpg_is_frozen_in_the_frame_that_the_app_shows_it_in(
     promote_roll(catalogue, settings, ROLL)
 
     assert photos_of(catalogue)[PAIR].frozen.lies.raw_size == shown == (reduced or (1500, 1000))
+
+
+def test_a_preview_that_nobody_can_read_and_a_raw_of_no_known_size_are_left_open(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll
+) -> None:
+    shot = shot_of(catalogue, built.roll, PAIR)
+    files = catalogue.list_files(shot_id=shot.id)
+    camera = camera_picture(settings, ROLL, shot, files)
+    assert camera is not None
+    camera.preview.parent.mkdir(parents=True)
+    camera.preview.write_bytes(b"no picture")
+    stat = camera.preview.stat()
+    place = Rect(0, 0, 1, 1)
+    measured = Measured(Tones(0.4, 0.2), place, None, "", (stat.st_size, stat.st_mtime_ns))
+    leave_reduced(reduced_file(settings, ROLL, built.sha256(PAIR + ".RAF")), (750, 500), measured)
+    edit(catalogue, built.roll, {PAIR: BRIGHTER, NAMESAKE: CROPPED})
+    keep(catalogue, built.roll)
+    with closing(sqlite3.connect(settings.catalogue_db, autocommit=True)) as plain:
+        plain.execute("UPDATE files SET width = NULL WHERE kind = 'raw'")
+    promote_roll(catalogue, settings, ROLL)
+    photos = photos_of(catalogue)
+    # The two are compared when the photo is made.
+    assert photos[PAIR].frozen.lies == NOT_COMPARED
+    assert photos[NAMESAKE].frozen.lies.raw_size is None
 
 
 # --- the transaction ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ from image_roll.finished import make as make_module
 from image_roll.finished.make import PHOTOS, next_to_make, photo_file, wake_if_due
 from image_roll.heavy_work import analysis_turn
 from image_roll.lut.cube import Lut
+from image_roll.lut.errors import LutError
 from image_roll.quiet_hours import QuietHours
 from image_roll.render import worker as worker_module
 from image_roll.render.errors import FileNotRenderedError, Why
@@ -446,6 +447,7 @@ def test_no_darktable_and_no_exiftool_are_told(
         (OSError(5, "Input/output error"), Fault.DISK, "can't be used"),
         (MemoryError(), Fault.MEMORY, "out of memory"),
         (FileNotRenderedError("gone", why=Why.MEMORY), Fault.MEMORY, "out of memory"),
+        (LutError("The LUT is damaged."), Fault.NO_PICTURE, "The LUT is damaged."),
         (ZeroDivisionError("odd"), Fault.UNKNOWN, "journalctl"),
     ],
 )
@@ -466,7 +468,7 @@ def test_what_goes_wrong_afterwards_has_its_kind_and_its_sentence(
     monkeypatch.setattr(make_module, "write_tags", fails)
     make_all(settings)
     found, why, again = failed_with(catalogue, photos[PAIR])
-    assert (found, words in why, again) == (fault, True, True)
+    assert (found, words in why, again) == (fault, True, fault.passes)
     assert left_in_cache(settings) == set()
     assert ("Traceback" in caplog.text) == (fault is Fault.UNKNOWN)
 

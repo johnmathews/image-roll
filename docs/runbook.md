@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The dot-file nudge passed on the guest (§8). The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). The render queue (§3.1 item 22, §7.9) has not run there. **Supersedes:** none. **Covers:** `deploy/`.
+**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 run on a VM guest with an NFS dataset, and a real card taken to a test Immich and `library/`; §8 gives each check's result. The password in the catalogue (§3.1 item 6, §7.7) has not run on the guest. The analysis with no network (§5) ran on the guest on 2026-12-17 (§8); §3.1 item 11 was timed there on 2026-12-18. §3.1 items 12 to 17 are installed there (2026-12-25). §6.1 ran there on 2026-12-23 and §6.2 on 2026-12-24, from separate folders (§8). The render queue (§3.1 item 22, §7.9) and the finished photos (item 24, §7.10) have not run there. **Supersedes:** none. **Covers:** `deploy/`.
 
 > Purpose
 >
@@ -153,6 +153,13 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     1. The preview cache gets a folder `edited-v1/` with 0.3 to 0.4 MB for each edited photo, so up to 40 MB for 100. The close, `remove-roll` and the sweep clean it.
     2. The web app takes 190 to 255 MB more memory (measured on a Mac) while it makes a picture, one at a time.
     3. To back out, install the previous release and delete `<root>/10_cull/previews/edited-v1/`. The saved edits stay.
+24. **The release with the finished photos** ([ADR-0048](adr/0048-a-finished-photo-is-frozen-at-approval.md), [promote-upload.md](promote-upload.md) §17) brings catalogue schema 13. The migration is one-way: back up the catalogue first (§2 item 6), and run `image-roll init` as the service user, as in item 8.
+    1. **The path unit watches for a second file.** Install `image-roll-render-queue.path` and `.service` again and point both `PathExistsGlob` lines at the folder of the catalogue (§5). Without the second line no finished photo is made until someone opens a RAW file in Edit.
+    2. **The Immich key** needs five permissions (§4 item 1).
+    3. Rolls approved before this release get no finished photos. Of the later ones, each edited keeper gets one, within a quarter of an hour of the roll's close outside the quiet hours, plus the time to make it.
+    4. The cache gets a folder `finished-v1/`, with a photo in it from when it is made until Immich has it. The catalogue grows by about 0.5 MB for each LUT that an approval used.
+    5. To back out, stop the units, copy the backup over the catalogue, install the previous release and delete `<root>/10_cull/previews/finished-v1/` and `finished.wake` in `render-queue/`. Photos that are in Immich stay there.
+25. **Every later release that changes the recipe** ([render.md](render.md) §3) is installed when no finished photo waits for the old one. Run `image-roll finish` first: its last line says so. A photo that waits all the same fails, and is made only when a person takes the new recipe for it: `image-roll finish <roll> --retry --with-new-recipe`.
 
 ### 3.2 Install darktable
 
@@ -198,7 +205,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll models check'
 ```
 
-1. The Immich API key belongs to the Immich user whose library receives the photos. It needs permission to upload assets, create stacks, and create and assign tags ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md)). Only a key with all permissions has been tried.
+1. The Immich API key belongs to the Immich user whose library receives the photos. It needs the permissions `asset.upload`, `asset.read`, `tag.create`, `tag.asset` and `stack.create` ([ADR-0018](adr/0018-every-upload-is-tagged-with-its-roll.md), [promote-upload.md](promote-upload.md) §17.4). Only a key with all permissions has been tried.
 2. **Root owns the settings file and the service user only reads it**, through the group `image-roll` (mode 640). The same holds for the folder `/etc/image-roll`, for `image-roll-ingest-card`, `image-roll-analyse`, `image-roll-render` and `image-roll-check-presets` in `/usr/local/sbin`, and for `/opt/image-roll` and `/opt/darktable-5.8.0`. The service user reads card files nobody has checked and serves the web app. The card ingest runs as root, so a file that user could change must never decide what root runs.
 3. The card ingest unit loads no environment file. Its script takes the user (`image-roll`), the binary (`/opt/image-roll/bin/image-roll`) and `PATH` from its own first lines, and so do `image-roll-analyse`, `image-roll-render` and `image-roll-check-presets`. For another install path, edit those lines in all four installed scripts. The three wrappers need systemd 254 or later, for `--expand-environment`.
 4. systemd and the card script read the settings file as plain `NAME=value` lines and run nothing in it. The two `sh -c` lines above read it with the shell, so they need values with no spaces and no shell characters. For a value that has them, give the variables on the command line instead.
@@ -217,7 +224,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
    | `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the line `hash-password` printed. It holds no `$`, space or quote, so it needs no quoting |
    | `IMAGE_ROLL_SESSION_SECRET` | the 64 characters `openssl` printed. 32 or more are required |
 
-   The password itself is never stored and never given as an argument, so it stays out of the shell's history. A script pipes it in instead: `printf '%s\n' "$PASSWORD" | image-roll hash-password`.
+ The password itself is never stored and never given as an argument, so it stays out of the shell's history. A script pipes it in instead: `printf '%s\n' "$PASSWORD" | image-roll hash-password`.
 7. **The web unit refuses to start without the login** once `IMAGE_ROLL_ALLOWED_HOSTS` holds a name that is not this machine's own, or `*`. `journalctl -u image-roll-web` shows the reason and the settings to add. It refuses too when only one or two of the three are set, when the hash is not one `hash-password` made, when the secret is shorter than 32 characters, and when the password is the demo password (`demo-password`), which is public.
 8. **Put HTTPS in front of the app when it is not on loopback.** With such a name in the list the session cookie is marked `Secure`, and a browser sends it over HTTPS only: over plain HTTP the login appears to work and the next request answers `401 login_required`. Let the reverse proxy end TLS and pass the browser's `Host` header on. Plain HTTP on the LAN would also show the password and the cookie to anyone on the path.
 9. **To change the password,** use the app's Profile page, or `image-roll reset-password` on the server (§7.7). The catalogue then holds the new hash, the setting's no longer logs in, and every session ends at once, with no restart. A new hash in `IMAGE_ROLL_LOGIN_PASSWORD_HASH` logs in only while the catalogue holds no password: run `image-roll reset-password --forget` first, then replace the setting and restart the web unit. To end every session without changing the password, replace `IMAGE_ROLL_SESSION_SECRET` and restart. Log out clears the cookie in one browser only. The catalogue's password belongs to the user it was set for: a new `IMAGE_ROLL_LOGIN_USER` logs in with the setting's hash again.
@@ -275,7 +282,7 @@ sudoedit /etc/systemd/system/image-roll-upload.path       # PathExistsGlob=<root
 sudoedit /etc/systemd/system/image-roll-sweep.service     # RequiresMountsFor=<root>
 sudoedit /etc/systemd/system/image-roll-upload.service    # RequiresMountsFor=<root>
 sudoedit /etc/systemd/system/image-roll-render-queue.service   # WantsMountsFor=<root>
-sudoedit /etc/systemd/system/image-roll-render-queue.path      # PathExistsGlob=<folder of the catalogue>/render-queue/*.request
+sudoedit /etc/systemd/system/image-roll-render-queue.path      # PathExistsGlob=<folder of the catalogue>/render-queue/*.request and …/*.wake
 sudo systemd-analyze verify /etc/systemd/system/image-roll-*.service /etc/systemd/system/image-roll-*.path /etc/systemd/system/image-roll-*.timer
 
 sudo systemctl daemon-reload
@@ -314,7 +321,7 @@ The path unit starts one upload run when any roll in the outbox has a `READY` fi
 
 ### 5.2 The render queue
 
-`image-roll-render-queue.path` starts `image-roll render-queue` when the app asks for a RAW file ([render.md](render.md) §10). It needs darktable (§3.2). The folder `render-queue/` is on the server's own disk, beside the catalogue, and the first request makes it. No timer starts the service, and it runs at any hour, because a person waits for it: opening Edit between midnight and 09:00 wakes the dataset's disks. To try it, open a photo with a RAW file in Edit and follow `journalctl -fu image-roll-render-queue`. §7.9 is for when it stands still.
+`image-roll-render-queue.path` starts `image-roll render-queue` when the app asks for a RAW file ([render.md](render.md) §10). It needs darktable (§3.2). The folder `render-queue/` is on the server's own disk, beside the catalogue, and the first request makes it. No timer starts the service, and it runs at any hour, because a person waits for it: opening Edit between midnight and 09:00 wakes the dataset's disks. The same service makes the finished photos of closed rolls ([promote-upload.md](promote-upload.md) §17), and those wait for the end of the quiet hours. `IMAGE_ROLL_QUIET_HOURS` in the settings file moves them, and `image-roll-upload.timer` has its own times. To try it, open a photo with a RAW file in Edit and follow `journalctl -fu image-roll-render-queue`. §7.9 is for when it stands still.
 
 ## 6. Pass the card reader to the VM (Proxmox)
 
@@ -547,6 +554,20 @@ sudo ls -l /var/lib/image-roll/render-queue/          # beside the catalogue
 6. **One photo hangs.** darktable is stopped after 10 minutes. To end it sooner, run `sudo systemctl restart image-roll-render-queue.service`. It starts on the same photo again, three times at most.
 7. **An analysis stopped after a wait of 15 minutes.** Stop the queue as in item 8, run `sudo image-roll-analyse --pending`, and start the path unit again: `sudo systemctl start image-roll-render-queue.path`.
 8. **To stop or empty the queue,** stop the path unit first, because it starts the service again while a request is there: `sudo systemctl stop image-roll-render-queue.path image-roll-render-queue.service`. To empty it, then delete the `.request` files. Start the path unit again afterwards. Nothing is lost: each photo is asked for again when someone opens it in Edit.
+
+### 7.10 A finished photo is missing in Immich
+
+An edited keeper gets one more photo in Immich, on top of the stack with its originals ([promote-upload.md](promote-upload.md) §17).
+
+```bash
+sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-roll/bin/image-roll finish'
+journalctl -u image-roll-render-queue -u image-roll-upload -e
+```
+
+1. **It waits.** Nothing is made or sent before the roll is closed, nor from midnight to 09:00. An analysis and the photos opened in Edit go first.
+2. **It failed.** The command gives the reason and what to do. Then run `image-roll finish <roll> --retry`, or press "Try again" in the app. Most kinds are tried again by themselves.
+3. **It waits, outside those hours, and no service runs.** Look for `finished.wake` in `render-queue/`. When it is there, the path unit lacks its second line (§5). When it is not, the next run of `image-roll-upload.timer` writes it.
+4. **The originals are not in Immich's timeline either.** The finished photo is in Immich's trash, and the timeline shows only the cover of a stack. Restore it there. To be rid of it, take the stack apart first, then delete it.
 
 ## 8. Checks on real hardware
 

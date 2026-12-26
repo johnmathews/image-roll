@@ -226,14 +226,16 @@ the app ──request──▶ render-queue/ ──path unit──▶ image-roll
 
 ### 10.2 The command
 
-`image-roll render-queue` prepares every photo in the queue, those asked for meanwhile included, and ends.
+`image-roll render-queue` prepares every photo in the queue, those asked for meanwhile included. Then it makes the finished photos of closed rolls that are due ([promote-upload.md](promote-upload.md) §17), and ends.
 
-1. **`image-roll-render-queue.path`** starts it as soon as a request appears, and again when one is left after a crash or a restart of the server. No timer does. It runs at any hour, because a person waits for it.
+1. **`image-roll-render-queue.path`** starts it as soon as a request appears, and again when one is left after a crash or a restart of the server. No timer does. It runs at any hour, because a person waits for it. The finished photos do not: in the quiet hours none is made.
 2. **The limits** are those of `image-roll-render` ([runbook.md](runbook.md) §6.1), written in `image-roll-render-queue.service`.
 3. **Each photo has a turn of its own,** so an analysis gets in between two photos (§6 item 6).
 4. **Only what is still wanted.** Before each photo the command looks whether the shot is there and its roll under review. A request for a removed or an approved roll is dropped without a word in the app. It looks again when the photo is ready, and removes the reduced picture of a roll that went meanwhile.
 5. **The exit code** is 0 when photos failed too: the app says why. A run that dies or fails as a whole starts again after 30 seconds.
 6. **Without the photos dataset** the run fails, keeps every request and counts no try. Each start asks systemd for the mount again, and the first one that finds the dataset goes on with the queue. Meanwhile the app shows the reason `disk`.
+
+7. **The finished photos** have no file each here. Which are due is in the catalogue, and `finished.wake` in the same folder only says that there are some. The upload's service writes it, and so do `image-roll finish --retry` and "Try again" in the app. A photo that someone asks for goes before the next finished one. The command removes the wake when nothing is due, so a kill leaves it and systemd starts the command again. Their renders are in `renders-v1/finished/`, each until its photo is made.
 
 ### 10.3 The reduced picture
 

@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
 
 > Purpose
 >
@@ -71,6 +71,8 @@ CI runs them in these jobs:
 | `IMAGE_ROLL_DARKTABLE_CLI` | the `darktable-cli` of darktable 5.8.0, for `image-roll render`. Any other version is refused ([render.md](render.md)) | `darktable-cli` |
 | `IMAGE_ROLL_IMMICH_SERVER` | Immich server URL | none |
 | `IMAGE_ROLL_IMMICH_API_KEY` | Immich API key | none |
+| `IMAGE_ROLL_QUIET_HOURS` | when nothing is made or sent of the finished photos, so that the dataset's disks can sleep: `HH:MM-HH:MM`, the end not included, or `none`. The systemd timers have their own times | `00:00-09:00` |
+| `IMAGE_ROLL_TIME_ZONE` | the zone of those hours, an IANA name. The clock changes twice a year are counted in | `Europe/Amsterdam` |
 | `IMAGE_ROLL_NTFY_URL` | ntfy topic URL. Ingest posts a summary there, and the daily sweep posts one when it deleted files or something failed | none |
 | `IMAGE_ROLL_LOGIN_USER` | the login's user name ([api.md](api.md) §1.2) | none |
 | `IMAGE_ROLL_LOGIN_PASSWORD_HASH` | the login's first password hash, from `image-roll hash-password`. Once the password is changed on Profile, the catalogue's hash replaces it ([ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md); `image-roll reset-password`) | none |

@@ -61,6 +61,7 @@ CI runs the checks among these on every push and pull request (`.github/workflow
 | How a photo is cropped, straightened and corrected for perspective, the same in the browser and on the server, and how a RAW lies beside its JPG | [docs/edit.md](docs/edit.md) |
 | How a RAW file becomes a 16-bit TIFF, the recipe, and why a render never runs beside an analysis | [docs/render.md](docs/render.md) |
 | How a roll is promoted, uploaded, archived and closed, and the markers in the outbox | [docs/promote-upload.md](docs/promote-upload.md) |
+| How an edited keeper gets its finished photo in Immich: frozen at approval, made by the render queue, sent by the upload | [docs/promote-upload.md](docs/promote-upload.md) §17 |
 | How the daily sweep deletes the files not kept after 14 days, and how a roll is removed before approval | [docs/promote-upload.md](docs/promote-upload.md) §15 and §16 |
 | How to install, upgrade, configure and recover on the homelab, and how to rescue a shot that was not kept | [docs/runbook.md](docs/runbook.md) |
 | How to set up, test and add a command | [docs/development.md](docs/development.md) |

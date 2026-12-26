@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1 and §4.21, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1, §4.21 and §4.22, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -228,6 +228,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `PUT /api/tuning` | writes them and re-ranks one roll |
 | `POST /api/tuning/preview` | ranks one roll with unsaved values and writes nothing |
 | `POST /api/rolls/{name}/approve` | promotes the roll to the outbox |
+| `POST /api/rolls/{name}/finished-photos/retry` | has the roll's failed finished photos tried again |
 | `GET /api/progress` | the ingests and analyses running now or ended in the last 10 minutes |
 | `GET /api/account` | the user, where the password came from and when it was changed |
 | `POST /api/account/password` | changes the password and ends every other session |
@@ -258,7 +259,7 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
   "counts": {"shots": 43, "kept": 0, "not_kept": 43, "deleted": 0, "videos": 2},
   "upload": {"status": "none", "reason": null},
   "closed": false, "retention_days": 14, "set_aside": null,
-  "not_in_immich": null
+  "not_in_immich": null, "finished_photos": null
 }]}
 ```
 
@@ -328,7 +329,7 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 
 ```json
 {
-  "roll": {"name": "…", "state": "analysed", "…": "as in 4.2", "undoable": 0},
+  "roll": {"name": "…", "state": "analysed", "…": "as in 4.2", "undoable": 0, "cannot_be_finished": []},
   "groups": [{
     "id": 2, "position": 1, "kind": "burst", "capture_time": "2026-12-11T13:35:00",
     "pick_shot_id": 3,
@@ -1115,6 +1116,37 @@ How a page draws with them, step by step, is in [presets.md](presets.md) §7.6 i
 6. **A LUT is served only while the photo can have it.** One that was replaced, or whose preset went, or whose file is damaged, is `404 no_lut`, and never another LUT. Ask for the shot's RAW again to get the presets as they are now.
 7. **A poll reads no LUT.** They are listed only when the state is `ready`, and a page that has its `drawing` asks no more.
 8. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
+
+### 4.22 The finished photos of a roll
+
+An edited keeper gets one more photo in Immich after its roll is closed ([promote-upload.md](promote-upload.md) §17). Services of their own make and send it. The API says how that stands, and can ask for another try.
+
+**`finished_photos`** is part of every roll object, here as in 4.2. It is `null` under review, and for a roll without any.
+
+```json
+{"in_immich": 3, "making": 1, "waiting": 8, "failed": 1, "waits_until": null,
+ "failures": [{"id": 12, "shot_key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003",
+   "kind": "no_room", "reason": "A disk of the server is too full. Free some room on it.",
+   "next_try_at": "2026-12-26T10:15:00.123456+00:00", "can_retry": true}]}
+```
+
+1. **Each photo is counted once** in the four numbers. `waiting` holds those to be made and those that are made and to be sent, also before the roll is closed.
+2. **`waits_until`** is set while the quiet hours keep a photo waiting: when they end, with the owner's offset, for example `2026-12-27T09:00:00+01:00`.
+3. **`failures`** has every failed one. `kind` is one of [promote-upload.md](promote-upload.md) §17.2, and `reason` is whole sentences: what happened and what to do. `next_try_at` is when the server tries again by itself, or `null` when it does not.
+4. **`can_retry`** is false when another try cannot help: the preset was gone at the approval, or the recipe has changed. The command in `reason`, or `image-roll finish <roll> --retry --with-new-recipe`, is for those.
+
+**`cannot_be_finished`** is in the roll of 4.3 alone, while it is under review: the keepers whose finished photo would fail, were the roll approved now. It is `[]` when there are none, and `null` past review. The approval goes through all the same, and their originals go to Immich.
+
+```json
+[{"shot_id": 3, "name": "DEMO0003", "kind": "preset_gone",
+  "reason": "The preset 'Demo' can't be used for DEMO0003: there is no LUT of it for this camera. Run the preset check on the server: image-roll presets check."}]
+```
+
+**`POST /api/rolls/{name}/finished-photos/retry`** with `{}` puts the roll's failed photos back, but for those with `can_retry` false. It answers `{"roll": "…", "retried": 1, "finished_photos": {…}}`.
+
+1. Each photo's event has the actor `web`. A second press finds nothing failed, changes nothing and answers `retried` 0.
+2. The app starts no render. It wakes the render queue's service, as opening Edit does. In the quiet hours it wakes nothing: the photos wait for their end. A photo that failed on its way to Immich goes with the next run of the upload, within 15 minutes.
+3. It works for a retired roll too. A name that no roll and no photo has is a 404, `unknown_roll`.
 
 ## 5. How undo works
 

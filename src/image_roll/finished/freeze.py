@@ -294,11 +294,12 @@ def _drafts(
         if on_disk is None or on_disk.edit != edit:
             raise _ChangedMeanwhileError
         if edit is None or changes_the_photo(edit, found):
-            drafts.append(_draft(shot, files[shot.id], found, on_disk, looks))
+            drafts.append(_draft(roll, shot, files[shot.id], found, on_disk, looks))
     return drafts
 
 
 def _draft(
+    roll: Roll,
     shot: Shot,
     files: Sequence[FileRecord],
     found: Originals,
@@ -331,7 +332,10 @@ def _draft(
         model=model or None,
     )
     name = f"{PREFIX}{PurePosixPath(read.rel_path.name).stem}.jpg"
-    return PhotoDraft(shot.key, name, frozen, on_disk.lut, on_disk.fault, on_disk.why)
+    why = on_disk.why
+    if on_disk.fault is Fault.PRESET_GONE:
+        why = f"{why} Then: image-roll finish {roll.name} --retry --with-new-recipe"
+    return PhotoDraft(shot.key, name, frozen, on_disk.lut, on_disk.fault, why)
 
 
 def _by_shot(files: Sequence[FileRecord]) -> dict[int, list[FileRecord]]:
