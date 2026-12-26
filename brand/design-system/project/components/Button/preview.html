@@ -1,4 +1,4 @@
-<!-- @dsCard group="Controls" height=236 subtitle="Primary, secondary and quiet, in every state" -->
+<!-- @dsCard group="Controls" height=300 subtitle="Primary, secondary and quiet, in every state" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,12 +19,14 @@
   .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
   .btn-secondary { border-color: var(--control-border); }
   .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
-  .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
   kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
   .w { width: 72px; }
+  /* A toggle on its own, pressed: tile and an ink border. */
+  .btn.is-on { background: var(--tile); border-color: var(--ink); }
 </style>
 </head>
 <body>
@@ -42,7 +44,6 @@
 <button class="btn btn-secondary label is-focus" type="button">Focus</button>
 <button class="btn btn-secondary label" type="button" aria-busy="true">Loading preview…</button>
 <button class="btn btn-secondary label" type="button" disabled>Disabled</button>
-<button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>⇧E</kbd></button>
 </div>
 <div class="row"><span class="eg caption w">Quiet</span>
 <button class="btn btn-quiet label" type="button">Back to contact sheet</button>
@@ -56,9 +57,14 @@
 <button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
 <button class="btn btn-quiet label" type="button">Back to contact sheet<kbd>Esc</kbd></button>
 </div>
+<div class="row"><span class="eg caption w">A toggle on its own</span>
+<button class="btn btn-secondary label" type="button" aria-pressed="false">Show original<kbd>\</kbd></button>
+<button class="btn btn-secondary label is-on" type="button" aria-pressed="true">Show original<kbd>\</kbd></button>
+<button class="btn btn-secondary label is-on is-focus" type="button" aria-pressed="true">Show clipping<kbd>C</kbd></button>
+</div>
 <div class="row"><span class="eg caption w">Acts while held</span>
 <button class="btn btn-secondary label" type="button" aria-pressed="false">Hold to see without</button>
-<button class="btn btn-secondary label is-hover" type="button" aria-pressed="true">Hold to see without</button>
+<button class="btn btn-secondary label is-on" type="button" aria-pressed="true">Hold to see without</button>
 <button class="btn btn-secondary label" type="button" disabled>Hold to see without</button>
 </div>
 </div>

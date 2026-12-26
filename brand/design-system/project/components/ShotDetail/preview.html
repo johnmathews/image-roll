@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=2100 subtitle="One shot, large: its files, its signals and reasons, keep, clear and its stars" -->
+<!-- @dsCard group="Shot" height=2520 subtitle="One shot, large: its files, its signals and reasons, keep, clear and its stars" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,7 +19,7 @@
   .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
   .btn-secondary { border-color: var(--control-border); }
   .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
-  .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
   kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
   /* A tag over a photo is solid, so its contrast never depends on the photo. */
   .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
@@ -117,6 +117,12 @@
     .detail .touch-stars { display: block; }
     .shot-nav { display: flex; }
   }
+  .edited { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4); }
+  .edited { min-width: 0; }
+  .edited-photo { position: relative; width: min(420px, 100vw - 32px); aspect-ratio: 3 / 2; }
+  .edited .detail-side { width: 280px; }
+  .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); display: flex; gap: var(--space-1); }
+  .look-warm { filter: sepia(0.28) saturate(0.95) contrast(0.86) brightness(1.04); }
 </style>
 </head>
 <body>
@@ -172,12 +178,12 @@
 <button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
 <button class="btn btn-secondary label" type="button" disabled>Clear keep<kbd>U</kbd></button>
 <button class="btn btn-secondary label" type="button" disabled>Clear stars<kbd>0</kbd></button>
-<button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>⇧E</kbd></button>
+<button class="btn btn-secondary label" type="button">Edit shot<kbd>⇧E</kbd></button>
 </div>
 </aside>
 </div>
 <div class="touch-stars"><span class="rate" role="radiogroup" aria-label="Stars for DSCF4133"><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="1 star"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="2 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="3 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="4 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="5 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button></span></div>
-<div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot</button></div>
+<div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Edit shot</button></div>
 </div>
 <div class="eg-block"><p class="eg caption">The side panel of a keeper with 3 stars</p>
 <aside class="detail-side is-alone" aria-label="About this shot, kept with 3 stars">
@@ -193,7 +199,7 @@
 <button class="btn btn-secondary label" type="button">Keep shot<kbd>P</kbd></button>
 <button class="btn btn-secondary label" type="button">Clear keep<kbd>U</kbd></button>
 <button class="btn btn-secondary label" type="button">Clear stars<kbd>0</kbd></button>
-<button class="btn btn-secondary label" type="button" aria-disabled="true">Edit shot<kbd>⇧E</kbd></button>
+<button class="btn btn-secondary label" type="button">Edit shot<kbd>⇧E</kbd></button>
 </div>
 </aside>
 </div>
@@ -208,6 +214,25 @@
 <div><dt class="caption">Rank in its group</dt><dd class="code">2 of 5</dd></div>
 </dl>
 </aside>
+</div>
+<div class="eg-block"><p class="eg caption">A shot with edits: the photo is drawn with them and says so, and the panel lists what is set</p>
+<div class="edited"><figure class="edited-photo"><div class="photo"><svg viewBox="36 24 228 152" class="look-warm" aria-hidden="true" focusable="false"><use href="#ph-c1" width="300" height="200"/></svg></div><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited</span></span></figure>
+<aside class="detail-side is-alone" aria-label="About this shot, edited">
+<div class="detail-title">
+<h1 class="title-1"><span class="shot-no">24</span>DSCF4112</h1>
+<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span></div>
+</div>
+<section>
+<h2 class="detail-h caption">Edits</h2>
+<dl class="facts">
+<div><dt>Preset</dt><dd>Warm evening</dd></div>
+<div><dt>Exposure</dt><dd class="code">+0.7 EV</dd></div>
+<div><dt>Curve</dt><dd class="code">2 points</dd></div>
+<div><dt>Black point</dt><dd class="code">45</dd></div>
+<div><dt>Crop</dt><dd class="code">3:2 · 5873 × 3916</dd></div>
+</dl>
+</section>
+</aside></div>
 </div>
 <div class="eg-block"><p class="eg caption">The side panel of a shot with a suggested skip. The large photo is never drawn over</p>
 <aside class="detail-side is-alone" aria-label="About this shot, a suggested skip">

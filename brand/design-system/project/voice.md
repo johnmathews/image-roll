@@ -2,7 +2,7 @@
 
 image-roll writes in plain words: short, exact and calm. The screen says what a thing is, what just happened and what to do next, in the words the owner uses for his own files: roll, group, shot, keep. The darkroom is drawn on the screen. It is never written on it.
 
-The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 he added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`). On 2026-12-16 a kept shot gained stars, 1 to 5 (the mockup `261216-star-ratings`): the verb is Rate, the thing is stars.
+The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 they added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`). On 2026-12-16 a kept shot gained stars, 1 to 5 (the mockup `261216-star-ratings`): the verb is Rate, the thing is stars. On 2026-12-26 the Edit view got its words (the mockups `261216-edit-view`, `261225-tone-curve` and `261226-edit-raw-and-presets`).
 
 ## The choices
 
@@ -29,6 +29,9 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 - **Two or more facts make a list.** A heading says what happened, then one fact per bullet, each a whole sentence with a full stop, then what to do as one line after the list. A command to run ends that line, in IBM Plex Mono. The server's own words keep their `caption` line, as the server wrote them. Foundations, Lists, gives the bullet and the indent. One fact, or one fact and what to do, stays a sentence with no bullet: "The preview for DSCF4138 didn't load." "The original is safe on the server."
 - **An error says what failed, what is safe, and what to do.** "The preview for DSCF4138 didn't load. The original is safe on the server." Then one button, "Retry preview". When a fix needs the server, the message gives the command to run.
 - **A consequence is stated before the button.** Approving a roll cannot be undone, and no dialog asks first. The line by the button says what the press does, and says outright what is deleted: "Approving this roll", then "17 kept shots go to Immich and the library." and "31 discarded shots are deleted 14 days after the upload finishes." as a list.
+- **What is not saved is counted.** "3 changes not saved", "1 change not saved", "No changes". Leaving never asks: the toast says "Discarded 3 changes on DSCF4133." and offers Undo.
+- **A thing that waits says what still works.** "Presets and tones wait. Crop works now." A part that is off for good says why, and never that something failed: "Presets need a RAW file".
+- **A hint names what a move does,** and which way: "Right makes the dark parts lighter." It never says what a photo should look like.
 - **Undo in place of a question.** A decision happens at once and a toast offers Undo. The app never asks "Are you sure?" about something Undo reverses.
 - **A toast is one sentence, a fact in the past tense.** "Kept 3 shots." It never becomes a list. The caption under each photo holds the same fact, so nothing is lost when the toast goes.
 - **Progress says what is happening, with figures.** "Analysing 64 of 112 shots", "Approving…", "Copying the card · 81 of 1,844 files · 4.8 of 109 GB". The words keep full colour.
@@ -70,6 +73,23 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Sign in, Sign out, Submit | Log in, Log out |
 | Out of focus, eyes shut, bad composition | Blurry · Eyes closed · Subject cut off |
 | AI recommends deleting this photo | Suggested skip |
+| Edit is coming. Nothing changed. | Nothing: Edit works. On a video, "Videos aren't edited." |
+| Done, OK, Apply all | Save edits |
+| Discard unsaved changes? | Discarded 3 changes on DSCF4133. (With an Undo button.) |
+| Unsaved changes | 3 changes not saved |
+| Developing RAW… | Preparing the RAW file · It takes about 30 seconds, once for each photo. · Presets and tones wait. Crop works now. (A heading and two bullets.) |
+| Queued. Position 1 | The RAW file waits for an analysis · The server is analysing another roll: 64 of 112 shots. · The RAW file comes next, by itself. · Presets and tones wait. Crop works now. |
+| RAW conversion failed (exit code 1) | The RAW file couldn't be prepared. · The original is safe on the server. · Crop still works. (With "Retry RAW file", and the server's reason in a caption.) |
+| Unsupported file, Presets unavailable | Presets need a RAW file · IMG_0127 has only a HEIC file. · Tones and crop work on it. |
+| Camera not supported | No preset fits this camera · The presets are made for the X100VI. · DSC_0412 is from a NIKON D3500. · Tones and crop work on it. (Before its RAW file is ready: "Crop works now. Tones need the RAW file first.") |
+| Switched source from JPEG to RAW | DSCF4116 now uses its RAW file, without the camera's look. (With an Undo button.) |
+| Before, Before and after | Showing the original, the camera's JPG ("the camera's HEIC" for a HEIC, and "Showing the original" for a shot with one file) |
+| Edits unavailable, Pending edits | The saved edit is kept. It shows once the RAW file is ready. (One more bullet in the wait. After a failure: "The saved edit is kept. It can't be shown now.") |
+| Alignment failed, Low confidence | Check the crop · The JPG and the RAW file of DSCF4116 couldn't be lined up. · The RAW file may show a little more or less of the scene. · Presets and tones work. |
+| Couldn't save. Try again. | The edits on DSCF4133 weren't saved. · The server didn't answer. · They are still here, as you set them. / Check that image-roll is running on the server, then save again. |
+| Rotate, Tilt, Keystone, Transform | Straighten, Vertical, Horizontal |
+| Aspect ratio: As shot | Original |
+| Exposure 0.7, +0,7 stops | +0.7 EV |
 
 ## Words the app uses
 
@@ -93,11 +113,25 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Sliders | Shadows, Midtone contrast and Highlights: a quick change to a part of the tones. |
 | Curve | What each tone becomes, drawn as a line. It acts after the sliders. |
 | Black point, White point | How near each photo's own darkest tones come to black, and its lightest to white: "Off", or 1 to 100, where they reach it. "Each photo’s darkest tones move towards black, and reach it at 100." Never a percentage or a share of the way. It acts before the sliders. |
-| Point | One tone that the reader fixes on the curve: "Point 1 of 2, in 72, out 74". "In" is the tone before, "Out" the tone after, from 0 for black to 255 for white. |
+| Point | One tone that the reader fixes on the curve: "Point 1 of 2, in 72, out 74". "In" is the tone before, "Out" the tone after, from 0 for black to 255 for white. For one photo with a preset, "In" is the tone before the preset's curve. |
 | Darkest tone, Lightest tone | The tone that black and white become: the curve's two ends. Never "black point" or "white point": those move each photo's own tones to the ends of the curve. |
 | Clipped, Clipping | A pixel that has lost detail. To white: any of its red, green and blue is at the lightest tone the look can give. To black: all three are at the darkest. "Show clipping" shows those pixels in a grey picture. |
-| Changes | The sliders, the curve and the points together, while they are not saved: "Save changes". |
+| Changes | What is set and not saved. For a preset, the sliders, the curve and the points: "Save changes". For one photo, counted: "3 changes not saved", and saved with "Save edits". |
 | Adjusted | A preset with a saved slider, curve or black or white point. It follows the count: "13 of 15 · adjusted". It says nothing about a verdict. |
+| Edit, edits | "Edit shot" opens the Edit view. "Edits" is all that is set for one photo: its preset, its tones and its crop. The file of the photo never changes. |
+| Edited | The tag on a photo that is drawn with its edits. |
+| Original | The photo with no edit: "Show original", "Showing the original, the camera's JPG". As a ratio: the shape of the camera's own picture. |
+| RAW file, JPG | The two files of one shot. A HEIC is named as one, never as a JPG. A crop alone keeps the JPG. A preset or a tone uses the RAW file, and "File" in the panel names the one on show. |
+| Prepare | What the server does with a RAW file before presets and tones work on it, once for each photo. "Preparing the RAW file", "Retry RAW file". |
+| The camera's look | The colours and tones that the camera gave its JPG. A RAW file has none of it. |
+| Preset | A look with a name, for any photo of the camera that it was made for. "No preset" is the first choice, and "None" the value in the panel. |
+| Light | The tab with Exposure, Contrast, Shadows and Highlights for one photo. |
+| Tones | Exposure, Contrast, Shadows, Highlights, the curve and the two points together: "Presets and tones wait." |
+| Exposure | How light the whole photo is, in EV with a sign and one place: "+0.7 EV", "0.0 EV", "−1.3 EV". |
+| Crop | The part of the photo that stays. "Crop photo" opens it, "Apply crop" ends it, "Reset crop" takes it off. Its value is the ratio and the size in pixels, "4:3 · 4328 × 3246", or "Not cropped". |
+| Ratio | The shape of a crop: Free, Original, 3:2, 4:3, 1:1, 16:9. "Swap to portrait" and "Swap to landscape" turn it. |
+| Straighten, Vertical, Horizontal | Turn the photo by up to 15°, and correct walls that lean and lines that run away. "+2.6°" for the first, a whole number for the other two. |
+| Reset | Take off what is set: "Reset edits", "Reset crop", "Reset curve". The file of the photo is not touched. |
 | Log in, log out | Start and end a session with the one user name and password set on the server. "Login" is the noun: "The login didn't work." |
 
 ## Banned words
@@ -107,8 +141,8 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Word | Why |
 | --- | --- |
 | strip, frame | The owner's decision: the film band and the numbers are drawn and never named. "Frame" would also be a second word for a shot. |
-| develop | Kept free for RAW development, which the pipeline does later. A preview loads. |
-| darkroom | The E key says Edit. |
+| develop | A preview loads, and a RAW file is prepared. |
+| darkroom | The ⇧E key says Edit. |
 | are you sure | Undo replaces the question. |
 | successfully, oops, sorry, please | Padding. State the fact and the next step. |
 | seamless, effortless, powerful, amazing, awesome | Hype. The app says what happened, with figures. |

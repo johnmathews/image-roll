@@ -23,7 +23,8 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **Open:** the first row is highlighted and the field has focus.
 - **Typing:** the list narrows to rows that match. The first match is highlighted.
 - **Nothing matches:** one line in `body`: "No command or roll matches “aprove”."
-- **Edit shot** is listed under Shot at 40% opacity with `aria-disabled="true"`. Running it closes the palette and shows "Edit is coming. Nothing changed." in the Toast.
+- **Edit shot** closes the palette and opens the EditView. On a video it is absent.
+- **In the EditView**, under a heading of its own, "Edit": "Save edits" with ⏎, "Crop photo" with R, "Show original" with `\`, "Show clipping" with C, "Reset edits" with ⇧R and "Cancel" with Esc. The commands on a shot are absent there.
 - **On an approved roll:** Keep shot, Clear keep, Edit shot and Approve roll are absent.
 - **Approve roll** from the palette focuses Cancel, the safe answer; ⇧A focuses "Approve 17 shots", so a second ⏎ approves. The keep-nothing step focuses Cancel either way (brand design call 71).
 - **On a server that asks for a login:** "Log out" is listed under Login. It ends the session and shows the LoginScreen. A server with no login has no Login section.

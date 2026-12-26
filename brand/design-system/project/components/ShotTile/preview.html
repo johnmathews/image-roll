@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=560 subtitle="One shot on the sheet, in every state, its stars included" -->
+<!-- @dsCard group="Shot" height=700 subtitle="One shot on the sheet, in every state, its stars included" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -72,6 +72,9 @@
   .photo-error { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--error-ink); }
   .photo-note .btn { height: 26px; padding: 0 var(--space-2); }
   @media (max-width: 639px) { .band { padding: var(--space-4) var(--space-1-5); } }
+  .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); display: flex; gap: var(--space-1); }
+  .shot-photo .tags-bottom .tag { position: static; }
+  .look-warm { filter: sepia(0.28) saturate(0.95) contrast(0.86) brightness(1.04); }
 </style>
 </head>
 <body>
@@ -124,6 +127,15 @@
   <div class="cap">
     <div class="cap-row"><span class="shot-id code"><span class="shot-no">22</span><span class="shot-file">DSCF4127</span></span><span class="score code"><span class="caption">Score</span>91</span></div>
     <div class="cap-row is-state"><span class="state caption-strong" data-state="kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Kept<span class="stars" role="img" aria-label="5 stars"><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg><svg class="star" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></span></span><span class="rank caption">1 of 5</span></div>
+  </div>
+</article>
+</div>
+<div class="eg-block"><p class="eg caption">With edits</p>
+<article class="shot" data-state="undecided">
+  <div class="shot-photo"><div class="photo"><svg class="look-warm" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p1"/></svg></div><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited</span></span></div>
+  <div class="cap">
+    <div class="cap-row"><span class="shot-id code"><span class="shot-no">23</span><span class="shot-file">DSCF4128</span></span><span class="score code"><span class="caption">Score</span>88</span></div>
+    <div class="cap-row is-state"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="rank caption">2 of 5</span></div>
   </div>
 </article>
 </div>

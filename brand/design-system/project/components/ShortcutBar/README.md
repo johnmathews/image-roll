@@ -7,7 +7,7 @@ The keys for the current screen, always in view along the bottom.
 - The verb stands alone, because the key acts on the focused shot: "Keep", "Clear", "Rate".
 - A range of keys is two Keycaps with "to" between them, `space-1` apart: "1 to 5 Rate" (Keycap).
 - Shown at 640px and wider. Below that the PhoneActionBar takes its place.
-- Undo is absent on purpose. The Z key shows on the Toast while there is something to undo.
+- Undo is absent on purpose. The Z key shows on the Toast while there is something to undo. The EditView is the exception: Z undoes every step there, and most steps have no toast.
 - 0 Clear stars is absent on purpose, as Z and ⇧A are (mockup `261216-star-ratings`): with it the bar takes two rows below a window of about 1190px. 0 is in the ShortcutSheet, on the ShotDetail's "Clear stars" button and in the LargeView's bar. With "1 to 5 Rate" the contact sheet's bar takes two rows below about 1090px.
 
 ## States
@@ -17,11 +17,13 @@ The keys for the current screen, always in view along the bottom.
 | Contact sheet | L H Move, P Keep, U Clear, 1 to 5 Rate, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | Shot detail view | L H Next and previous, P Keep, U Clear, 1 to 5 Rate, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | An approved roll, and between the two presses of ApproveRoll | Keep, Clear, Rate and Edit are absent |
+| EditView | P Preset, T Next tab, ↑ ↓ Choose, ← → Adjust, C Clipping, R Crop, \ Original, Z Undo, ⏎ Save, Esc Cancel |
+| EditView, crop mode | ← → ↑ ↓ Move, ⇧ Move further, S V H Straighten, Vertical, Horizontal, A Ratio, O Swap, ⌫ Reset crop, ⏎ Apply, Esc Back |
 | After G | G then · R Roll list · C Contact sheet · S Settings · P Profile · Esc Cancel, in place of the screen's hints |
 
-A hint is listed only when its key works. Edit is the one exception: its hint shows at 40% opacity and is marked `aria-disabled="true"`, because ⇧E answers with "Edit is coming. Nothing changed." and does nothing else. A faded hint is below 4.5:1, which the contrast rule allows for a control that is switched off.
+A hint is listed only when its key works. No hint is ever faded.
 
-"? Shortcuts" names the key of the ShortcutSheet, which lists every key of the app, "/ Search" the SearchPanel's, and "⌘K Commands" the CommandPalette's. "/ Search" stands before "⌘K Commands" on every screen, Profile and Settings included, because search works on each of them: the bar adds it itself. The bar never shows on a phone, so neither does "? Shortcuts" or "/ Search": the top bar's "Search" button stands for `/` there (AppShell).
+"? Shortcuts" names the key of the ShortcutSheet, which lists every key of the app, "/ Search" the SearchPanel's, and "⌘K Commands" the CommandPalette's. "/ Search" stands before "⌘K Commands" on every screen, Profile and Settings included, because search works on each of them: the bar adds it itself. The EditView is the exception, with keys enough of its own: `?`, `/` and ⌘K work there and are not listed. The bar never shows on a phone, so neither does "? Shortcuts" or "/ Search": the top bar's "Search" button stands for `/` there (AppShell).
 
 ## After G
 

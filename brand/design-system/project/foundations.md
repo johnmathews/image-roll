@@ -6,13 +6,14 @@ Warm browns close to black, cream text, and one accent: the amber of a darkroom 
 
 - Set the page on `canvas`. Raise the roll list, the detail view's side panel, the toast, the command palette and messages on `panel`. Use `tile` for a group's band, the current roll, a keycap, the highlighted command and a button's hover.
 - Set text in `ink`. Supporting text goes in `ink-secondary`. Both read on `canvas`, `panel` and `tile` in both themes.
-- **Amber means "this is where you are, and this is the main action".** `accent` fills the primary button (with `on-accent` text), draws the 2px marker on the current roll and on the highlighted command, and is the focus ring's colour. It appears nowhere else. One primary button per screen.
+- **Amber means "this is where you are, and this is the main action".** `accent` fills the primary button (with `on-accent` text), draws the 2px marker on the current roll, on the highlighted command and on the chosen slider of the EditView, and is the focus ring's colour. It appears nowhere else. One primary button per screen.
 - **Green means kept.** `keep` colours the pencil loop, the word Kept with its tick, the tick beside the kept count, and the stars of a kept shot: the stars after Kept and the lit stars of a rating control (mockup `261216-star-ratings`). A star above the rating in a rating control is outlined in `ink-secondary`. Nothing else is green.
-- **Pale amber means work under way.** `notice` fills the CardProgress band while a card is copied and its roll analysed, with `on-notice` for everything on it. It is the one exception to one accent: a pale band, never a button, a state of a shot, an error or decoration. A stall keeps it. A failure does not: it is an InlineError on `panel`.
+- **Pale amber means work under way.** `notice` fills the CardProgress band while a card is copied and its roll analysed, with `on-notice` for everything on it. It also fills the PanelNotice of a wait: the EditView's panel while a RAW file is prepared or waits for an analysis. It is the one exception to one accent: a pale fill, never a button, a state of a shot, an error or decoration. A stall keeps it. A failure does not: it is an InlineError on `panel`.
 - **Red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. A shot that is not kept is no error and takes no colour: it reads "Undecided" in review and "Rejected" once its roll is approved, in `ink-secondary`.
 - **Cool hues mean a depth band.** The depth layer of the CompositionOverlay shades each band of the photo in its own hue, and the band's chip on its tag and in the legend takes the same hue in a 1px `ink` ring. Two sets, one per reviewer's choice in Settings, kept for the account (mockup `261218-overlay-depth-fill`, D36 to D39): three hues, the default, `band-hues-far`, `-middle` and `-near` (cyan, violet, magenta, near one lightness, at 40%); and pale to deep, far to near, `band-ramp-far`, `-middle` and `-near` (pale cyan, blue, deep violet, at 35%), easier to tell apart with red-green colour blindness. Each holds one value in both themes, as the photo under it does. They keep out of amber, pale amber, red and green: each set's nearest hue is 28 or more (CIEDE2000) from `accent`, `notice`, `error-ink` and `keep`. A band hue never draws a line, a control, a state or decoration, and never stands alone: the tag's words name the band.
 - A suggestion from the analysis is neutral. The Pick tag is `ink` with `on-ink` text. The Suggested skip tag is `canvas` with `ink` text. Neither takes `keep`, because nothing is kept until the reviewer says so.
 - `histogram` is the area behind a ToneCurve, how many pixels each tone has, and nothing else. It is `control-border` at 45% on `panel`. The curve in `ink` and the thin line in `ink-secondary` hold 3:1 on it.
+- **The shade of a crop** is `canvas` at 72%, mixed in place with `color-mix`, over the part of a photo that goes. It is the one place where a surface colour is see-through over a photo, and it shows in the EditView's crop mode alone.
 - `line` is for dividers only. Controls take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.
 - The focus ring is a solid `focus` outline at a 2px offset, in both themes: 4px on the current shot, the keep ring's weight, and 2px on every control.
 
@@ -42,7 +43,7 @@ Two typefaces from one family, both under the SIL Open Font License 1.1 (`licens
 - Sentence case everywhere. No uppercase labels and no letter-spacing.
 - All figures are tabular (`font-variant-numeric: tabular-nums`), so scores and counts line up.
 - Mono ships in two weights, 400 and 500. Never ask for a heavier mono: the browser would fake it.
-- The two font files hold the Latin range. A keycap falls back to the system font for ⌘ and ⏎.
+- The two font files hold the Latin range. A keycap falls back to the system font for ⌘, ⏎ and ⌫.
 
 ## Space and shape
 
@@ -57,7 +58,7 @@ Two typefaces from one family, both under the SIL Open Font License 1.1 (`licens
 A message with two or more facts is a heading and a list (voice.md). The owner picked the form on 2026-12-14: option A of the mockup `261213-lists-not-prose`, a heading and plain bullets.
 
 - **The heading** takes the message's first-line style: `label` in a message or a result, `caption-strong` in a caption-sized line, `label` and `error-ink` with the error glyph in an InlineError.
-- **Each item** is one fact, a whole sentence with a full stop, in the message's own size: `body`, or `caption` in a caption-sized line. It is indented `space-4` from the heading's left edge, and its bullet, a "•", sits at `space-1`. The bullet is `ink-secondary`, and `on-notice` on the CardProgress band.
+- **Each item** is one fact, a whole sentence with a full stop, in the message's own size: `body`, or `caption` in a caption-sized line. It is indented `space-4` from the heading's left edge, and its bullet, a "•", sits at `space-1`. The bullet is `ink-secondary`, and `on-notice` on the CardProgress band and in a PanelNotice that waits.
 - **Then what to do**, as one line after the list. A command to run ends it, in IBM Plex Mono.
 - The heading, the list and the line after it sit `space-1` apart, with `space-0-5` more before that line. The items sit `space-0-5` apart.
 - **One fact** is a line with no bullet, under its heading.
@@ -81,6 +82,8 @@ The CompositionOverlay traces what the analysis saw over the large photo of the 
 - **Objects and the subject mask** never tint, veil or hatch the photo, and no hue tells two of their lines apart: solid for the subject, dotted for what supports it, dashed for what competes, heavy where the subject meets the edge, and a solid tag's words on each.
 - **The depth layer alone shades the photo** (D36, which overturns the two rules above for this layer only): each band's area takes its band hue (Colour, above), with the photo showing through, 60% or more of it. With three hues the change of hue is the edge; with pale to deep a 1px `ink` line on a 3px `canvas` halo marks where two bands meet. Each band's tag carries its words and its chip, so no band depends on hue.
 
+**The crop** is drawn with the same halo, thinner: a 1px `ink` line with 1px of `canvas` on both sides, eight `ink` handles and a grid at 50% (CropOverlay). It shows while the reviewer crops and at no other time.
+
 The sizes and the wax texture are in the PencilMark component. The assets hold one loop per theme.
 
 ## The film band
@@ -95,7 +98,7 @@ Six small glyphs, drawn for this system at a 12px box (14px for the error): a ti
 
 Dark is the first theme and the one the app opens in. It suits judging photos: the surfaces stay darker than almost any photo. Light is the second theme, for a bright room. The command palette switches between them, and the browser remembers the choice on that device.
 
-Both themes use the same roles, so no component names a theme. A photo is never tinted by either. The depth layer's band hues are the same in both themes, because the photo under them is.
+Both themes use the same roles, so no component names a theme. A photo is never tinted by either. A photo with edits is drawn with them, the same in both. The depth layer's band hues are the same in both themes, because the photo under them is.
 
 ## Motion
 

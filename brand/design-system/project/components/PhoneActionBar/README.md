@@ -1,4 +1,4 @@
-Keep, rate, open and edit (shown as coming) by thumb, on a screen under 640px wide.
+Keep, rate, open and edit by thumb, on a screen under 640px wide.
 
 ## Use
 
@@ -9,7 +9,7 @@ Keep, rate, open and edit (shown as coming) by thumb, on a screen under 640px wi
 - **The star row** is the ShotDetail's rating control at a thumb's size: five star buttons sharing the bar's width, each a 44px target with a 20px star, lit in `keep` up to the shot's rating and outlined in `ink-secondary` above it. `space-1` above it and `space-3` at its sides, the bar's `line` rule above it, and the buttons' row right under it with no rule between. A tap gives the shot that many stars, keeps it, and loads the next shot, as Keep shot does. A tap on the star the shot already has changes nothing and moves on, as the key does. The contact sheet's bar has no star row: a rating is judged on a large photo.
 - **"Keep shot" and "Clear keep" move on, as P and U do.** In the shot detail view they decide and load the next shot in order. On the contact sheet they decide and move focus to the next tile, which scrolls clear of the Toast. On the last shot of the roll focus stays. "Next shot" passes over a shot and leaves it undecided.
 - A phone has no full screen of its own: "Open shot" already shows the photo the full width of the screen.
-- "Edit shot" is the bar's last button, shown as coming until the edit view exists.
+- "Edit shot" is the bar's last button. It opens the EditView, whose own bar in this look holds "Show original" and "Reset edits".
 - The touch target is taller than the button. It runs the full 52px of the bar.
 - The Toast sits just above the bar.
 - It takes the place of the ShortcutBar on the contact sheet, and of the side panel's buttons on the shot detail view.
@@ -19,7 +19,7 @@ Keep, rate, open and edit (shown as coming) by thumb, on a screen under 640px wi
 - **Hover, focus, busy:** as the Button.
 - **On a kept shot:** the first button reads "Clear keep" in place of "Keep shot", and a tap puts the shot back to undecided. The label always says what the tap does.
 - **On a roll past review, and between the two presses of ApproveRoll:** "Keep shot", "Edit shot" and the star row are absent. The contact sheet's bar holds "Open shot" alone. The shot detail view has no bar; a keeper's stars still show after "Kept" in its side panel.
-- **Edit shot** is faded to 40% and marked `aria-disabled="true"`. It stays focusable, and a tap shows "Edit is coming. Nothing changed." in the Toast and changes nothing.
+- **On a video:** "Edit shot" is absent, and the other buttons share the width.
 
 ## You provide
 

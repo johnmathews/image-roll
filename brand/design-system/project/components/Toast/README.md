@@ -9,6 +9,16 @@ One sentence about what just changed, with Undo beside it.
 - One toast at a time. A new decision replaces the last toast: after two quick presses of P it names the second shot, the one Z undoes. Opening or leaving the LargeView moves the toast with it, and its 8 seconds go on.
 - **On the PresetsScreen** it says that changes were left unsaved: "Left Warm evening’s changes unsaved." Undo and Z go back to the DefineScreen with the changes as they were. The same toast shows on whichever screen the person went to.
 - **On the DefineScreen** it says what one press took away: "Removed point 1 of 2.", "Reset the curve.", "Reset Warm evening." Undo and Z bring it back. The next change takes the toast away, because Z then undoes that one.
+- **In and after the EditView:**
+
+| When | Says | Undo |
+| --- | --- | --- |
+| Save edits | "Saved the edits on DSCF4133." | Puts the edits back as they were before: "Undone. DSCF4133 has its earlier edits again.", or "Undone. DSCF4133 has no edits again." |
+| Cancel, with changes | "Discarded 3 changes on DSCF4133." | Opens the EditView again with the changes |
+| Reset edits | "Reset the edits on DSCF4133." | Brings them back |
+| The first change of a tone | "DSCF4116 now uses its RAW file, without the camera’s look." | Takes that change back |
+| Every tone back at 0 | "DSCF4116 shows the camera’s JPG again." | None: the reader's own change did it |
+
 - **Near a panel** it stands clear of it: at its left, or above a panel at the foot. It never covers a button that the reader may press next.
 - A press that changes nothing has no toast: P on a kept shot, U on an undecided one, a star key on a shot that already has that rating, 0 on a shot with no stars. Focus still moves on.
 - It stays for 8 seconds. Z still undoes the last decision after the toast has gone.
@@ -17,7 +27,7 @@ One sentence about what just changed, with Undo beside it.
 
 - **After a decision:** the fact, naming the shot, and Undo.
 - **After Undo:** the fact alone, with no button: "Undone. DSCF4129 is undecided again.", "Undone. DSCF4128 is kept with 3 stars again." or "Undone. DSCF4128 is kept again." for a keeper with no stars.
-- **After a press on Edit:** one sentence and no button, because nothing changed: "Edit is coming. Nothing changed."
+- **After ⇧E on a video:** one sentence and no button, because nothing changed: "Videos aren’t edited."
 
 ## Never
 

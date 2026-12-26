@@ -29,7 +29,6 @@
   .palette-list { display: grid; gap: var(--space-0-5); padding: var(--space-2); }
   .palette-h { padding: var(--space-1-5) var(--space-2) var(--space-0-5); color: var(--ink-secondary); }
   .palette-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 28px; padding: 0 var(--space-2); border-radius: var(--radius-sm); }
-  .palette-row[aria-disabled="true"] { opacity: 0.4; }
   .palette-row[aria-selected="true"] { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
   .palette-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .palette-keys { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; }
@@ -56,7 +55,7 @@
 <li class="palette-row" role="option" aria-selected="true"><span>Keep shot</span><span class="palette-keys"><kbd>P</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Clear keep</span><span class="palette-keys"><kbd>U</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>View full screen</span><span class="palette-keys"><kbd>E</kbd></span></li>
-<li class="palette-row" role="option" aria-selected="false" aria-disabled="true"><span>Edit shot</span><span class="palette-keys"><kbd>⇧E</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Edit shot</span><span class="palette-keys"><kbd>⇧E</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Open shot</span><span class="palette-keys"><kbd>⏎</kbd></span></li>
 <li class="palette-h caption" role="presentation">Roll</li>
 <li class="palette-row" role="option" aria-selected="false"><span>Undo last decision</span><span class="palette-keys"><kbd>Z</kbd></span></li>
@@ -88,7 +87,7 @@
 <li class="palette-h caption" role="presentation">Shot</li>
 <li class="palette-row" role="option" aria-selected="true"><span>Keep shot</span><span class="palette-keys"><kbd>P</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Leave full screen</span><span class="palette-keys"><kbd>Esc</kbd></span></li>
-<li class="palette-row" role="option" aria-selected="false" aria-disabled="true"><span>Edit shot</span><span class="palette-keys"><kbd>⇧E</kbd></span></li>
+<li class="palette-row" role="option" aria-selected="false"><span>Edit shot</span><span class="palette-keys"><kbd>⇧E</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Next shot</span><span class="palette-keys"><kbd>L</kbd></span></li>
 <li class="palette-row" role="option" aria-selected="false"><span>Previous shot</span><span class="palette-keys"><kbd>H</kbd></span></li>
 </ul>
