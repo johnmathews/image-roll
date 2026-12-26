@@ -31,13 +31,15 @@ const said = (groups: readonly ShortcutGroup[]): string[] =>
   )
 
 describe('the keyboard map', () => {
-  it('holds the mockup’s five groups and those of the two preset screens, with every key built so far', () => {
+  it('holds the mockup’s five groups, those of the Edit view and those of the two preset screens', () => {
     const groups = shortcutGroups(context())
     expect(groups.map((group) => group.title)).toEqual([
       'Moving',
       'Deciding',
       'Viewing',
       'Going to',
+      'Editing',
+      'Cropping',
       'Presets',
       'Define preset',
       'App',
@@ -66,6 +68,27 @@ describe('the keyboard map', () => {
       'Next roll (⇧J)',
       'Previous roll (⇧K)',
       'Search (/)',
+      'Move the slider (← or → or H or L)',
+      'Choose a slider or preset (↑ or ↓ or K or J)',
+      'Preset tab (P)',
+      'Next tab (T)',
+      'Put the slider back (⌫)',
+      'Show or hide the clipped tones (C)',
+      'Crop photo (R)',
+      'Show the original (\\)',
+      'Undo last change (Z)',
+      'Reset edits (⇧R)',
+      'Save edits (⏎)',
+      'Cancel (Esc)',
+      'Move the crop (← or → or ↑ or ↓)',
+      'Straighten (S)',
+      'Vertical (V)',
+      'Horizontal (H)',
+      'Next ratio (A)',
+      'Swap portrait and landscape (O)',
+      'Reset crop (⌫)',
+      'Apply crop (⏎)',
+      'Back to the edits (Esc)',
       'Next photo (L or →)',
       'Previous photo (H or ←)',
       'Next or previous preset (J or K or ↓ or ↑)',
@@ -99,12 +122,12 @@ describe('the keyboard map', () => {
     expect(keycap('search')).toMatchObject({ k: '/', name: 'Slash' })
   })
 
-  it('gives each row the mockup’s note, and fades Edit as coming', () => {
+  it('gives each row the mockup’s note, ', () => {
     const rows = shortcutGroups(context()).flatMap((group) => group.rows)
     const note = (label: string) => rows.find((row) => row.label === label)?.note
     expect(note('Keep shot')).toBe('Then moves to the next shot')
     expect(note('Approve roll')).toBe('⏎ approves, Esc cancels')
-    expect(note('Edit shot')).toBe('Coming')
+    expect(note('Edit shot')).toBeUndefined()
     expect(note('Full screen')).toBe('E or Esc to leave')
     expect(note('Show or hide depth')).toBe('Overlay. The same key again hides it')
     expect(note('Back to contact sheet')).toBe('Shot view and full screen. G also starts Going to')
@@ -114,7 +137,6 @@ describe('the keyboard map', () => {
     expect(note('Show two pictures or one')).toBe('With a photo open')
     expect(note('Keyboard shortcuts')).toBe('This list')
     expect(note('Commands')).toBe('Every command, with a key or without')
-    expect(rows.filter((row) => row.soon).map((row) => row.label)).toEqual(['Edit shot'])
   })
 
   it('lists Log out, through the palette, only on a server that asks for a login', () => {
@@ -175,7 +197,7 @@ describe('Settings and Profile in the map (mockup 261213-account-settings-profil
       filterShortcuts(groups, query).flatMap((group) => group.rows.map((row) => row.label))
     expect(found('settings')).toEqual(['Settings'])
     expect(found('profile')).toEqual(['Profile'])
-    expect(found('p')).toEqual(['Keep shot', 'Profile'])
+    expect(found('p')).toEqual(['Keep shot', 'Profile', 'Preset tab'])
   })
 })
 
@@ -236,7 +258,11 @@ describe('the sheet’s filter', () => {
     expect(found('full')).toEqual(['Full screen (E)', 'Back to contact sheet (Esc or G)'])
     // A star keeps the shot too, and its note says so.
     expect(found('keep')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Clear keep (U or X)'])
-    expect(found('escape')).toEqual(['Back to contact sheet (Esc or G)'])
+    expect(found('escape')).toEqual([
+      'Back to contact sheet (Esc or G)',
+      'Cancel (Esc)',
+      'Back to the edits (Esc)',
+    ])
     expect(found('shift roll')).toEqual([
       'Approve roll (⇧A)',
       'Next roll (⇧J)',
@@ -249,7 +275,7 @@ describe('the sheet’s filter', () => {
       'Contact sheet (G then C)',
     ])
     expect(found('deciding undo')).toEqual(['Undo last decision (Z)'])
-    expect(found('slash')).toEqual(['Search (/)'])
+    expect(found('slash')).toEqual(['Search (/)', 'Show the original (\\)'])
     expect(found('docs')).toEqual(['Search (/)'])
     expect(found('KEEP')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Clear keep (U or X)'])
   })
@@ -269,14 +295,24 @@ describe('the sheet’s filter', () => {
     expect(found('j')).toEqual([
       'Shot below or above (J or K or ↓ or ↑)',
       'Next roll (⇧J)',
+      'Choose a slider or preset (↑ or ↓ or K or J)',
       'Next or previous preset (J or K or ↓ or ↑)',
     ])
-    expect(found('l')).toEqual(['Next shot (L or →)', 'Next photo (L or →)'])
-    expect(found('h')).toEqual(['Previous shot (H or ←)', 'Previous photo (H or ←)'])
+    expect(found('l')).toEqual([
+      'Next shot (L or →)',
+      'Move the slider (← or → or H or L)',
+      'Next photo (L or →)',
+    ])
+    expect(found('h')).toEqual([
+      'Previous shot (H or ←)',
+      'Move the slider (← or → or H or L)',
+      'Horizontal (H)',
+      'Previous photo (H or ←)',
+    ])
     expect(found('x')).toEqual(['Clear keep (U or X)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
     expect(found('/')).toEqual(['Search (/)'])
-    expect(found('a')).toEqual(['Approve roll (⇧A)', 'Define preset (A)'])
+    expect(found('a')).toEqual(['Approve roll (⇧A)', 'Next ratio (A)', 'Define preset (A)'])
     expect(found(' e ')).toEqual(['Edit shot (⇧E)', 'Full screen (E)'])
   })
 

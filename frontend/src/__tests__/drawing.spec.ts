@@ -93,7 +93,7 @@ describe('what an edit makes of its preset', () => {
       tones: { light: -1, spread: 2 },
       looks,
       place: null,
-      place_reason: 'x',
+      place_reason: { code: 'no_match', message: 'x' },
     }
     expect(lookOf(drawing, null)).toBe(looks[0])
     expect(lookOf(drawing, 'Warm evening')).toBeUndefined()

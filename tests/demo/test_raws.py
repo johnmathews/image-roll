@@ -1,0 +1,143 @@
+"""``image-roll demo-raws``: the demo's RAW files prepared with drawn pictures."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import pytest
+
+from image_roll.catalogue.edit import originals
+from image_roll.catalogue.store import Catalogue
+from image_roll.config import Settings
+from image_roll.demo import cli as demo_cli
+from image_roll.demo import raws
+from image_roll.demo.build import DemoError
+from image_roll.edit.shape import WHOLE
+from image_roll.preview_cache import cache_file
+from image_roll.render.errors import Why
+from image_roll.render.queue import Queue, Standing
+from image_roll.render.reduced import Unplaced, measured_with, reduced_file, size_of
+from tests.demo import support
+
+
+def run(argv: list[str], settings: Settings) -> int:
+    parser = argparse.ArgumentParser(prog="image-roll")
+    demo_cli.register(parser.add_subparsers(dest="command"))
+    args = parser.parse_args(argv)
+    code: int = args.handler(args, settings)
+    return code
+
+
+@pytest.fixture
+def copy(demo: Settings, tmp_path: Path) -> Settings:
+    return support.copy_of(demo, tmp_path / "photos")
+
+
+def raw_of(settings: Settings, *, alone: bool) -> tuple[str, str, Path | None]:
+    """The first shot with a RAW: its roll, the RAW's checksum and the preview beside it."""
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        roll = catalogue.list_rolls()[0]
+        for shot in catalogue.list_shots(roll.id):
+            found = originals(shot.shape, catalogue.list_files(shot_id=shot.id))
+            if found is None or found.raw is None or (found.rendered is None) != alone:
+                continue
+            beside = found.rendered
+            preview = (
+                None
+                if beside is None
+                else cache_file(settings, "v1", roll.name, beside.sha256, "preview.jpg")
+            )
+            return roll.name, found.raw.sha256, preview
+    raise AssertionError("the demo roll has no such shot")
+
+
+def test_a_raw_with_a_jpg_gets_a_picture_that_lies_where_the_jpg_does(copy: Settings) -> None:
+    roll, sha256, preview = raw_of(copy, alone=False)
+    Queue(copy).ask(roll, sha256)
+
+    assert run(["demo-raws", "ready"], copy) == 0
+
+    target = reduced_file(copy, roll, sha256)
+    assert Queue(copy).look(roll, sha256) is None
+    assert size_of(target) is not None
+    measured = measured_with(target, preview)
+    assert measured is not None
+    assert measured.place is not None
+    assert measured.place.left == pytest.approx(0, abs=0.01)
+    assert measured.place.width == pytest.approx(1, abs=0.01)
+
+
+def test_a_raw_alone_is_drawn_and_fills_its_frame(copy: Settings) -> None:
+    roll, sha256, _ = raw_of(copy, alone=True)
+    Queue(copy).ask(roll, sha256)
+
+    # With nothing beside it there is nothing to line up, so "unplaced" changes nothing here.
+    assert raws.prepare_demo_raws(copy, "unplaced") == 1
+
+    measured = measured_with(reduced_file(copy, roll, sha256), None)
+    assert measured is not None
+    assert measured.place == WHOLE
+
+
+def test_unplaced_says_that_the_two_could_not_be_lined_up(copy: Settings) -> None:
+    roll, sha256, preview = raw_of(copy, alone=False)
+    Queue(copy).ask(roll, sha256)
+
+    raws.prepare_demo_raws(copy, "unplaced")
+
+    measured = measured_with(reduced_file(copy, roll, sha256), preview)
+    assert measured is not None
+    assert measured.place is None
+    assert measured.unplaced is Unplaced.NO_MATCH
+
+
+def test_failed_leaves_the_reason(copy: Settings, capsys: pytest.CaptureFixture[str]) -> None:
+    roll, sha256, _ = raw_of(copy, alone=False)
+    Queue(copy).ask(roll, sha256)
+
+    run(["demo-raws", "failed"], copy)
+
+    entry = Queue(copy).look(roll, sha256)
+    assert entry is not None
+    assert (entry.standing, entry.why) == (Standing.FAILED, Why.NO_PICTURE)
+    assert "Answered 1 request for a RAW file." in capsys.readouterr().out
+
+
+def test_a_watch_answers_what_comes_later_until_it_is_stopped(
+    copy: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    roll, sha256, _ = raw_of(copy, alone=False)
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        if len(slept) == 1:
+            Queue(copy).ask(roll, sha256)
+        if len(slept) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(raws, "sleep", sleep)
+    assert run(["demo-raws", "failed", "--watch", "--seconds", "2"], copy) == 0
+
+    assert slept[1] == 2
+    assert Queue(copy).is_empty()
+    assert "Stopped." in capsys.readouterr().out
+
+
+def test_it_refuses_a_dataset_with_no_roll(empty: Settings) -> None:
+    with pytest.raises(DemoError, match="does not hold the demo roll alone"):
+        raws.prepare_demo_raws(empty, "ready")
+
+
+def test_it_refuses_a_dataset_that_holds_another_roll_too(copy: Settings) -> None:
+    with Catalogue.open(copy.catalogue_db) as catalogue:
+        catalogue.create_roll("2026-12-12_card_01", "card", [], actor="test")
+    with pytest.raises(DemoError, match="does not hold the demo roll alone"):
+        raws.prepare_demo_raws(copy, "ready")
+
+
+@pytest.mark.parametrize("seconds", ["-1", "nan", "soon", "601"])
+def test_the_seconds_have_to_make_sense(seconds: str, copy: Settings) -> None:
+    with pytest.raises(SystemExit):
+        run(["demo-raws", "ready", "--seconds", seconds], copy)

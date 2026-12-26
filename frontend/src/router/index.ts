@@ -18,6 +18,7 @@ import {
 
 import { onLoginRequired } from '@/api/client'
 import * as copy from '@/lib/copy'
+import { useEditStore } from '@/stores/edit'
 import { useSessionStore } from '@/stores/session'
 import { useSlidersStore } from '@/stores/sliders'
 
@@ -37,6 +38,12 @@ export const router = createRouter({
       path: '/rolls/:name/shots/:id',
       name: 'shot',
       component: () => import('@/views/ShotView.vue'),
+      props: true,
+    },
+    {
+      path: '/rolls/:name/shots/:id/edit',
+      name: 'edit',
+      component: () => import('@/views/EditView.vue'),
       props: true,
     },
     // No preset or photo is named in the address: a name may hold a dot or a slash.
@@ -123,6 +130,7 @@ export const typingKept = ref(false)
 export async function logOut(on: Router = router): Promise<void> {
   if (!(await useSessionStore().logOut())) return
   useSlidersStore().forgetAll()
+  useEditStore().forgetAll()
   await on.push({ name: 'login' })
 }
 

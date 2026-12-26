@@ -27,7 +27,7 @@ import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import WeightsPanel from '@/components/WeightsPanel.vue'
-import { useEditShortcut } from '@/composables/editComing'
+import { useEditShortcut } from '@/composables/openEdit'
 import {
   approveByKey,
   onControl,
@@ -148,6 +148,7 @@ function open(id: number | null = sheet.focusedId): void {
   void router.push({ name: 'shot', params: { name: props.name, id } })
 }
 
+const { canEdit, openEdit } = useEditShortcut()
 const key = paletteKeycap()
 /** True while P, U and Z act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
@@ -164,7 +165,7 @@ const hints = computed<KeyHint[]>(() => [
     : []),
   { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
   { keys: [keycap('open')], does: copy.keys.open },
-  ...(deciding.value ? [{ keys: [keycap('edit')], does: copy.edit.key, soon: true }] : []),
+  ...(canEdit.value ? [{ keys: [keycap('edit')], does: copy.edit.key }] : []),
   { keys: [keycap('shortcuts')], does: copy.keys.shortcuts },
   { keys: [key], does: copy.keys.commands },
 ])
@@ -218,7 +219,6 @@ watch(
   },
 )
 
-useEditShortcut()
 // The moves are vim's beside the arrows (brand-design.md §10, call 87). X is U's second key.
 useShortcuts({
   l: next,
@@ -459,9 +459,11 @@ watch(
     class="sm:hidden"
     :deciding="deciding"
     :kept="sheet.focused?.decision === 'keep'"
+    :can-edit="canEdit"
     can-open
     @keep="sheet.decideAndMove('keep')"
     @clear="sheet.decideAndMove('undecided')"
     @open="open()"
+    @edit="openEdit"
   />
 </template>

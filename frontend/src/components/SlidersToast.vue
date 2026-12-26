@@ -5,11 +5,14 @@
  * to the look. On the Presets page Z does so after the toast has gone too, for nothing else there
  * takes Z.
  *
+ * An edit that Cancel left unsaved is the sheet's toast (`stores/edit.ts`). Its own two screens show
+ * that, and this one does on every other.
+ *
  * In the view that defines a preset the toast also says what a press took away. Z does what the
  * toast on screen offers, and with none it takes back the last change, one at a time.
  */
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { goPending, resolve } from '@/composables/shortcuts'
 import { useSheetStore } from '@/stores/sheet'
@@ -24,6 +27,14 @@ const emit = defineEmits<{ stepped: [] }>()
 const sliders = useSlidersStore()
 const sheet = useSheetStore()
 const router = useRouter()
+const route = useRoute()
+
+/** What was left unsaved in the Edit view, on a screen without the sheet's own toast. */
+const editLeft = computed(() =>
+  route.name !== 'sheet' && route.name !== 'shot' && sheet.toast?.act !== undefined
+    ? sheet.toast
+    : null,
+)
 
 function goBack(): void {
   const back = sliders.undo()
@@ -31,6 +42,7 @@ function goBack(): void {
 }
 /** What Undo and Z do now, or null when there is nothing to take back. */
 const undo = computed(() => {
+  if (editLeft.value !== null) return () => void sheet.undo()
   if (sliders.stepToast !== null) return sliders.stepBack
   if (sliders.toast !== null || (props.always && sliders.canUndo)) return goBack
   return sliders.canStepBack ? sliders.stepBack : null
@@ -64,7 +76,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))
 
 <template>
   <UndoToast
-    v-if="sliders.toast"
+    v-if="editLeft"
+    :toast="editLeft"
+    @undo="run(true)"
+    @dismiss="sheet.dismissToast($event)"
+  />
+  <UndoToast
+    v-else-if="sliders.toast"
     :toast="sliders.toast"
     @undo="run(true)"
     @dismiss="sliders.dismiss($event)"

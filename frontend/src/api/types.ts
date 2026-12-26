@@ -6,6 +6,7 @@
  * checks them against a running server: the paths and methods in /api/openapi.json, the enums,
  * and the keys of each real response.
  */
+import type { Drawing } from '@/lib/drawing'
 
 /**
  * A shot is undecided or keep (ADR-0013). Every shot starts undecided, and only a shot marked
@@ -331,6 +332,23 @@ export interface EditResult {
   /** As on the shot. */
   edited_pictures?: EditedPictures | null
   undoable: number
+}
+
+/** How far the RAW file of a shot is (§4.21). */
+export type RawState =
+  'not_asked' | 'waiting' | 'waiting_for_analysis' | 'preparing' | 'ready' | 'failed'
+
+/** `GET` and `POST /api/shots/{id}/raw` (§4.21). */
+export interface RawFile {
+  state: RawState
+  file: string
+  /** The roll that the server analyses first, in `waiting_for_analysis`. */
+  analysis: { roll: string; done: number; total: number; eta_seconds: number | null } | null
+  /** Why it could not be prepared, in `failed`: sentences for a person. */
+  reason: { code: string; message: string; hint: string } | null
+  /** The reduced picture and what draws an edit on it, in `ready`. */
+  picture: { url: string; width: number; height: number } | null
+  drawing: Drawing | null
 }
 
 /** A position on the photo: a fraction of its width (`x`) and of its height (`y`), 0 to 1. */

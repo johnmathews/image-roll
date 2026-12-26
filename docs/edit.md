@@ -11,7 +11,7 @@
 
 ## 1. The shape
 
-The server cuts the pictures of §2 with it. The Edit view comes later (#14).
+The server cuts the pictures of §2 with it, and the Edit view ([frontend.md](frontend.md) §18) draws with it.
 
 ### 1.1 The fields
 

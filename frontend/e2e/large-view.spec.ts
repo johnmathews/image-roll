@@ -129,14 +129,21 @@ test('the palette has View full screen, and over the view Leave full screen', as
   await expect(large(page)).toHaveCount(0)
 })
 
-test('⇧E in the large view says Edit is coming and leaves it open', async ({ page, demo }) => {
+test('⇧E in the large view opens the Edit view, and Esc comes back to it', async ({
+  page,
+  demo,
+}) => {
   await openSheet(page, demo)
   await page.keyboard.press('e')
+  await page.keyboard.press('ArrowRight')
+  const name = await large(page).getByRole('heading').textContent()
   await page.keyboard.press('Shift+E')
-  await expect(large(page).locator('[data-part="toast"]')).toContainText(
-    'Edit is coming. Nothing changed.',
-  )
+  await expect(page.locator('[data-part="edit-view"]')).toBeVisible()
+  await expect(large(page)).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
   await expect(large(page)).toBeVisible()
+  await expect(large(page).getByRole('heading')).toHaveText(name!)
 })
 
 test('a held ⏎ on a button of the bar presses it once', async ({ page, freshDemo }) => {
@@ -308,12 +315,15 @@ test('at 1440 by 900 the photo is fitted whole above the bar, as the mockup meas
 })
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`axe finds nothing in the large view, in the ${theme} theme`, async ({ page, demo }) => {
+  test(`axe finds nothing in the large view, in the ${theme} theme`, async ({
+    page,
+    freshDemo,
+  }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
-    await openSheet(page, demo)
+    await openSheet(page, freshDemo)
     await page.evaluate((to) => document.documentElement.setAttribute('data-theme', to), theme)
     await page.keyboard.press('e')
-    await page.keyboard.press('Shift+E') // with the toast on screen too
+    await page.keyboard.press('p') // with the toast on screen too
     await expect(large(page).locator('[data-part="toast"]')).toBeVisible()
     await settled(page)
     const result = await new AxeBuilder({ page })

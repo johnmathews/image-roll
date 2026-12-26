@@ -4,7 +4,8 @@
  * `CARD=live npm run demo` also plays a card copy in the band at the top of every screen, and
  * `CARD=<state>` shows one state of it (docs/frontend.md §1, docs/api.md §2.1). `UPLOAD=one`,
  * `many` or `none` takes the demo roll past review with that many files not in Immich
- * (docs/api.md §2.2).
+ * (docs/api.md §2.2). `RAW=failed` or `unplaced` decides how the RAW files end that the Edit view
+ * asks for (docs/api.md §2.3): without it each is ready after 4 seconds.
  */
 import type { ChildProcess } from 'node:child_process'
 
@@ -29,22 +30,27 @@ console.log(`Log in as ${DEMO_LOGIN.username} with the password ${DEMO_LOGIN.pas
 console.log(`Its dataset is ${demo.root}. Ctrl+C stops the server and deletes it.`)
 
 const state = process.env.CARD
-let player: ChildProcess | null = null
-if (state) player = startImageRoll(demo.root, ['demo-card', state])
+const helpers: ChildProcess[] = [
+  startImageRoll(demo.root, ['demo-raws', process.env.RAW || 'ready', '--watch', '--seconds', '4']),
+]
+if (state) helpers.push(startImageRoll(demo.root, ['demo-card', state]))
 
 let stopping = false
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     if (stopping) return
     stopping = true
-    const played = player
-    const done =
-      played === null || played.exitCode !== null
-        ? Promise.resolve()
-        : new Promise<void>((resolve) => {
-            played.once('exit', () => resolve())
-            played.kill('SIGINT')
-          })
-    void done.then(() => demo.stop()).then(() => process.exit(0))
+    const gone = helpers
+      .filter((helper) => helper.exitCode === null)
+      .map(
+        (helper) =>
+          new Promise<void>((resolve) => {
+            helper.once('exit', () => resolve())
+            helper.kill('SIGINT')
+          }),
+      )
+    void Promise.all(gone)
+      .then(() => demo.stop())
+      .then(() => process.exit(0))
   })
 }

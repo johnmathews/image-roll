@@ -27,6 +27,8 @@ import type {
   Decision,
   DecisionResult,
   DocsSearch,
+  EditResult,
+  EditSave,
   ErrorBody,
   Overlay,
   PasswordChange,
@@ -34,6 +36,7 @@ import type {
   PresetCheck,
   PresetLook,
   ProgressRun,
+  RawFile,
   RollDetail,
   RollSummary,
   ServerSettings,
@@ -54,6 +57,9 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/shots/{shot_id}/preview' },
   { method: 'GET', path: '/api/shots/{shot_id}/overlay' },
   { method: 'PUT', path: '/api/shots/{shot_id}/decision' },
+  { method: 'PUT', path: '/api/shots/{shot_id}/edit' },
+  { method: 'GET', path: '/api/shots/{shot_id}/raw' },
+  { method: 'POST', path: '/api/shots/{shot_id}/raw' },
   { method: 'PUT', path: '/api/rolls/{name}/decisions' },
   { method: 'POST', path: '/api/rolls/{name}/undo' },
   { method: 'POST', path: '/api/rolls/{name}/approve' },
@@ -230,6 +236,12 @@ export interface Client {
     decision: Decision,
     options?: { rating?: number | null },
   ): Promise<DecisionResult>
+  /** Keeps the edit of one photo, whole. Fails with `edit_conflict` when another tab saved first (§4.20). */
+  saveEdit(id: number, save: EditSave): Promise<EditResult>
+  /** How far the shot's RAW file is (§4.21). */
+  getRaw(id: number, signal?: AbortSignal): Promise<RawFile>
+  /** Asks the server to prepare it, also again after a failure. One that is ready stays as it is. */
+  askRaw(id: number, signal?: AbortSignal): Promise<RawFile>
   undo(roll: string): Promise<UndoResult>
   /** `keepNothing` confirms that no shot of the roll is kept (docs/api.md §4.9). */
   approve(roll: string, options?: { keepNothing?: boolean }): Promise<ApproveResult>
@@ -653,6 +665,11 @@ export function createClient(
             shot_ids: [...shotIds],
           })
     },
+    saveEdit: (id, save) => request<EditResult>('PUT', `/api/shots/${id}/edit`, save),
+    getRaw: (id, signal) =>
+      request<RawFile>('GET', `/api/shots/${id}/raw`, undefined, TIMEOUTS_MS.read, signal),
+    askRaw: (id, signal) =>
+      request<RawFile>('POST', `/api/shots/${id}/raw`, {}, TIMEOUTS_MS.write, signal),
     undo: (name) => request<UndoResult>('POST', `${roll(name)}/undo`, {}),
     approve: (name, options) =>
       request<ApproveResult>(

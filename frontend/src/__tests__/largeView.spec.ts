@@ -71,6 +71,7 @@ async function screen(view: 'sheet' | 'shot', roll: RollDetail = demoRoll(), sho
       { path: '/rolls', name: 'rolls', component: Blank },
       { path: '/rolls/:name', name: 'sheet', component: Blank },
       { path: '/rolls/:name/shots/:id', name: 'shot', component: Blank },
+      { path: '/rolls/:name/shots/:id/edit', name: 'edit', component: Blank },
     ],
   })
   await router.push(view === 'sheet' ? `/rolls/${ROLL}` : `/rolls/${ROLL}/shots/${shotId}`)
@@ -105,7 +106,6 @@ const dialog = (): HTMLElement | null => document.querySelector('[data-part="lar
 const bar = (): HTMLElement => document.querySelector<HTMLElement>('[data-part="large-bar"]')!
 const button = (id: string): HTMLButtonElement =>
   document.querySelector<HTMLButtonElement>(`#${id}`)!
-const toast = (): string => document.querySelector('[data-part="toast"]')?.textContent ?? ''
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -228,11 +228,13 @@ describe.each(['sheet', 'shot'] as const)('the large view from the %s screen', (
     expect(dialog()).toBeNull()
   })
 
-  it('says Edit is coming on ⇧E, and opens nothing', async () => {
-    const { sheet } = await screen(view)
+  it('opens the Edit view on ⇧E, from full screen and from its own button too', async () => {
+    const { sheet, router } = await screen(view)
+    const id = sheet.focusedId
+    await press('e')
+    expect(button('large-edit').textContent).toMatch(/Edit$/)
     await press('E', { shiftKey: true })
-    expect(dialog()).toBeNull()
-    expect(toast()).toContain('Edit is coming. Nothing changed.')
+    expect(router.currentRoute.value).toMatchObject({ name: 'edit', params: { id: String(id) } })
     expect(sheet.order.every((shot) => shot.decision === 'undecided')).toBe(true)
   })
 

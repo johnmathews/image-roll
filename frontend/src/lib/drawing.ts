@@ -26,7 +26,7 @@ export interface Drawing {
   looks: DrawingLook[]
   /** Where the RAW lies in the shot's frame, or null with the reason when that can't be told. */
   place: { left: number; top: number; width: number; height: number } | null
-  place_reason: string | null
+  place_reason: { code: string; message: string } | null
 }
 
 /** Every number that the pixels need but the LUT's, for one photo with one edit. */

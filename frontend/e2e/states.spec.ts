@@ -258,8 +258,7 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
   await tile(page, order[1]!.id).click()
   await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
   const edit = page.getByRole('button', { name: /Edit shot/ })
-  await expect(edit).toHaveAttribute('aria-disabled', 'true')
-  await expect(edit).not.toHaveAttribute('disabled')
+  await expect(edit).toBeEnabled()
   // The three share the bar's width equally, and none is cut. (a11y.spec.ts measures the
   // height their row gives a press.)
   const widths = await page
@@ -275,6 +274,8 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
 
   await page.getByRole('button', { name: 'Open shot' }).click()
   await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}/shots/${order[1]!.id}$`))
+  await page.getByRole('button', { name: 'Edit shot' }).click()
+  await expect(page).toHaveURL(new RegExp(`/rolls/${DEMO_ROLL}/shots/${order[1]!.id}/edit$`))
 })
 
 // F25: a page with no icon makes the browser ask for /favicon.ico, and the 404 is an error in

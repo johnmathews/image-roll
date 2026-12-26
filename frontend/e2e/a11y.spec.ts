@@ -677,7 +677,8 @@ test.describe('touch targets at 390px', () => {
     await expect(page.locator('#large-stars')).toBeHidden()
     await expect(page.locator('#large-clear-stars')).toBeHidden()
     const keys = page.locator('[data-part="large-bar"] button:visible')
-    await expect(keys).toHaveCount(5)
+    // Next, Previous, Keep, Clear, Edit and Back.
+    await expect(keys).toHaveCount(6)
     await settled(page)
     expect(await smallTargets(page, '[data-part="large-bar"] button')).toEqual([])
     // A press 21px above or below a key's middle still lands on that key.

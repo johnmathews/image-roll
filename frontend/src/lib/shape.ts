@@ -351,6 +351,27 @@ function fitted(crop: Rect, frame: Frame, sides: readonly Side[]): Rect {
 }
 
 /**
+ * Where the four corners of a file go once it is straightened, in shares of the frame: top left, top
+ * right, bottom right, bottom left. `place` is where the file lies before that.
+ */
+export function outlineOf(shape: Shape, frame: Frame, place: Rect): [Point, Point, Point, Point] {
+  const half = halfOf(frame)
+  const bent = bend(shape, half)
+  const corner = (x: number, y: number): Point => {
+    const [toX, toY] = put(bent, [(2 * x - 1) * half[0], (2 * y - 1) * half[1]])
+    return [(toX / half[0] + 1) / 2, (toY / half[1] + 1) / 2]
+  }
+  const right = place.left + place.width
+  const bottom = place.top + place.height
+  return [
+    corner(place.left, place.top),
+    corner(right, place.top),
+    corner(right, bottom),
+    corner(place.left, bottom),
+  ]
+}
+
+/**
  * Where a crop may lie, in the plane: inside `place` before and after it is straightened. It never
  * leaves the frame, whatever `place` is. A strong perspective can move a small place off itself.
  * The room then goes as far as where the place's middle went, so there is always some.

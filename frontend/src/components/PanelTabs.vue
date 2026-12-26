@@ -6,14 +6,24 @@
  */
 import { TabsContent, TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 
-defineProps<{ label: string; tabs: Partial<Record<T, string>> }>()
+defineProps<{
+  label: string
+  tabs: Partial<Record<T, string>>
+  /** Five tabs on a phone are as wide as their words. */
+  many?: boolean
+  /** The classes of the box that holds the chosen part, for a panel where it scrolls. */
+  part?: string
+  /** True while nothing in the part takes the focus. The box does then, so its keys can scroll it. */
+  still?: boolean
+}>()
 const chosen = defineModel<T>({ required: true })
 </script>
 
 <template>
   <TabsRoot v-model="chosen" class="contents" data-part="tabs">
     <TabsList
-      class="grid auto-cols-fr grid-flow-col gap-1"
+      class="grid flex-none grid-flow-col gap-1"
+      :class="many ? 'auto-cols-auto' : 'auto-cols-fr'"
       :aria-label="label"
       :loop="true"
       data-part="tab-list"
@@ -27,8 +37,15 @@ const chosen = defineModel<T>({ required: true })
         {{ words }}
       </TabsTrigger>
     </TabsList>
-    <!-- What a tab shows begins with something that takes the focus, so the box itself does not. -->
-    <TabsContent v-for="(_, tab) in tabs" :key="tab" :value="tab" tabindex="-1" class="min-w-0">
+    <!-- What a tab shows mostly has something that takes the focus, so the box itself does not. -->
+    <TabsContent
+      v-for="(_, tab) in tabs"
+      :key="tab"
+      :value="tab"
+      :tabindex="still ? 0 : -1"
+      class="min-w-0"
+      :class="part"
+    >
       <slot :name="tab" />
     </TabsContent>
   </TabsRoot>

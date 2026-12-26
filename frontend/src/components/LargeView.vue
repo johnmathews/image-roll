@@ -25,7 +25,9 @@
 import { DialogContent, DialogDescription, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
+import { useOpenEdit } from '@/composables/openEdit'
 import { dropHeldEnter } from '@/composables/shortcuts'
+import { useShotPicture } from '@/composables/shotPicture'
 import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
@@ -102,6 +104,15 @@ const overlay = computed(() =>
     ? overlays.of(shot.value.id)
     : null,
 )
+/** The photo with its edits. The overlay lies on the plain one, so that shows while a layer is on. */
+const picture = useShotPicture(() => shot.value, 'preview_url', {
+  plain: () => overlay.value !== null && overlays.layer !== null,
+})
+const pictureSrc = picture.src
+function pictureMissed(): void {
+  if (!picture.missed()) previewFailed.value = true
+}
+const { canEdit, openEdit } = useOpenEdit()
 const reasons = computed(() => (shot.value ? reasonsOf(shot.value) : []))
 watch(
   () => (open.value && shot.value?.preview_url && !video.value ? shot.value.id : null),
@@ -213,13 +224,13 @@ const KEY =
             <img
               v-if="shot.preview_url"
               :key="`${shot.id}-${previewAttempt}`"
-              :src="shot.preview_url"
+              :src="pictureSrc ?? undefined"
               :alt="shot.name"
               decoding="async"
               draggable="false"
               class="absolute inset-0 block size-full rounded-xs object-contain"
               @load="photoLoaded"
-              @error="previewFailed = true"
+              @error="pictureMissed"
             />
             <CompositionOverlay
               v-if="overlay && overlays.layer"
@@ -283,6 +294,9 @@ const KEY =
               <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word
               }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
             </span>
+            <span v-if="shot.edited" class="caption text-ink-secondary" data-part="edited">{{
+              copy.edit.tag
+            }}</span>
             <span v-if="place" class="caption text-ink-secondary">{{ place }}</span>
           </DialogDescription>
           <div class="flex flex-wrap gap-x-4 gap-y-1.5 max-sm:gap-y-6">
@@ -355,6 +369,16 @@ const KEY =
                 <KeyCap :k="CAPS.zero.k" />{{ copy.keys.clearStars }}
               </button>
             </template>
+            <button
+              v-if="canEdit"
+              id="large-edit"
+              @keydown="dropHeldEnter"
+              type="button"
+              :class="[KEY, 'caption']"
+              @click="openEdit"
+            >
+              <KeyCap :k="copy.edit.keycap.k" :name="copy.edit.keycap.name" />{{ copy.edit.key }}
+            </button>
             <button
               id="large-back"
               @keydown="dropHeldEnter"

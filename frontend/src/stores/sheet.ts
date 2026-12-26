@@ -26,7 +26,15 @@ import { defineStore } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
 
 import { type ApiError, api, asApiError, isNotFound, isTimeout, isUnreachable } from '@/api/client'
-import type { Counts, Decision, Group, RollDetail, RollHead, Shot } from '@/api/types'
+import type {
+  Counts,
+  Decision,
+  EditedPictures,
+  Group,
+  RollDetail,
+  RollHead,
+  Shot,
+} from '@/api/types'
 import * as copy from '@/lib/copy'
 import { type ApproveFigures, type ErrorCopy, type RefusedKind, approveFigures } from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
@@ -41,6 +49,8 @@ export interface Toast {
   text: string
   /** True when the toast offers Undo. */
   undo: boolean
+  /** What its Undo and Z do in place of the roll's undo: the way back to an edit. */
+  act?: () => void
 }
 
 /** A failure shown above the sheet until it is dealt with. */
@@ -127,6 +137,8 @@ export const useSheetStore = defineStore('sheet', () => {
    */
   const large = ref(false)
   const toast = ref<Toast | null>(null)
+  /** Goes up when a photo's edit was saved or undone: who shows an edit reads it again. */
+  const editsChanged = ref(0)
   const problem = ref<Problem | null>(null)
   /** The decisions the server refused, the newest first. */
   const refused = ref<
@@ -268,6 +280,31 @@ export const useSheetStore = defineStore('sheet', () => {
     toastId += 1
     toast.value = { id: toastId, text, undo }
     return toastId
+  }
+
+  /** A toast from outside the sheet: what became of an edit. `act` is what its Undo does. */
+  function say(text: string, undo: boolean, act?: () => void): void {
+    show(text, undo)
+    if (act !== undefined && toast.value !== null) toast.value.act = act
+  }
+
+  /** The Edit view saved a photo's edit: its tile and the undo know it without a new read. */
+  function takeEdit(
+    id: number,
+    edited: boolean,
+    answer: { roll: string; undoable: number; edited_pictures?: EditedPictures | null },
+  ): void {
+    if (answer.roll !== name.value) return
+    if (roll.value !== null) roll.value.undoable = answer.undoable
+    drawEdit(id, edited, answer.edited_pictures)
+  }
+  function drawEdit(id: number, edited: boolean, pictures?: EditedPictures | null): void {
+    const drawn = byId.value.get(id)
+    if (drawn !== undefined) {
+      drawn.edited = edited
+      drawn.edited_pictures = pictures ?? null
+    }
+    editsChanged.value += 1
   }
 
   /** Clears the toast. With an id, only if that toast is still the one showing. */
@@ -657,6 +694,11 @@ export const useSheetStore = defineStore('sheet', () => {
 
   /** Z: undo the last decision action, whichever shots it changed. */
   async function undo(): Promise<void> {
+    const act = toast.value?.act
+    if (act !== undefined) {
+      dismissToast()
+      return act()
+    }
     const rollName = name.value
     if (rollName === null || roll.value === null) return
     if (!reviewable.value) return sayReadOnly()
@@ -690,6 +732,15 @@ export const useSheetStore = defineStore('sheet', () => {
           roll.value.counts = result.counts
         }
         problem.value = null
+        if (result.edit) {
+          const { shot_id, edited, edited_pictures } = result.edit
+          drawEdit(shot_id, edited, edited_pictures)
+          const whose = byId.value.get(shot_id)
+          if (whose === undefined) return true
+          show(copy.edit.toast.undone(whose.name, edited), false)
+          focusedId.value = whose.id
+          return true
+        }
         const [first] = result.restored
         if (first === undefined) return true
         const restoredTo = result.restored.every((change) => change.to === first.to)
@@ -929,6 +980,9 @@ export const useSheetStore = defineStore('sheet', () => {
     focusedId,
     large,
     toast,
+    editsChanged,
+    say,
+    takeEdit,
     problem,
     refusals,
     blocked,

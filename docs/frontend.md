@@ -1,6 +1,6 @@
 # Front end
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §17 ([tests](../frontend/e2e/drawing.spec.ts), and figures measured on a Mac), and 2026-12-25 for the rest ([end-to-end tests](../frontend/e2e/), against a demo roll). **Supersedes:** none. **Covers:** `frontend/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §17 and §18 ([drawing](../frontend/e2e/drawing.spec.ts), [Edit view](../frontend/e2e/edit.spec.ts), and figures measured on a Mac), and 2026-12-25 for the rest ([end-to-end tests](../frontend/e2e/), against a demo roll). **Supersedes:** none. **Covers:** `frontend/`.
 
 > Purpose
 >
@@ -35,7 +35,8 @@ npm run dev                                # terminal 2, from frontend/, on port
 5. `npm run demo` and the end-to-end servers start `image-roll` from `.venv/bin`, the environment `uv sync` makes. They do not go through `uv run`, which checks the environment again before every command. After a change to `uv.lock`, run `uv sync` again. A missing `.venv` stops them with a message that says so.
 6. `CARD=live npm run demo` also plays a card copy in the band at the top of every screen (§11): a made-up card of 1,844 files goes through the copy, the grouping and the analysis in about two minutes, then the roll reads as ready. `CARD=copying`, `removable`, `ready`, `stalled` or `failed` shows one state instead, held until Ctrl+C. The demo writes the progress records itself with `image-roll demo-card` ([api.md](api.md) §2.1), because only a real ingest or analysis writes them otherwise.
 7. `UPLOAD=one npm run demo` shows the demo roll closed with one file not in Immich, in the note under the header (§12). `UPLOAD=many` leaves out 14 files, so the note shows the first 10 and "Show all 14 files", and `UPLOAD=none` leaves out nothing. The demo keeps the best shot of each burst and every single, approves the roll, and runs the real upload, archive and close with `image-roll demo-upload` ([api.md](api.md) §2.2), whose stand-in for immich-go contacts no server. The roll is then past review, so no shot can be decided on it.
-8. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and `IMAGE_ROLL_DEBUG=1`, and nothing else, so every other setting falls back to its default under that folder. The debug setting is there because a server with a login serves `/api/openapi.json` only with it ([api.md](api.md) §1.3), and the contract test reads that document. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
+8. The demo prepares the RAW files that the Edit view asks for (§18), each after 4 seconds and with a drawn picture ([api.md](api.md) §2.3). `RAW=failed npm run demo` lets each fail, and `RAW=unplaced` leaves open where it lies beside its JPG.
+9. `npm run demo` and the end-to-end servers hand `image-roll` no `IMAGE_ROLL_*` variable from the shell. They set `IMAGE_ROLL_PHOTOS_ROOT` to the temporary dataset and `IMAGE_ROLL_DEBUG=1`, and nothing else, so every other setting falls back to its default under that folder. The debug setting is there because a server with a login serves `/api/openapi.json` only with it ([api.md](api.md) §1.3), and the contract test reads that document. A dataset, a catalogue (`IMAGE_ROLL_CATALOGUE_DB`) or an Immich key that the shell names is never read or written. `demoEnv` in `e2e/support/demo.ts` builds that environment.
 
 ## 2. Commands
 
@@ -72,15 +73,15 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `src/api/` | `client.ts` is the one module that calls the API. `types.ts` holds the response shapes |
 | `src/stores/` | `sheet.ts` holds the roll on screen: its shots, the focus, decisions, undo and approval. `rolls.ts` holds the roll list. `session.ts` holds who is logged in, and changes the password. `progress.ts` asks the server about card copies and counts the time left down. `tuning.ts` holds the scoring weights: the saved values, the sliders' values, the preview and the save (§15). `presets.ts` holds the preset check and the place in it, and `sliders.ts` the sliders and the curve of the preset in the define view (§16.1, §16.2). `overlay.ts` holds the composition overlay's layer and each shot's overlay. `preferences.ts` holds the reviewer's preferences, kept for the account: the depth colours (§13) |
 | `src/lib/` | pure logic: reading order and row movement, the pencil paths, the command list, the keyboard map (`keymap.ts`), formatting, `card.ts`, which turns the server's progress records into the band's state, `account.ts`, which checks a new password and reads a refused change, `search.ts`, the search panel's rules (prefixes, the question, its rows) and the debounced search that keeps only the newest answer, `markdown.ts`, which reads the documentation server's answer into a few parts set as text, `tuning.ts`, the scoring weights' ranges, the groups whose pick a preview moves and the preview laid over the sheet (§15), `tone.ts`, `curve.ts` and `histogram.ts`, the maths of a preset's look (§16.2), `drawing*.ts`, the drawing of an edit on the graphics card (§17), and `copy.ts` with every sentence the app says |
-| `src/composables/` | the theme, the keyboard, the phone's width, the switch and the zoom that the two views of a preset's photo share, the histogram of its photos, and the drawing of an edit (§17) |
+| `src/composables/` | the theme, the keyboard, the phone's width, the switch and the zoom that the two views of a preset's photo share, the histogram of its photos, the drawing of an edit (§17), the photo of the Edit view and the way into it (§18), and which picture of a shot a page shows (`shotPicture.ts`, §18.5) |
 | `src/components/` | one file per design-system component, with the same name where Vue allows it. `ShortcutKeys.vue` draws a shortcut's keys with "or" and "then" for KeyCap |
-| `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the login screen, Presets, the view that defines a preset, Profile, Settings, the unknown page |
+| `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the login screen, Presets, the view that defines a preset, the Edit view, Profile, Settings, the unknown page |
 | `src/router/` | the addresses, in history mode, the rule that sends a reader with no session to the login screen, the roll last open (`lastRoll`) and Log out |
 | `src/__tests__/` | the unit tests |
 | `e2e/` | the end-to-end tests. `e2e/support/demo.ts` starts the real server they run against, `e2e/support/global-setup.ts` builds the dataset each server copies, and `e2e/support/pipeline.ts` takes a roll through approve, upload and close with the real commands |
 | `scripts/` | the token generator's wrapper and the raw-colour check |
 
-The addresses are `/` (opens the newest roll in review), `/login`, `/rolls`, `/rolls/<name>`, `/rolls/<name>/shots/<id>`, `/presets`, `/profile` and `/settings`. `image-roll serve` answers each with `index.html`, so a reload works anywhere.
+The addresses are `/` (opens the newest roll in review), `/login`, `/rolls`, `/rolls/<name>`, `/rolls/<name>/shots/<id>`, `/rolls/<name>/shots/<id>/edit`, `/presets`, `/profile` and `/settings`. `image-roll serve` answers each with `index.html`, so a reload works anywhere.
 
 ## 4. How the tokens get in
 
@@ -105,7 +106,7 @@ The app is keyboard first, and every key has a pointer path too. `src/lib/keymap
 | Deciding | U or X | clear the keep and its stars, then focus the next shot | the same, then load the next | the same, then show the next, large |
 | Deciding | Z | undo the last decision action, and focus the shot it undid | the same | the same |
 | Deciding | ⇧A | Approve roll's first press, with focus on "Approve 17 shots": ⏎ approves, Esc cancels. "Approve and keep nothing" takes focus on Cancel | the same, on the contact sheet | the same: the view closes first |
-| Deciding | ⇧E | "Edit is coming. Nothing changed." | the same | the same |
+| Deciding | ⇧E | edit the focused shot (§18) | the same | the same |
 | Viewing | ⏎ | open the focused shot | | |
 | Viewing | E | the large view of the focused shot | the large view of the shot | back to where E was pressed |
 | Viewing | O, S, D | nothing on the sheet itself; over it, as in the large view | show the Objects, the Subject mask or the Depth layer of the composition overlay, one at a time; the same key hides it | the same, over the large photo |
@@ -118,6 +119,7 @@ The app is keyboard first, and every key has a pointer path too. `src/lib/keymap
 | Going to | ⇧J, ⇧K | the contact sheet of the next or previous roll, in the roll list's order | the same | the same |
 | Going to | / | Search: shots in this roll and the docs (§14) | the same | the same, over the large view |
 | Presets | see §16 | the Presets page's own keys | | |
+| Edit | see §18.2 | the Edit view's own keys, in place of the review's | | |
 | App | ? | the shortcut sheet | the same | the same |
 | App | ⌘K, Ctrl+K | Commands, the command palette | the same | the same, over the large view |
 | App | ⇧T | switch the theme | the same | the same |
@@ -135,7 +137,7 @@ On the roll list, Presets, Profile and Settings G, ⇧J, ⇧K, ⇧T, `?`, `/` an
    3. **The stars in the view.** The bar shows a kept shot's stars after "Kept", and while the roll takes decisions "1 to 5" with a rating control of five 22px stars and "0 Clear stars" (`large-stars`, `large-clear-stars`), both absent below 640px. The bar fits one row at a 1000px window and wraps where it runs out of room.
 7. The palette holds "Keep shot" (P), "Rate shot 1 star" to "Rate shot 5 stars" (1 to 5, found by "rate", "stars" or "rating" too), "Clear stars" (0, only when the focused shot is kept with stars), "Clear keep" (U, X too, only when the focused shot is kept) and "Keep picks", which keeps every suggested pick as one action on the batch route, so one Undo reverses all of it. A suggested skip needs no command: a shot that is not marked keep is discarded.
    1. **No reject.** A shot is undecided or kept ([ADR-0013](adr/0013-keep-or-nothing.md)). X clears a keep as U does (call 87), and no key, button, command, filter or count rejects a shot. P does not toggle: a second, accidental press would un-keep a shot that is then deleted ([brand-design.md](brand-design.md) §10, call 51).
-8. ⇧E for Edit says "Edit is coming. Nothing changed." in a toast and does nothing else, until editing is built (issue #14, call 66). Edit is drawn at 40% opacity with `aria-disabled="true"`, never `disabled`, so it stays focusable: `ComingButton.vue` in the side panel and the phone bar, a faded hint in `ShortcutBar.vue`, a faded row in the palette. `composables/editComing.ts` holds the sentence's shortcut and its toast. Edit is absent where Keep shot is.
+8. ⇧E, "Edit shot" in the side panel, in the phone bar and in the palette open the Edit view on the focused shot (§18.1). A video answers "Videos aren’t edited." Edit is absent where Keep shot is.
 9. A held key repeats for movement only: H, J, K, L and the arrows. P, U, X, 1 to 5, 0, Z, E, O, S, D, ⇧E, ⏎, Esc, `?`, `/`, G, ⇧A, ⇧J, ⇧K, ⇧T and the palette shortcut act once per press, however long the key stays down. A held Z would otherwise undo every action, and nothing brings an undone action back. `resolve` and `onPaletteKey` in `shortcuts.ts` drop the repeats.
 10. A held ⏎ on a button presses it once, for the same reason. A browser clicks a focused button again on every repeat, so `AppButton.vue` stops the repeats, and so does the large view's bar for its own buttons (`dropHeldEnter` in `shortcuts.ts`).
 11. **A phone has no keys**, so below 640px the screens hold the same actions as buttons (§5.1).
@@ -162,8 +164,8 @@ Below 640px the shortcut bar gives way to buttons. Every one goes through the sa
 
 | Where | Buttons | The key they stand for |
 | --- | --- | --- |
-| Under the contact sheet (`PhoneActionBar`) | Keep shot or Clear keep, Open shot, Edit shot (coming) | P or U, ⏎, ⇧E |
-| Under the shot detail view (`PhoneActionBar`) | A row of five stars (`phone-stars`), then Keep shot or Clear keep, Edit shot (coming) | 1 to 5, P or U, ⇧E |
+| Under the contact sheet (`PhoneActionBar`) | Keep shot or Clear keep, Open shot, Edit shot | P or U, ⏎, ⇧E |
+| Under the shot detail view (`PhoneActionBar`) | A row of five stars (`phone-stars`), then Keep shot or Clear keep, Edit shot | 1 to 5, P or U, ⇧E |
 | Under the photo in the shot detail view (`[data-part="shot-nav"]`) | Previous shot, the shot's place in its group ("1 of 4"), Next shot | K, J |
 | The top bar, below 1000px (`AppShell`) | Rolls, Search, Commands | G then R, `/`, ⌘K |
 
@@ -276,6 +278,7 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 18. **Stars against the real server.** The app's half of star ratings (§5 item 16) was built before the server's: the unit tests use a fake client written to the agreed contract, and `e2e/stars.spec.ts` runs only once the server takes a `rating` and the demo roll holds a rated keeper.
 19. **The scoring weights on a real roll.** The panel (§15) was tested on the demo roll's 14 groups. How long a preview takes on a roll of several hundred shots, and so whether the 250 ms pause feels live there, is unmeasured.
 20. **The drawing of an edit (§17)** outside a Mac. No phone has drawn one, so its speed and memory there are unknown. The WebKit tests have not run on Linux, where CI runs them: if that WebKit has no WebGL2, they fail there with `no_webgl`.
+21. **The Edit view (§18) with a real RAW.** Its tests use the demo's drawn pictures in place of darktable's, 672 by 448 pixels. A photo of a real camera, a real wait of 30 seconds and a finger on a real phone have not been tried.
 
 ## 10. Login
 
@@ -486,7 +489,7 @@ The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, o
 
 ## 17. The drawing of an edit
 
-The browser draws a photo with its edit on the graphics card, so no server is needed while a slider moves. No screen uses it yet: the Edit view comes later (#14). The formulas and their order are in [presets.md](presets.md) §7.6, and the server's finished picture has the same.
+The browser draws a photo with its edit on the graphics card, so no server is needed while a slider moves. The Edit view (§18) uses it. The formulas and their order are in [presets.md](presets.md) §7.6, and the server's finished picture has the same.
 
 | File | Holds |
 | --- | --- |
@@ -565,3 +568,81 @@ On an M2 Max with a picture of 2048 by 1365 pixels, a LUT of 65 steps and a canv
 A step uploads the look's table, 1 KB, and nothing else. A phone is slower, and none was measured. These speeds need a real graphics card. A browser that draws in software, as on a server or with hardware acceleration switched off, took 40 to 50 ms for a step on the same Mac, and 84 with a black or a white point on.
 
 **Memory.** The engine holds 14 bytes a pixel and the LUTs, 24 at most: 41 MB with that photo and two LUTs. Chromium's process for the graphics card grew by 77 MB, its own copies and the canvas included. After leaving the view it was back within 5 MB, and within 6 MB after 20 more visits.
+
+## 18. The Edit view
+
+One photo over the whole window, with a preset, four sliders, a curve, clipping and a crop. How it looks and what it says are in `brand/design-system/project/components/EditView/README.md`, which names the cards of its parts. This section says how it is built.
+
+| File | Holds |
+| --- | --- |
+| `views/EditView.vue` | the page: its head, the stage, the keys, and where the focus goes |
+| `components/EditPanel.vue`, `EditNotices.vue`, `EditSliders.vue`, `CropPanel.vue`, `PhotoClipping.vue` | the panel and its parts |
+| `components/PresetChoice.vue`, `RatioChoice.vue`, `CropOverlay.vue`, `PanelNotice.vue`, `PanelTabs.vue`, `ToneCurve.vue` | the design system's components, with no knowledge of the edit |
+| `stores/edit.ts` | the edit as it stands and as it is saved, the steps back, the save, and how far the RAW is |
+| `composables/editPhoto.ts` | the photo on the stage (§18.3) |
+| `composables/openEdit.ts` | the way in (§18.1) |
+| `lib/edit.ts` | the count of changes, the words of a crop, and which file an edit reads |
+| `lib/photoCurve.ts`, `lib/curveRules.ts` | one photo's curve on top of its preset's (§18.4) |
+| `lib/keptEdit.ts` | an edit that is not saved, in the tab's storage |
+
+### 18.1 In and out
+
+1. **In.** `useOpenEdit` serves ⇧E, the buttons and the palette. The address is `/rolls/<name>/shots/<id>/edit`, so a reload stays in the view.
+2. **Out.** Save edits and Cancel go back to where ⇧E was pressed, the large view included. The toast there has Undo. After Cancel it opens the view again with the changes, and after a save it is the roll's own undo.
+3. **Another tab.** A save names the version that it started from. When another tab saved since, the server refuses it and the view says so. A second Save edits writes over the other one.
+4. **A reload or a login that ended** keeps the changes, in `sessionStorage`, one entry a photo. A save, or no difference from the saved edit, removes it. The steps back are not kept.
+
+### 18.2 Its keys
+
+`lib/keymap.ts` has them in the groups "Editing" and "Cropping". The review's keys do nothing here: no shot is kept, rated or left by accident. `?`, `/`, ⌘K and ⇧T work as everywhere.
+
+| Key | In the view | In crop mode |
+| --- | --- | --- |
+| ← → or H L | the chosen slider one step, with ⇧ five | ← → move the crop, or the slider in focus |
+| ↑ ↓ or K J | the slider or the preset before or after | ↑ ↓ move the crop |
+| P, T | the Preset tab, the next tab | |
+| S, V, H | | Straighten, Vertical, Horizontal |
+| A, O | | the next ratio, portrait or landscape |
+| ⌫ | the chosen slider back to 0 or to the preset's point | reset the crop |
+| C, R, `\` | show clipping, crop, show the original | |
+| Z, ⇧R | undo, reset the edits | |
+| ⏎, Esc | save, cancel | apply, back |
+
+1. **The view itself has the focus,** and gets it back after a press with a mouse or a finger. A control that Tab reached keeps it, and so does what a hand types in or drags.
+2. **A press can miss its tab.** On a phone another tab changes the panel's height while the finger is still down, so the click lands on an element that holds both. `afterPress` in the view therefore asks where the focus went.
+3. **While all of a tab's controls are off** the part itself takes Tab, so the keyboard can scroll it (`still` in `PanelTabs.vue`).
+
+### 18.3 The photo
+
+1. **The RAW.** The view asks for it as it opens and then every 1.5 seconds. It stops when the RAW is ready, when it failed and when the reader leaves. A server that does not answer is asked again. A RAW that failed earlier is not tried again until Retry RAW file is pressed.
+2. **Which file** is on show follows from the edit ([ADR-0043](adr/0043-an-edit-reads-the-raw-for-tones-and-the-jpg-for-shape.md)). While the RAW is not ready it is the JPG with its crop, and a saved look waits.
+3. **A crop is of the scene.** `place` from the server's answer says where the RAW lies beside the JPG ([edit.md](edit.md) §1), so the crop stays where it was when the file changes.
+4. **A crop's size in words** comes from the file's own metadata. The size in the server's `frame` can be that of the reduced picture, so only its proportions count. A file with no known size shows none.
+5. **The presets' pictures** are drawn only while the Preset tab is on show. Behind another tab they once made a slider's step wait for 224 ms.
+
+### 18.4 One photo's curve
+
+The graph shows the preset's curve and the photo's as one line. A photo's point is stored by the tone after the preset's curve, where it acts, and `lib/photoCurve.ts` turns that into its place in the graph and back. Several tones of the graph can lead to one stored tone, so the place that a hand chose is remembered while the view is open.
+
+### 18.5 Edited pictures elsewhere
+
+`useShotPicture` in `composables/shotPicture.ts` is the one place that says which address a tile, the shot detail and the large view show. A shot's `thumb_url` and `preview_url` are always the plain photo, and `edited_pictures` has the edited one ([api.md](api.md) §4.5.1).
+
+1. **The server makes such a picture when it is asked for,** and answers `503` while it is not there. The page shows the plain photo with its "Edited" tag meanwhile.
+2. **Two at a time,** and only for tiles in view. A browser has six connections to a server, and a decision must not wait behind pictures.
+3. **It asks again** after 3, 6, 10 and then every 15 seconds, for as long as the tile is in view.
+4. **`problem`** says why the picture lacks its edit. The shot detail says it in words.
+5. **The composition overlay** belongs to the plain photo, so while it is on the plain photo shows.
+
+### 18.6 Speed
+
+The time from a key press on a slider to the finished pixels, on an Apple laptop in headless Chromium at 1280 by 720 with two device pixels to one. The canvas had 1722 by 1148 pixels, and 1496 by 997 for Straighten.
+
+| Slider | Median, ms |
+| --- | --- |
+| Exposure | 4.0 |
+| Contrast | 4.0 |
+| Black point, with the histogram | 4.1 |
+| Straighten | 5.2 |
+
+The longest step took 8.5 ms. The demo's picture is smaller than a real one, and §17.4 has the drawing's own times with 2048 by 1365 pixels.

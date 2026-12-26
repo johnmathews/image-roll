@@ -24,8 +24,6 @@ export interface KeyHint {
   does: string
   /** True when its two keycaps are the ends of a range, read with "to" between: "1 to 5 Rate". */
   range?: boolean
-  /** True for a key that is not built yet: faded and `aria-disabled`, and it says so when pressed. */
-  soon?: boolean
 }
 
 const props = defineProps<{ hints: KeyHint[] }>()
@@ -46,12 +44,7 @@ const HINT = 'caption inline-flex items-center gap-1.5 leading-5! whitespace-now
 <template>
   <footer class="border-line flex flex-none flex-wrap gap-x-4 gap-y-1.5 border-t px-5 py-2">
     <template v-if="!goPending">
-      <span
-        v-for="hint in shown"
-        :key="hint.does"
-        :class="[HINT, 'text-ink-secondary', { 'opacity-40': hint.soon }]"
-        :aria-disabled="hint.soon ? 'true' : undefined"
-      >
+      <span v-for="hint in shown" :key="hint.does" :class="[HINT, 'text-ink-secondary']">
         <template v-for="(key, index) in hint.keys" :key="key.k">
           <span v-if="hint.range && index > 0">{{ copy.keys.to }}</span>
           <KeyCap :k="key.k" :name="key.name" :class="{ '-ml-0.5': index > 0 && !hint.range }" />

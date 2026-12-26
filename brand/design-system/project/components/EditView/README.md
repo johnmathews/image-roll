@@ -71,6 +71,8 @@ The words follow the files that the shot has:
 | Changes not saved | As edited | The head counts them |
 | Saving | As edited | "Saving…" with `aria-busy="true"` in the primary's place, at full colour. The controls rest until the server answers |
 | A save that failed | As edited | The PanelNotice of a failure at the top of every tab, crop mode included. Every change is still set, and "Save edits" tries again |
+| Another tab saved first | As edited | The same notice, with what happened. Nothing is written over in silence: a second "Save edits" puts these changes in the place of the other tab's |
+| A photo that the browser can't draw | None: the stage is empty | The PanelNotice of a failure at the top of every tab, crop mode included, with "Try again". The controls keep their values and work, and "Save edits" saves them |
 
 - **While a saved edit can't be shown,** a crop can still change, and Save edits saves it with the saved preset and tones as they were. "Reset edits" works, and takes them off.
 - **Show original and Show clipping** are never on together: the one takes the other's place. Any change of the edits ends "Show original".

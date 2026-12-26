@@ -129,6 +129,20 @@ Search lists passages of image-roll's own docs and asks the documentation server
 1. The roll ends `closed`, its kept files in `library/2026/12/11/` and the others set aside.
 2. Only the demo roll is touched, and only while it is under review. On a dataset with no demo roll, or one already approved, the command changes nothing and says what to do.
 
+### 2.3 The demo's RAW files
+
+`image-roll demo-raws HOW [--watch] [--seconds N]` answers the requests for a RAW file that the Edit view made (§4.21), without darktable. The demo's RAW files are stand-ins, so `image-roll render-queue` prepares none of them.
+
+| `HOW` | What each request ends as |
+| --- | --- |
+| `ready` | `ready`, with a flatter and paler picture than the JPG. The place is really measured |
+| `unplaced` | `ready` with no `place`: `no_match` |
+| `failed` | `failed`: `no_picture` |
+
+1. It answers what is in the queue and exits. With `--watch` it goes on until Ctrl+C. `--seconds` is how long each takes, so the wait can be seen.
+2. A request that nobody answers stays `waiting`. While `image-roll demo-card removable` holds its analysis, the state is `waiting_for_analysis`.
+3. It runs only on a dataset that holds the demo roll alone, so no stand-in ever passes for a real photo.
+
 ## 3. Errors
 
 Every error has one shape, FastAPI's own validation errors included.

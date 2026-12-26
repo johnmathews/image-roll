@@ -1,7 +1,7 @@
-"""``image-roll demo-roll``, ``demo-card`` and ``demo-upload``: a roll, a card copy and an
-upload with files not in Immich, for development.
+"""``image-roll demo-roll``, ``demo-card``, ``demo-raws`` and ``demo-upload``: a roll, a card
+copy, prepared RAW files and an upload with files not in Immich, for development.
 
-Both write only into the dataset the settings name.
+They write only into the dataset the settings name.
 """
 
 from __future__ import annotations
@@ -14,11 +14,16 @@ from image_roll.demo import card
 from image_roll.demo.build import DEFAULT_SEED, build_demo_roll
 from image_roll.demo.login import DEMO_PASSWORD, DEMO_USER
 from image_roll.demo.presets import build_demo_presets
+from image_roll.demo.raws import HOW, prepare_demo_raws, watch_demo_raws
 from image_roll.demo.upload import LEFT_OUT, upload_demo_roll
 from image_roll.progress.writer import utc_now
 
 if TYPE_CHECKING:
     from image_roll.cli import Subparsers
+
+
+#: Longer than this nobody waits for a stand-in.
+_MOST_SECONDS = 600
 
 
 def register(subparsers: Subparsers) -> None:
@@ -61,6 +66,29 @@ def register(subparsers: Subparsers) -> None:
     )
     card_parser.set_defaults(handler=run_demo_card)
 
+    raws_parser = subparsers.add_parser(
+        "demo-raws",
+        help="Prepare the RAW files of the demo roll that the Edit view asked for, with drawn "
+        "pictures in place of darktable's (docs/api.md section 2.3).",
+    )
+    raws_parser.add_argument(
+        "how",
+        choices=HOW,
+        help="ready prepares each. unplaced does too, and nobody can tell where it lies beside "
+        "its JPG. failed says that no picture could be made.",
+    )
+    raws_parser.add_argument(
+        "--watch", action="store_true", help="Go on with each new request until Ctrl+C."
+    )
+    raws_parser.add_argument(
+        "--seconds",
+        type=_seconds,
+        default=0.0,
+        metavar="N",
+        help="Take this long over each, so the app's wait can be seen (default 0).",
+    )
+    raws_parser.set_defaults(handler=run_demo_raws)
+
     upload_parser = subparsers.add_parser(
         "demo-upload",
         help="Keep, approve, upload, archive and close the demo roll with a stand-in for "
@@ -84,6 +112,16 @@ def _seed(text: str) -> int:
     if seed < 0:
         raise argparse.ArgumentTypeError(f"{text!r} is not a whole number of 0 or more")
     return seed
+
+
+def _seconds(text: str) -> float:
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = -1.0
+    if not 0 <= seconds <= _MOST_SECONDS:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number from 0 to {_MOST_SECONDS}")
+    return seconds
 
 
 def run_demo_roll(args: argparse.Namespace, settings: Settings) -> int:
@@ -136,6 +174,19 @@ def run_demo_card(args: argparse.Namespace, settings: Settings) -> int:
         else:
             card.write_state(folder, state, utc_now())
             print(f"Wrote the demo card's {state} records to {folder}.")
+    except KeyboardInterrupt:
+        print("Stopped.")
+    return 0
+
+
+def run_demo_raws(args: argparse.Namespace, settings: Settings) -> int:
+    """Work off the queue once, or go on with each new request."""
+    if not args.watch:
+        answered = prepare_demo_raws(settings, args.how, seconds=args.seconds, say=print)
+        print(f"Answered {answered} request{'' if answered == 1 else 's'} for a RAW file.")
+        return 0
+    try:
+        watch_demo_raws(settings, args.how, seconds=args.seconds, say=print)
     except KeyboardInterrupt:
         print("Stopped.")
     return 0

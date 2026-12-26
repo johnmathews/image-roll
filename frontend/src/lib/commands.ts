@@ -16,8 +16,6 @@ export interface Command {
   keys?: KeyWay
   /** More words that find it besides its label. */
   words?: string
-  /** True for a command that is not built yet: faded, `aria-disabled`, and it says so. */
-  soon?: boolean
   /** A roll's state, shown beside its name. */
   meta?: string
   /** True for a roll: its name is set in the mono face. */
@@ -28,6 +26,17 @@ export interface Command {
 export interface CommandSection {
   title: string
   commands: Command[]
+}
+
+/** The Edit view's own actions, as its buttons and keys do them. */
+export interface EditCommands {
+  save: () => void
+  /** Null while it can't be done: crop mode is on already, or no edit is set. */
+  crop: (() => void) | null
+  original: () => void
+  clipping: () => void
+  reset: (() => void) | null
+  cancel: () => void
 }
 
 export interface CommandContext {
@@ -44,6 +53,10 @@ export interface CommandContext {
   canPrevious: boolean
   /** True while the roll on screen takes decisions. */
   reviewable: boolean
+  /** True when the focused shot can be edited now: no video, and nobody is approving the roll. */
+  canEdit: boolean
+  /** What the Edit view does, while it is on screen. Its commands take the shot's place. */
+  editing: EditCommands | null
   /** How many suggested picks are not marked keep yet. */
   picksToKeep: number
   rolls: readonly RollSummary[]
@@ -145,12 +158,11 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       run: actions.viewLarge,
     })
   }
-  if (hasShot && reviewable) {
+  if (hasShot && context.canEdit) {
     shot.push({
       id: 'edit',
       label: copy.edit.shot,
       keys: keyOf('edit'),
-      soon: true,
       run: actions.edit,
     })
   }
@@ -183,6 +195,38 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       label: copy.actions.backToSheet,
       keys: keyOf('back'),
       run: actions.back,
+    })
+  }
+
+  const edit: Command[] = []
+  if (context.editing !== null) {
+    const { save, crop, original, clipping, reset, cancel } = context.editing
+    edit.push({ id: 'edit-save', label: copy.edit.save, keys: keyOf('editSave'), run: save })
+    if (crop !== null) {
+      edit.push({ id: 'edit-crop', label: copy.edit.cropPhoto, keys: keyOf('editCrop'), run: crop })
+    }
+    edit.push(
+      {
+        id: 'edit-original',
+        label: copy.edit.original,
+        keys: keyOf('editOriginal'),
+        run: original,
+      },
+      {
+        id: 'edit-clipping',
+        label: copy.presets.clipping.show,
+        keys: keyOf('editClipping'),
+        run: clipping,
+      },
+    )
+    if (reset !== null) {
+      edit.push({ id: 'edit-reset', label: copy.edit.reset, keys: keyOf('editReset'), run: reset })
+    }
+    edit.push({
+      id: 'edit-cancel',
+      label: copy.edit.cancel,
+      keys: keyOf('editCancel'),
+      run: cancel,
     })
   }
 
@@ -272,6 +316,7 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     : []
 
   return [
+    { title: copy.edit.heading, commands: edit },
     { title: copy.palette.sections.shot, commands: shot },
     { title: copy.palette.sections.roll, commands: roll },
     { title: copy.palette.sections.goTo, commands: goTo },
