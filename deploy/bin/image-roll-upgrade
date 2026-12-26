@@ -529,6 +529,14 @@ class Server:
         catalogue = settings.get("IMAGE_ROLL_CATALOGUE_DB") or f"{root}/10_cull/catalogue.db"
         return catalogue, f"{root}/10_cull/backup"
 
+    def find_the_dataset(self) -> None:
+        """Both the backup and the way back need it, so nothing begins while it is away."""
+        cull = Path(self._catalogue()[1]).parent
+        try:
+            self.run("runuser", "-u", SERVICE_USER, "--", "test", "-d", cull, timeout=60)
+        except Broken as error:
+            raise Later(f"the photos dataset is not there: no folder {cull}") from error
+
     def _sqlite(self, database: str, *commands: str) -> str:
         return self.run(
             *("runuser", "-u", SERVICE_USER, "--", "sqlite3", "-bail", database, *commands)
@@ -731,6 +739,7 @@ class Upgrade:
     def may_begin(self, unfinished: Switch | None) -> None:
         if not unfinished and self.server.state(WEB) == "inactive":  # A crashed one is "failed".
             raise Later("someone has stopped the app")
+        self.server.find_the_dataset()
         self.is_free()
 
     def is_free(self) -> None:
@@ -958,6 +967,8 @@ def one_run(server: Server, *, files_done: str = "", retry: bool = False) -> int
 
 
 def _stopped(number: int, _frame: object) -> None:
+    for other in STOPS:  # A second one would end the way back that the first one begins.
+        signal.signal(other, signal.SIG_IGN)
     raise Stopped(f"the run was stopped by signal {number}")
 
 

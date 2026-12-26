@@ -11,7 +11,7 @@
 
 1. A merge to `main` runs CI. When every job has passed, `image.yml` publishes the version (§2).
 2. `image-roll-upgrade.timer` looks for one every 15 minutes, from 09:07 to 22:52. Nothing runs in the quiet hours.
-3. The script waits while something of image-roll is running, a command that a person started by hand too. It also waits for a change that the app is still making, and for ten minutes after the last one. It leaves an app alone that someone has stopped, and upgrades one that has crashed.
+3. The script waits while something of image-roll is running, a command that a person started by hand too. It also waits for a change that the app is still making, and for ten minutes after the last one. It leaves an app alone that someone has stopped, and upgrades one that has crashed. It also waits while the photos dataset is away.
 4. It installs the version in a folder of its own under `/opt/image-roll-releases/`, tries it there, and checks the model files. The app runs all this time.
 5. It stops the units, backs up the catalogue to `<root>/10_cull/backup/auto-before-<version>.db`, points `/opt/image-roll` at the new folder, runs `image-roll init` and starts the app. In the rehearsal the app was away for under 5 seconds.
 6. When the app has answered three times and lacks nothing, the other units start again and a message lists what changed.
@@ -100,8 +100,9 @@ The install made by hand moves to `/opt/image-roll-releases/by-hand`, and is the
 To go back by hand, with no card in the reader:
 
 ```bash
-sudo systemctl stop image-roll-upgrade.timer image-roll-upgrade.service image-roll-upload.path image-roll-upload.timer image-roll-sweep.timer image-roll-render-queue.path
-sudo systemctl stop image-roll-web.service image-roll-render-queue.service 'image-roll-upgrade-do-*'
+# on its own, and first: a run that is stopped goes back, and starts the other units as it does
+sudo systemctl stop image-roll-upgrade.timer image-roll-upgrade.service
+sudo systemctl stop image-roll-upload.path image-roll-upload.timer image-roll-sweep.timer image-roll-render-queue.path image-roll-web.service image-roll-render-queue.service 'image-roll-upgrade-do-*'
 # wait until this lists nothing but the firewall, if there is one: an upload, a sweep or a card may be at work
 systemctl list-units --type=service --state=active,activating 'image-roll-*'
 pgrep -u image-roll -a                                         # and this lists nothing
@@ -133,6 +134,7 @@ In the container of the stamp, on 2026-12-26, with versions made for it:
 6. An image whose folder is a link, one that is a file and one with a link in it: nothing was written outside.
 7. A full disk under the script's notes: one message, and the app ran on.
 8. A change in `deploy/`, which waited, and an app that a person had stopped, which stayed stopped.
-9. A list of packages with an option in it that makes `uv` build one from its source: refused.
+9. The photos dataset away, which waited, and the two stop commands of §5 in the middle of an upgrade: everything stayed stopped.
+10. A list of packages with an option in it that makes `uv` build one from its source: refused.
 
 Not tried: the guest itself, a real card during an upgrade, Pushover, and the publishing workflow, which runs only on `main`.

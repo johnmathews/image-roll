@@ -77,6 +77,7 @@ class Machine(upgrade.Server):  # type: ignore[misc]
         )
         self.proc.mkdir()
         self.root = folder / "photos"
+        (self.root / "10_cull").mkdir(parents=True)
         self.catalogue = folder / "catalogue.db"
         self.registry = folder / "registry"
         self.memory.mkdir()
@@ -177,6 +178,9 @@ class Machine(upgrade.Server):  # type: ignore[misc]
                 self.up |= set(names)
             case ["journalctl", *_]:
                 return self.requests
+            case ["runuser", "-u", "image-roll", "--", "test", "-d", folder]:
+                if not Path(folder).is_dir():
+                    raise upgrade.Broken("test failed")
             case ["runuser", "-u", "image-roll", "--", "mkdir", "-p", folder]:
                 Path(folder).mkdir(parents=True, exist_ok=True)
             case ["runuser", "-u", "image-roll", "--", "rm", "--", path]:
@@ -372,7 +376,7 @@ def test_the_version_before_stays_and_older_ones_go(machine: Machine) -> None:
 
 def test_ten_backups_stay_and_no_other_file_is_deleted(machine: Machine) -> None:
     folder = machine.root / "10_cull" / "backup"
-    folder.mkdir(parents=True)
+    folder.mkdir()
     (folder / "catalogue.db").write_text("the daily one")
     (folder / "catalogue-before-6cb8f0c.db").write_text("made by hand")
     machine.install(10)
@@ -1148,6 +1152,21 @@ def test_a_failure_before_the_first_stop_is_no_judgement(machine: Machine, comma
     assert machine.version == 11
 
 
+def test_nothing_begins_while_the_dataset_is_away(machine: Machine) -> None:
+    """The way back runs the old version's init, which needs the dataset's folders."""
+    machine.install(10)
+    machine.publish(11)
+    away = machine.root.rename(machine.root.with_name("away"))
+
+    assert machine.go() == 0
+    assert machine.version == 10
+    assert not machine.stopped_anything
+
+    away.rename(machine.root)
+    machine.go()
+    assert machine.version == 11
+
+
 def test_an_app_that_a_person_stopped_is_left_alone(machine: Machine) -> None:
     """They may be putting a backup of the catalogue back at this moment (runbook §2)."""
     machine.install(10)
@@ -1570,6 +1589,28 @@ def test_a_terminal_that_is_closed_ends_a_run_like_a_stop_does(
     assert set(upgrade.STOPS) == {signal.SIGTERM, signal.SIGINT, signal.SIGHUP}
     monkeypatch.setattr(sys, "stdout", ClosedTerminal())
     upgrade.log("nobody reads this")
+
+
+def test_a_second_stop_does_not_end_the_way_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    now: dict[int, object] = {}
+    monkeypatch.setattr(upgrade.signal, "signal", now.__setitem__)
+    with pytest.raises(upgrade.Stopped):
+        upgrade._stopped(signal.SIGTERM, None)
+    assert now == dict.fromkeys(upgrade.STOPS, signal.SIG_IGN)
+
+
+def test_the_way_to_stop_everything_stops_the_upgrade_by_itself_first() -> None:
+    """In one command with the others, a run that goes back starts them after they were stopped."""
+    alone = "sudo systemctl stop image-roll-upgrade.timer image-roll-upgrade.service"
+    for name in ("runbook.md", "self-upgrade.md"):
+        text = (ROOT / "docs" / name).read_text(encoding="utf-8")
+        first = re.search(re.escape(alone) + r"(`|\n)", text)
+        assert first is not None, name
+        others = [m.start() for m in re.finditer(r"systemctl stop [^`\n]*image-roll-web", text)]
+        assert any(place > first.end() for place in others), name
+        assert not re.search(r"systemctl stop [^`\n]*upgrade\.service [^`\n]*image-roll", text), (
+            name
+        )
 
 
 class ClosedTerminal(io.StringIO):
