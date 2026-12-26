@@ -56,6 +56,12 @@ addopts = "-ra --strict-markers"
 # leaves 2.5 GB, of the folders that tests share.
 tmp_path_retention_policy = "failed"
 tmp_path_retention_count = 1
+# A file, a socket or an answer that nobody closed fails the test in which Python finds it. Python
+# only prints an error at that point, and the second line makes pytest's report of it a failure.
+filterwarnings = [
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
 markers = [
     "requires_exiftool: needs the exiftool binary; skipped when it is absent unless IMAGE_ROLL_REQUIRE_TOOLS=1",
     "requires_models: needs every file the default model passes and look-alikes need in IMAGE_ROLL_MODELS_DIR; skipped unless they are there (opt-in, never in CI)",

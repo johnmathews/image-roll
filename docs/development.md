@@ -39,6 +39,11 @@ python3 scripts/check_design_system.py brand/design-system --complete
 
 `pytest -n auto` runs the tests on one worker per core (pytest-xdist), and `--cov` combines the workers' coverage into one `.coverage` file (pytest-cov). `uv run coverage run -m pytest && uv run coverage report` gives the same report on one core, in about twice the time. `coverage run -m pytest -n auto` does not: it measures no worker.
 
+Two things hold for every test:
+
+1. **What nobody closed is a failure.** A `ResourceWarning` is an error (`filterwarnings` in `pyproject.toml`). Python finds a file or a connection that was left open some time later, so the test that fails can be another one than the test that left it.
+2. **What is slow to make is made once for all workers** with `made_once` in `tests/shared.py`, as the finished preset check is. Its files are for reading only.
+
 The front end has its own checks ([frontend.md](frontend.md) §2).
 
 CI runs them in these jobs:
