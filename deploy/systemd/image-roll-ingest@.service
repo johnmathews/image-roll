@@ -17,6 +17,15 @@ Type=oneshot
 ExecStart=/usr/local/sbin/image-roll-ingest-card %I
 # A large card takes a while to copy and verify, and the analysis follows in the same run.
 TimeoutStartSec=4h
-# The script unmounts as soon as the ingest ends and again on every exit path. This is
-# the backstop if it is killed.
-ExecStopPost=-/usr/bin/umount /run/image-roll/card-%I
+# The script unmounts as soon as the ingest ends, and on every exit path if that failed. This
+# is the backstop if it is killed. systemd runs it after every run, also a good one, and then
+# the script has removed the mount folder and umount would only log an error (#37). A folder
+# that is mounted on cannot be removed, so one that is gone needs no umount.
+# umount is left out only when the parent folder was listed and the name is not in the list
+# (grep's status 1). When a check fails, umount runs. The card's own folder is not asked,
+# because a dead card may not answer. The parent is taken from the path, because %I can hold
+# a slash. ":" keeps systemd from expanding $, and %% and \\ are one % and one \ to the shell.
+ExecStopPost=-:/bin/sh -c ' \
+    names=$(ls -A "${1%%/*}") && \
+    { printf "%%s\\n" "$names" | grep -qxF -e "${1##*/}"; [ $? -eq 1 ]; } || \
+    exec /usr/bin/umount "$1"' sh "/run/image-roll/card-%I"

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * A plain band at the top of every screen while a camera card is copied: the step, one bar,
- * the figures and when the card can be removed (components/CardProgress/README.md). A failure
- * is the usual error panel in the band's place.
+ * the figures and the time left (components/CardProgress/README.md). A failure is the usual
+ * error panel in the band's place.
  *
  * The status line is always on the page, so a screen reader hears each step once as it comes.
  * It says the step and the removal line, never the time left or the figures, which change
@@ -68,6 +68,14 @@ const failure = computed(() => {
     : copy.errors.cardAnalysis({ roll: view.roll, removable: view.removable, message, hint })
 })
 
+/** The time left of a step: until the card can be removed, when the server will unmount it. */
+const stepLeft = computed(() => {
+  const view = props.view
+  return view?.state === 'step' && view.unmounts
+    ? c.removeIn(props.secondsLeft)
+    : c.left(props.secondsLeft)
+})
+
 /** What the status line says: once per step, never the time left. */
 const announcement = computed(() => {
   const view = props.view
@@ -126,7 +134,7 @@ const announcement = computed(() => {
             class="text-right max-sm:w-full max-sm:text-left"
             :class="view.stalled ? 'label' : 'body'"
           >
-            {{ view.stalled ? c.noProgress(stalledMinutes) : c.removeIn(secondsLeft) }}
+            {{ view.stalled ? c.noProgress(stalledMinutes) : stepLeft }}
           </p>
         </div>
         <ProgressBar :value="view.bar" :label="c.bar.copy" />

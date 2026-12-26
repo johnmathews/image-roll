@@ -30,7 +30,8 @@
   .field.is-touch input { height: 44px; font-size: 16px; }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-3) var(--space-4); }
-  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  /* The column may be narrower than the 390px example, which then shrinks with the card. */
+  .eg-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); min-width: 0; align-content: start; }
   /* The window. In the app the screen fills it: the border and the corners only show where it ends. */
   .screen { height: 460px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
   .login { height: 100%; display: grid; place-content: center; grid-template-columns: minmax(0, 320px); gap: var(--space-3); padding: var(--space-4); box-sizing: border-box; }

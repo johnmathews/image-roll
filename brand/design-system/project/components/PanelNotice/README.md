@@ -21,7 +21,7 @@ What a panel waits for, what failed in it, why a part of it is off, or what to c
 | Off for a reason | `panel` with a 1px `line`, the heading in `ink` | The photo has no RAW file | "Presets need a RAW file" · "IMG_0127 has only a HEIC file." · "Tones and crop work on it." |
 | | | Its RAW file is from a camera that no preset was made for | "No preset fits this camera" · "The presets are made for another camera." · "DSC_0412 is from a NIKON D3500." · "Tones and crop work on it." Before its RAW file is ready the last fact is "Crop works now. Tones need the RAW file first." |
 | A thing to check | As off for a reason | The JPG and the RAW file could not be lined up, and the RAW file is on show. | "Check the crop" · "The JPG and the RAW file of DSCF4116 couldn’t be lined up." · "The RAW file may show a little more or less of the scene." · "Presets and tones work." |
-| | | Some LUTs of this camera are damaged on the server, on the Preset tab | "Check the presets" · "The server has damaged LUTs for this camera." · "A preset with a damaged LUT isn’t in the list." · "Tones and crop work." Then the server's reason in `caption`, which names the presets. It takes the place of "No preset fits this camera" when every LUT is damaged |
+| | | Some LUTs of this camera are damaged on the server, on the Preset tab | "Check the presets" · "The server has damaged LUTs for this camera." · "A preset with a damaged LUT isn’t in the list." · "Tones and crop work." Then the server's reason in `caption`, which names the presets. Before the RAW file is ready the last fact is "Crop works now. Tones need the RAW file first.", and the reason is not there yet. It takes the place of "No preset fits this camera" when every LUT is damaged |
 
 ## What changes in the words
 

@@ -562,7 +562,7 @@ One row per edited original. A photo with no row has no edit.
 | `beyond_camera` | true when a hand drew the crop past the edge of the camera's own picture, which only the RAW has room for. Never true without a crop | false |
 
 1. `straighten`, `vertical`, `horizontal`, `crop`, `ratio`, `ratio_turned` and `beyond_camera` are the **shape**. The others but `preset` are the **tones**.
-2. **No crop is not a crop of the whole frame.** Null is the camera's own edge. Where the camera cropped its JPG, a crop of 0, 0, 1, 1 is the whole RAW, which is larger. It is stored as it is, and it is an edit.
+2. **No crop is not a crop of the whole frame.** Null is the camera's own edge. Where the camera cropped its JPG, a crop of 0, 0, 1, 1 is the whole RAW, which is larger. It is stored as it is, and it is an edit. On a shot with one file it shows the same as null, so there it counts as no edit ([edit.md](edit.md) §1.1 item 4).
 3. The check does not compare the crop with the ratio, because that takes the size of the frame.
 4. **Which file an edit reads:** the RAW when it has a preset or changes a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has. When a shot has two files of a kind, the first catalogued counts. `Originals.read_by()` in `edit.py` says which.
 5. A stored document that lacks a field changes nothing in it. So a later field needs no change of the rows, but it does need a migration, so that an older release refuses the catalogue.

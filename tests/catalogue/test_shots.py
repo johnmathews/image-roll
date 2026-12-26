@@ -512,6 +512,100 @@ def test_a_sidecar_with_no_companion_is_its_own_shot() -> None:
     ]
 
 
+# --- Rule 6: an .aae with the letter O --------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["IMG_O0901.aae", "IMG_O0901.AAE"])
+def test_an_aae_with_the_letter_o_joins_the_photo_without_it(name: str) -> None:
+    """How Apple Photos names an edited original's sidecar on export (#33)."""
+    shots = group_into_shots([sidecar(f"{FOLDER}/{name}"), rendered(f"{FOLDER}/IMG_0901.HEIC")])
+
+    assert summary(shots) == [(f"{FOLDER}/IMG_0901", ShotShape.RENDERED, ["IMG_0901.HEIC", name])]
+
+
+def test_an_aae_with_the_letter_o_joins_beside_the_photos_own_aae() -> None:
+    shots = group_into_shots(
+        [
+            rendered(f"{FOLDER}/IMG_0901.HEIC"),
+            sidecar(f"{FOLDER}/IMG_0901.AAE"),
+            sidecar(f"{FOLDER}/IMG_O0901.AAE"),
+        ]
+    )
+
+    assert summary(shots) == [
+        (
+            f"{FOLDER}/IMG_0901",
+            ShotShape.RENDERED,
+            ["IMG_0901.HEIC", "IMG_0901.AAE", "IMG_O0901.AAE"],
+        )
+    ]
+
+
+def test_a_photo_really_named_with_the_letter_o_keeps_its_own_aae() -> None:
+    shots = group_into_shots(
+        [
+            rendered(f"{FOLDER}/IMG_0901.HEIC", 0.0),
+            rendered(f"{FOLDER}/IMG_O0901.HEIC", 60.0),
+            sidecar(f"{FOLDER}/IMG_O0901.aae"),
+        ]
+    )
+
+    assert summary(shots) == [
+        (f"{FOLDER}/IMG_0901", ShotShape.RENDERED, ["IMG_0901.HEIC"]),
+        (f"{FOLDER}/IMG_O0901", ShotShape.RENDERED, ["IMG_O0901.HEIC", "IMG_O0901.aae"]),
+    ]
+
+
+def test_an_aae_with_the_letter_o_and_no_photo_in_its_folder_is_its_own_shot() -> None:
+    shots = group_into_shots(
+        [sidecar(f"{FOLDER}/IMG_O0901.aae"), rendered("DCIM/101MEDIA/IMG_0901.HEIC")]
+    )
+
+    assert summary(shots) == [
+        ("DCIM/101MEDIA/IMG_0901", ShotShape.RENDERED, ["IMG_0901.HEIC"]),
+        (f"{FOLDER}/IMG_O0901", ShotShape.OTHER, ["IMG_O0901.aae"]),
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "IMG_O0901.xmp",  # another kind of sidecar
+        "IMG_E0901.aae",  # the edited picture's own letter
+        "IMG_o0901.aae",
+        "IMG_00901.aae",  # a zero
+        "IMG_O0901A.aae",
+        "IMG_O.aae",
+        "DSC_O0901.aae",
+        "XIMG_O0901.aae",
+    ],
+)
+def test_no_other_name_is_read_as_the_letter_o_form(name: str) -> None:
+    photos = [
+        rendered(f"{FOLDER}/{stem}.HEIC") for stem in ("IMG_0901", "IMG_", "DSC_0901", "XIMG_0901")
+    ]
+
+    shots = group_into_shots([*photos, sidecar(f"{FOLDER}/{name}")])
+
+    assert [name] in [[file.rel_path.name for file in shot.files] for shot in shots]
+
+
+def test_the_edited_picture_of_a_phone_stays_a_shot_of_its_own_with_its_aae() -> None:
+    shots = group_into_shots(
+        [
+            rendered(f"{FOLDER}/IMG_0901.HEIC", 0.0),
+            rendered(f"{FOLDER}/IMG_E0901.HEIC", 0.0),
+            sidecar(f"{FOLDER}/IMG_E0901.aae"),
+            sidecar(f"{FOLDER}/IMG_O0901.aae"),
+        ]
+    )
+
+    assert summary(shots) == [
+        (f"{FOLDER}/IMG_0901", ShotShape.RENDERED, ["IMG_0901.HEIC", "IMG_O0901.aae"]),
+        (f"{FOLDER}/IMG_E0901", ShotShape.RENDERED, ["IMG_E0901.HEIC", "IMG_E0901.aae"]),
+    ]
+
+
 def test_a_sidecar_never_joins_a_shot_in_another_folder() -> None:
     shots = group_into_shots(
         [rendered("DCIM/100MEDIA/IMG_0001.JPG"), sidecar("DCIM/101MEDIA/IMG_0001.xmp")]

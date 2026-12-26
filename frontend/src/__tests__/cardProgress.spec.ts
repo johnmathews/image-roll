@@ -71,6 +71,27 @@ describe('the band', () => {
     expect(bar.attributes('aria-valuemax')).toBe('100')
   })
 
+  it('never says that a card mounted by hand can be removed, and gives the copy’s time left', () => {
+    const phases = [
+      { phase: 'copying' },
+      { phase: 'reading_metadata', bytes_done: null, bytes_total: null },
+      { phase: 'saving', files_done: null, files_total: null },
+    ]
+    for (const phase of phases) {
+      const run = ingestRun({ source_path: '/mnt/card', card_unmounts: false, ...phase })
+      const wrapper = band(viewOf(run))
+      expect(wrapper.get('[data-part="card-left"]').text()).toBe('About 22 minutes left')
+      expect(wrapper.text()).not.toContain('removed')
+    }
+  })
+
+  it('promises nothing about the card when the server does not say who unmounts it', () => {
+    const older: Partial<ProgressRun> = ingestRun()
+    delete older.card_unmounts
+    const wrapper = band(viewOf(older as ProgressRun))
+    expect(wrapper.get('[data-part="card-left"]').text()).toBe('About 22 minutes left')
+  })
+
   it('tells a screen reader the step once, and never the time left', () => {
     const wrapper = band(viewOf(ingestRun()))
     const status = wrapper.get('[data-part="card-status"]').text()

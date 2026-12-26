@@ -129,7 +129,8 @@ class Count:
     of: int
     #: Those of the rest that are not started again by themselves, and not prepared right now.
     given_up: int
-    #: When the quiet hours end, while they keep a photo waiting.
+    #: When the quiet hours end, while they last. Also with nothing left to prepare: a count reads
+    #: the dataset, so nobody should ask for another one before that.
     waits_until: datetime | None
     #: What keeps all that wait from being prepared, until a person does something about it:
     #: ``NO_ROOM``, ``PROGRAM`` or ``NOT_STARTED``.
@@ -268,7 +269,7 @@ class Ahead:
             ready=found[_Stands.READY],
             of=found.total(),
             given_up=found[_Stands.GIVEN_UP],
-            waits_until=settings.quiet_hours.until(datetime.now(UTC)) if waits else None,
+            waits_until=settings.quiet_hours.until(datetime.now(UTC)),
             held_up_by=self._held_up_by() if waits else None,
         )
 

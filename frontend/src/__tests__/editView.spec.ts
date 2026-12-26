@@ -440,11 +440,39 @@ describe('damaged presets', () => {
   })
 
   it('doesn’t blame the camera when every one is damaged', async () => {
-    const none = { presets: [], presets_off: 'no_preset_fits' as const }
+    const none = { presets: [], presets_off: 'damaged' as const }
     await view(photo({ edit: shotEdit(none) }), damaged([RAW_READY.drawing!.looks[0]!]))
     expect(notice()).not.toBeNull()
     expect(document.body.textContent).not.toContain('another camera')
     expect(document.body.textContent).toContain('Off: damaged on the server')
+  })
+
+  it.each([
+    ['waits', raw({ state: 'preparing' })],
+    ['failed', raw({ state: 'failed', reason: { code: 'disk', message: 'No.', hint: '' } })],
+  ])('doesn’t blame it either while the RAW file %s', async (_, how) => {
+    const none = { presets: [], presets_off: 'damaged' as const }
+    const { store } = await view(photo({ edit: shotEdit(none) }), how)
+    expect(document.body.textContent).not.toContain('another camera')
+    expect(text('edit-preset')).toBe('Off: damaged on the server')
+    const said = notice()?.textContent ?? ''
+    expect(said).toContain('The server has damaged LUTs for this camera.')
+    // Nothing that needs the RAW file is said to work.
+    expect(said).toContain('Crop works now. Tones need the RAW file first.')
+    expect(said).not.toContain('Tones and crop work.')
+    // It is the part's one notice, as with another camera's RAW file.
+    expect(document.body.textContent).not.toContain('Preparing the RAW file')
+    expect(document.body.textContent).not.toContain('couldn’t be prepared')
+    store.tab = 'light'
+    await flushPromises()
+    expect(notice()).toBeNull()
+  })
+
+  it('says one thing when no preset fits and the LUT of no preset is damaged', async () => {
+    const none = { presets: [], presets_off: 'no_preset_fits' as const }
+    await view(photo({ edit: shotEdit(none) }), damaged([RAW_READY.drawing!.looks[0]!]))
+    expect(notice()).not.toBeNull()
+    expect(document.body.textContent).not.toContain('No preset fits this camera')
   })
 
   it('has no such notice while the presets are whole', async () => {

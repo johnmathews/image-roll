@@ -1,6 +1,6 @@
 # Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-16 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; the checksum check has not met a real Immich, and the sweep has deleted no real photo yet). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`, `src/image_roll/finished/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; on the guest the checksum check has met a test Immich (2026-12-26), and the sweep has deleted no real photo yet). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`, `src/image_roll/finished/`.
 
 > Purpose
 >
@@ -142,10 +142,10 @@ A source file that fails its check after the approval (step 7) stops the promote
 
 Promote refuses, and deletes nothing, when the state fits none of these:
 
-1. a roll still under review with a file already past the inbox (`promoted` or `uploaded`),
+1. a roll still under review with a file at any stage but `inbox`: the catalogue moves no file before the approval,
 2. a roll still under review whose outbox folder holds a marker, or holds a file the roll does not have that is not a sidecar of §2.3,
 3. an approved roll whose unmarked outbox folder holds a file of a shot that is not kept, or a file the roll does not have that is not a sidecar of §2.3,
-4. an approved roll with a file at `promoted` or `uploaded` and no folder in the outbox or in `30_done/`,
+4. an approved roll with a file at `promoted` or `uploaded` and no folder in the outbox or in `30_done/`. Files at `rejected` alone are no conflict: a promote that kept nothing and stopped before the roll became `nothing_kept` leaves them (the table above),
 5. an outbox folder that lost a file of a kept shot between the rename and the check of step 9. The error names the files. The next run copies them again from the inbox.
 
 A roll still under review can also hold an unmarked `20_outbox/<roll>/` whose every file is a file of the roll or a sidecar of §2.3. Promote removes that folder, logs `promote_restarted` and starts again.
@@ -172,7 +172,7 @@ Upload records a roll as uploaded only when its folder holds `UPLOADED`. A folde
 
 `--dry-run` passes `--dry-run` to immich-go, makes no checksum check and changes nothing: no marker is renamed, no stage changes, no folder moves, nothing is archived, no roll is closed and no event is logged. It writes a log file only. A dry run of a roll that holds `UPLOADED`, or whose folder is in `30_done/`, runs nothing and says how to finish the record.
 
-Run twice: on a roll that is `closed`, upload changes nothing, says so and exits 0. On a roll that is `uploaded` and not yet closed, it removes an `UPLOADED` file that an interrupted run left in `30_done/<roll>/`, finishes the archive and closes the roll. On a `nothing_kept` roll it says there is nothing to upload and closes the roll. immich-go does not run again in any of these cases. A folder for such a roll that still sits in the outbox is refused, and a `READY` in it becomes `FAILED`.
+Run twice: on a roll that is `closed`, upload changes nothing, says so and exits 0. On a roll that is `uploaded` and not yet closed, it removes an `UPLOADED` file that an interrupted run left in `30_done/<roll>/`, finishes the archive and closes the roll. In both cases its message names the files not in Immich, read from the catalogue (§7.1 item 8). On a `nothing_kept` roll it says there is nothing to upload and closes the roll. immich-go does not run again in any of these cases. A folder for such a roll that still sits in the outbox is refused, and a `READY` in it becomes `FAILED`.
 
 ## 6. The immich-go command
 
@@ -217,7 +217,7 @@ immich-go exits 0 after it leaves a file out, so upload reads each such file fro
 5. Once the files are at stage `uploaded`, `Catalogue.record_upload` sets each left-out file's `not_in_immich` to what the log said (the `msg`, and the `reason` when the entry gives one), logs `upload_succeeded` and sets the roll to `uploaded`, all in one transaction ([catalogue.md](catalogue.md) §12). The fact stays with the file. Nothing reads the log for it again.
 6. A clean run writes the left-out entries into `UPLOADED` before the folder moves. A later run that finishes the record (§9) records the same files from that list. An `UPLOADED` written before this list existed has none: that run reads the log the marker names. When the log can no longer be read, it says that which files immich-go left out is not known, and the checksum check (§7.2) asks Immich about every kept file but the sidecars.
 7. The stages do not change. A file not in Immich moves to `uploaded`, is archived into `library/` with the other kept files (§13), and the close removes its inbox copy once its `library/` copy reads back (§14).
-8. The success message names the files not in Immich, the first ten with what the log or the check said and then a count, and says what to do: each is in `library/` with the roll's other kept files, and one that belongs in Immich is uploaded from there by hand. A dry run names the files an upload would leave out. The review API lists them on the roll ([api.md](api.md) §4.2.2).
+8. The success message names the files not in Immich, the first ten with what the log or the check said and then a count, and says what to do: each is in `library/` with the roll's other kept files, and one that belongs in Immich is uploaded from there by hand. When the archive or the close stops, the error names them after its own message and hint, in the run that recorded them and in every later `image-roll upload <roll>` that stops there. It says where each file is: in the library, or in the inbox while it is not archived. A run that finds the roll already uploaded, closed or not, names them too. The error and these later runs read the catalogue, whose record is never cleared, so they say that the files *were not* in Immich when the upload was recorded: one that a person has uploaded since is still named. A dry run of a roll that is uploaded and not closed does not: the run that finishes the roll does. A dry run of any other roll names the files an upload would leave out. The review API lists them on the roll ([api.md](api.md) §4.2.2).
 9. `upload_succeeded` also carries `files_not_accepted`: how many files the log names as left out, the roll's files and any others.
 
 ### 7.2 The check in Immich by checksum
@@ -293,7 +293,7 @@ No real immich-go binary and no Immich server took part in any test. A fake `imm
 | Immich v4. immich-go v0.32.0 predates it. Stay on Immich 3.4.x | upload a test roll to a v4 test instance |
 | RAF+HIF pairs. immich-go may not stack a RAW with an HEIF as it does with a JPEG | `immich-go upload from-folder --dry-run` on a real RAF+HIF pair ([runbook.md](runbook.md) §8) |
 | Files immich-go leaves out (§7.1). One real run (2026-12-13, immich-go 0.32.0, Immich 3.4.2) confirmed `discovered unknown file` with the reason `useless file` for a text file and for the `UPLOADING` marker, the `file` field as `<roll folder>:<path>`, and exit code 0. The other names in `NOT_ACCEPTED_MESSAGES`, and the `INFO` names of a duplicate, come from reading the source: no real log has shown them. A skip under a name the list lacks is caught by the checksum check (§7.2) | upload a roll holding a banned name, a filtered file and a file Immich already holds, then compare the log with the roll's `not_in_immich` and with Immich's assets |
-| The checksum check against a real Immich (§7.2). The request and answer shapes come from Immich's OpenAPI spec (4.0.0-rc.0 on `main`, read 2026-12-16), and no real Immich has answered it. Two things rest on reading Immich's code: that a Live Photo's video, stored as a hidden asset, is found by its checksum, and that a trashed asset is answered with `isTrashed: true` | upload a test roll with a Live Photo, a RAW+JPEG pair and a file put in Immich's trash first, then read the roll's `not_in_immich` |
+| The checksum check against a real Immich (§7.2). The request and answer shapes come from Immich's OpenAPI spec (4.0.0-rc.0 on `main`, read 2026-12-16). A test Immich answered it on the guest on 2026-12-26, in the trial of [runbook.md](runbook.md) §8. The Immich that holds John's photos has not. Two things rest on reading Immich's code: that a Live Photo's video, stored as a hidden asset, is found by its checksum, and that a trashed asset is answered with `isTrashed: true` | upload a test roll with a Live Photo, a RAW+JPEG pair and a file put in Immich's trash first, then read the roll's `not_in_immich` |
 | Stars in Immich (§2.3). That immich-go v0.32.0 sends `<file>.<ext>.xmp` as `sidecarData` and parses the generated packet without an error comes from reading its source and running its parser's code on the packet. That Immich 3.4 reads `xmp:Rating` from it comes from Immich's docs. No run has shown how Immich shows the stars of a RAW+JPEG stack | upload a test roll with a rated RAW+JPEG pair and a rated single to a test Immich, and read each asset's rating |
 | The promote lock on a network file system. The tests run two promotes at once, and a promote against the review API, on a local disk. `flock` over NFS or SMB depends on the mount | keep the catalogue on a local disk, which SQLite needs too, or run two promotes of a test roll on the real mount |
 | Two uploads of one roll at once. The rename of `READY` keeps them apart, and only one of them wins it. `--retry`, or a `READY` added by hand, on a roll that is still uploading starts a second immich-go | check `pgrep immich-go` before either |
@@ -316,7 +316,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 
 Both functions raise `ImageRollError` subclasses with a message and a hint, and both pass the catalogue's own errors through (`UnknownRollError` for a roll that does not exist). `promote_roll` raises `PromoteError` (`SourceChangedError`, `CopyVerificationError`, `OutboxConflictError`, and `PromoteRunningError` when another promote of the roll holds its lock). `upload_roll(catalogue, settings, name, retry=False, dry_run=False)` raises `UploadError` (`UploadSkippedError`, `UploadFailedError`). A second `promote_roll` on the same roll, after the first has returned, returns `ALREADY_PROMOTED` and raises nothing. `scan_outbox(settings)` sorts the outbox folders into `ready`, `skipped` and `unrecorded` (the folders that hold `UPLOADED`), and lists the other roll folders in `30_done/` as `in_done`.
 
-`UploadResult.not_in_immich` lists the paths in the roll of the files recorded as not in Immich, by the log or by the checksum check, or, after a dry run, the files an upload would leave out. `files_not_accepted` is how many files the log names as left out (§7.1).
+`UploadResult.not_in_immich` lists the paths in the roll of the files recorded as not in Immich, by the log or by the checksum check, or, after a dry run, the files an upload would leave out. A call that finds the roll uploaded lists them from the catalogue, as they were when the upload was recorded. When the archive or the close stops there is no result: the `hint` of the `ArchiveError` or `CloseError` ends with the files (§7.1 item 8). `files_not_accepted` is how many files the log names as left out (§7.1), and `None` when a run that finished an earlier upload's record could not tell (§7.1 item 6). It is 0 when the call read no log.
 
 `upload_roll` raises `ArchiveError` when the upload is recorded and the archive stops. It is an `ImageRollError` and not an `UploadError`: the upload did not fail. The archive has its own entry points in `image_roll.upload.archive` (§13.9). In the same way it raises `CloseError` when the roll is archived and the close stops (§14.7). `UploadResult.closed` says whether the roll is closed now, `files_set_aside` how many files this call set aside, and `close_warnings` what the close warned about (§14.2 steps 3 and 7). The command prints each warning on stderr. `UploadStatus.NOTHING_TO_UPLOAD` is the answer for a `nothing_kept` roll.
 
@@ -670,7 +670,7 @@ report(result), summary(result)  # the lines the command prints, and its last li
 
 ## 17. The finished photos
 
-[ADR-0048](adr/0048-a-finished-photo-is-frozen-at-approval.md) has the reasons. The tests are in `tests/finished/`, on a stand-in for darktable and a fake Immich that keeps what it is sent. It has not met a real Immich or run on the guest. A kept shot with an edit that changes something gets one more photo in Immich: a JPEG at full size, on top of the stack with its originals. The originals go as in §2 to §14 and never wait for it.
+[ADR-0048](adr/0048-a-finished-photo-is-frozen-at-approval.md) has the reasons. The tests are in `tests/finished/`, on a stand-in for darktable and a fake Immich that keeps what it is sent. It ran on the guest in a trial against a test Immich on 2026-12-26 ([runbook.md](runbook.md) §8), and has not met the real one. A kept shot with an edit that changes something gets one more photo in Immich: a JPEG at full size, on top of the stack with its originals. The originals go as in §2 to §14 and never wait for it.
 
 ### 17.1 The states
 
@@ -749,7 +749,7 @@ Measured on 2026-12-26 on a Mac with 2 threads, on made-up pictures, after darkt
 | 40 megapixels | 1017 MB | 906 MB | 4 s | 12 s |
 | 102 megapixels | 2170 MB | 1725 MB | 11 s | 32 s |
 
-So the photo is made in strips of 512 rows: the tones in place, and the shape straight to 8 bits. The tests compare it with one go, on a picture whose strips end inside the crop, turned and not: every pixel is the same. It has not run on the guest.
+So the photo is made in strips of 512 rows: the tones in place, and the shape straight to 8 bits. The tests compare it with one go, on a picture whose strips end inside the crop, turned and not: every pixel is the same. In the trial on the guest ([runbook.md](runbook.md) §8) a straightened portrait took 99 s with its render, with a peak of 1.8 GB.
 
 **Links and disks.** The cache never makes a link, so a finished photo is neither written nor removed through one: it fails as `disk`. An error of a disk is not taken for a file that is gone or damaged, so it is tried again after its pause.
 

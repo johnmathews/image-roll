@@ -34,7 +34,7 @@ import json
 import os
 import subprocess
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -52,7 +52,13 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_IMMICH_API_KEY, ENV_IMMICH_GO, ENV_IMMICH_SERVER, Settings
 from image_roll.errors import ImageRollError
-from image_roll.upload.archive import ArchiveError, ArchiveResult, ArchiveStatus, archive_roll
+from image_roll.upload.archive import (
+    ArchiveError,
+    ArchiveResult,
+    ArchiveStatus,
+    archive_roll,
+    library_file,
+)
 from image_roll.upload.close import CloseError, CloseResult, CloseStatus, close_roll
 from image_roll.upload.immich_check import ImmichCheckError, check_in_immich
 
@@ -206,11 +212,13 @@ class UploadResult:
     #: How many ``WARN`` entries immich-go's log holds, of every kind.
     warnings: int = 0
     #: How many files immich-go's log names as left out of the upload: files of the roll,
-    #: and any name that is no file of it. Its marker files are not counted.
-    files_not_accepted: int = 0
-    #: The roll's files immich-go left out of the upload, by their path in the roll, in the
-    #: order catalogued. The catalogue records them as not in Immich (ADR-0014). After a
-    #: dry run, the files an upload would leave out: nothing is recorded.
+    #: and any name that is no file of it. Its marker files are not counted. ``None`` when a
+    #: run that finished an earlier upload's record could not tell, 0 when no log was read.
+    files_not_accepted: int | None = 0
+    #: The roll's files the catalogue records as not in Immich (ADR-0014, ADR-0019), by
+    #: their path in the roll, in the order catalogued. After a dry run, the files an
+    #: upload would leave out: nothing is recorded. Empty after a dry run of a roll that is
+    #: uploaded and not closed.
     not_in_immich: tuple[str, ...] = ()
     #: How many files this call moved into the library and recorded as archived.
     files_archived: int = 0
@@ -555,10 +563,13 @@ def _upload_roll(
                 "it is a leftover: the catalogue does not count on any file in it.",
             )
         if roll.state is RollState.CLOSED:
+            missing = _recorded_not_in_immich(catalogue, roll)
             return UploadResult(
                 roll.name,
                 UploadStatus.ALREADY_UPLOADED,
-                f"Roll {roll.name!r} is already uploaded and closed. Nothing was changed.",
+                f"Roll {roll.name!r} is already uploaded and closed. Nothing was changed."
+                f"{_were_not_in_immich_said(missing)}",
+                not_in_immich=tuple(str(record.rel_path) for record in missing),
                 closed=True,
             )
         if roll.state is RollState.NOTHING_KEPT:
@@ -582,6 +593,7 @@ def _upload_roll(
             (done / UPLOADED_MARKER).unlink(missing_ok=True)
         archived = _archive(catalogue, settings, roll)
         closed = _close(catalogue, settings, roll)
+        missing = _recorded_not_in_immich(catalogue, roll)
         said = (
             f" {archived.message}"
             if archived.status is ArchiveStatus.ARCHIVED or archived.left_in_done
@@ -590,7 +602,9 @@ def _upload_roll(
         return UploadResult(
             roll.name,
             UploadStatus.ALREADY_UPLOADED,
-            f"Roll {roll.name!r} is already uploaded.{said} {closed.message}",
+            f"Roll {roll.name!r} is already uploaded.{_were_not_in_immich_said(missing)}{said} "
+            f"{closed.message}",
+            not_in_immich=tuple(str(record.rel_path) for record in missing),
             files_archived=archived.files_archived,
             library_folders=archived.folders,
             **_closed_fields(closed),
@@ -799,7 +813,8 @@ def _archive(catalogue: Catalogue, settings: Settings, roll: Roll) -> ArchiveRes
         raise ArchiveError(
             f"Roll {roll.name!r} is uploaded and the catalogue records it, but its kept files "
             f"are not all in the library yet. {error.message}",
-            hint=f"{error.hint} immich-go does not run again for this roll.",
+            hint=f"{error.hint} immich-go does not run again for this roll."
+            f"{_unfinished_said(catalogue, settings, roll)}",
         ) from error
 
 
@@ -816,7 +831,8 @@ def _close(
         raise CloseError(
             f"Roll {roll.name!r} {stands}, but the roll is not closed yet: its folder is "
             f"still in the inbox. {error.message}",
-            hint=f"{error.hint} immich-go does not run again for this roll.",
+            hint=f"{error.hint} immich-go does not run again for this roll."
+            f"{_unfinished_said(catalogue, settings, roll)}",
         ) from error
 
 
@@ -907,6 +923,56 @@ def _not_in_immich_said(
             "Immich, upload it from there by hand."
         )
     return " ".join(said)
+
+
+def _recorded_not_in_immich(catalogue: Catalogue, roll: Roll) -> list[FileRecord]:
+    """The roll's files that the catalogue records as not in Immich, in the order catalogued."""
+    return [
+        record
+        for record in catalogue.list_files(roll_id=roll.id)
+        if record.not_in_immich is not None
+    ]
+
+
+def _were_not_in_immich_said(
+    records: Sequence[FileRecord], places: Callable[[FileRecord], str] | None = None
+) -> str:
+    """What to add about the files the catalogue records as not in Immich. Empty for none.
+
+    It says what stays true: the record is of the upload, and nothing clears it when a person
+    has uploaded a file since. ``places`` says where each file is, for a roll whose archive or
+    close has not finished. Without it they are all in the library.
+    """
+    if not records:
+        return ""
+    one = len(records) == 1
+    named = [
+        f"{record.rel_path} ({record.not_in_immich}{f'; {places(record)}' if places else ''})"
+        for record in records
+    ]
+    they = "It is" if one else "They are"
+    library = "" if places else f" {they} in the library with the roll's other kept files."
+    return (
+        f" {_count(len(records), 'file')} {'was' if one else 'were'} not in Immich when the "
+        f"upload was recorded: {_first_few(named)}.{library} If {'it' if one else 'one'} is "
+        "still not in Immich and belongs there, upload it from there by hand."
+    )
+
+
+def _unfinished_said(catalogue: Catalogue, settings: Settings, roll: Roll) -> str:
+    """The same for an error that leaves the archive or the close unfinished, with where each
+    file is. No run gets to its own message about them for as long as that error lasts."""
+
+    def place(record: FileRecord) -> str:
+        if record.library_path is not None:
+            return f"recorded in the library as {library_file(settings, record)}"
+        # Only the close removes a file from the inbox, once all of them are in the library.
+        return f"in the inbox at {settings.inbox.joinpath(roll.name, *record.rel_path.parts)}"
+
+    try:
+        return _were_not_in_immich_said(_recorded_not_in_immich(catalogue, roll), place)
+    except ImageRollError:
+        return ""  # the error being raised matters more, and the next run says it
 
 
 def _first_few(names: Sequence[str]) -> str:
@@ -1116,7 +1182,7 @@ def _finish_record(
         f"{_count(recorded.files, 'file')} as uploaded.{noted}{unknown} {archived.message} "
         f"{closed.message}",
         log_path=log,
-        files_not_accepted=0 if left_out is None else len(left_out),
+        files_not_accepted=None if left_out is None else len(left_out),
         not_in_immich=recorded.paths,
         files_archived=archived.files_archived,
         library_folders=archived.folders,

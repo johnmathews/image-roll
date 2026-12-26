@@ -40,6 +40,12 @@ CROP: Json = {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.9}
 SHAPE: Json = {**NOTHING, "straighten": -12, "crop": CROP}
 TONES: Json = {**NOTHING, "exposure": 3, "points": [[72, 74], [180, 190]], "crop": CROP}
 WARM: Json = {**NOTHING, "preset": "Warm"}
+#: A crop of the whole photo, as the app saved it before #115.
+WHOLE: Json = {
+    **NOTHING,
+    "crop": {"left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0},
+    "ratio": "free",
+}
 
 
 def shot_with(settings: Settings, shape: ShotShape, *formats: str) -> int:
@@ -374,6 +380,82 @@ def test_the_edit_of_a_jpg_does_not_mark_a_shot_that_has_a_raw(
     assert edit_in(client, both)["version"] is None
 
 
+@pytest.mark.parametrize(
+    ("shape", "format_"), [(ShotShape.RENDERED, "jpeg"), (ShotShape.RAW, "dng")]
+)
+def test_a_stored_crop_of_the_whole_photo_is_no_edit_of_a_shot_with_one_file(
+    client: TestClient, dataset: Settings, shape: ShotShape, format_: str
+) -> None:
+    """The sheet, the shot, the pictures and the undo say so. The document stays as it is."""
+    shot = shot_with(dataset, shape, format_)
+    answer = saved(client, shot, WHOLE)
+    assert answer["edited_pictures"] is None
+
+    found = shot_json(client, shot)
+    assert (found["edited"], found["edited_pictures"]) == (False, None)
+    assert marked(client, dataset) == set()
+    (tile,) = [each for each in all_shots(sheet(client, dataset)) if each["id"] == shot]
+    assert tile["edited_pictures"] is None
+
+    # Edit opens what is stored, and a save on it works.
+    assert (found["edit"]["document"], found["edit"]["version"]) == (
+        WHOLE,
+        answer["edit"]["version"],
+    )
+    saved(client, shot, SHAPE)
+    assert marked(client, dataset) == {shot}
+    undone = undo(client, dataset).json()["edit"]
+    assert undone == {"shot_id": shot, "edited": False, "edited_pictures": None}
+    assert edit_in(client, shot) == found["edit"]
+
+
+def test_a_crop_of_the_whole_raw_is_an_edit_beside_a_jpg(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    """The camera cut its JPG to 16:9, so the whole frame shows more than that (ADR-0045)."""
+    with closing(sqlite3.connect(dataset.catalogue_db, autocommit=True)) as plain:
+        for kind, height in ((FileKind.RAW, 4000), (FileKind.RENDERED, 3375)):
+            plain.execute(
+                "UPDATE files SET width = 6000, height = ? WHERE shot_id = ? AND kind = ?",
+                (height, both, kind),
+            )
+    document = {**WHOLE, "beyond_camera": True}
+    assert saved(client, both, document)["edited_pictures"] is not None
+    found = shot_json(client, both)
+    assert found["edited"] is True and found["edited_pictures"] is not None
+    assert found["edit"]["frame"] == {"width": 6000, "height": 4000}
+    assert marked(client, dataset) == {both}
+    saved(client, both, None)
+    assert undo(client, dataset).json()["edit"]["edited"] is True
+
+
+def test_the_mark_on_the_sheet_costs_no_question_for_each_shot(
+    client: TestClient, dataset: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The files of the roll are read once, however many of its shots are edited."""
+    asked: list[str] = []
+    for name in ("list_files", "edit_of", "edits_of_roll"):
+        real = getattr(Catalogue, name)
+
+        def counted(*args: Any, _name: str = name, _real: Any = real, **more: Any) -> Any:
+            asked.append(_name)
+            return _real(*args, **more)
+
+        monkeypatch.setattr(Catalogue, name, counted)
+
+    def questions() -> list[str]:
+        asked.clear()
+        sheet(client, dataset)
+        return sorted(asked)
+
+    before = questions()
+    edited = [each.id for each in shots_of(dataset) if each.shape is ShotShape.RENDERED]
+    for shot in edited:
+        saved(client, shot, WHOLE)
+    assert len(edited) > 1
+    assert questions() == before
+
+
 def test_an_undo_whose_record_fails_leaves_the_edit(dataset: Settings, both: int) -> None:
     roll = roll_of(dataset)
     with Catalogue.open(dataset.catalogue_db) as catalogue:
@@ -508,6 +590,37 @@ def test_the_presets_of_a_photo_are_those_fitted_to_its_camera(
         error = error_of(put(client, both, warm["version"], document), 422, "edit_invalid")
         assert repr(name) in error["message"]
     assert events(dataset) == before
+
+
+def test_no_preset_is_left_because_the_luts_are_damaged(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    """Said with the shot, so that nobody blames the camera while the RAW is not ready."""
+    fitted(dataset, "Warm", cube_sha256="0" * 64)
+    assert client.get(f"/api/shots/{both}/raw").json()["state"] == "not_asked"
+    edit = edit_in(client, both)
+    assert (edit["presets"], edit["presets_off"]) == ([], "damaged")
+    # One that is whole can be chosen, so nothing is off.
+    fitted(dataset, "Mono")
+    edit = edit_in(client, both)
+    assert (edit["presets"], edit["presets_off"]) == (["Mono"], None)
+
+
+def test_a_lut_that_nobody_can_name_may_be_a_presets(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    fitted(dataset, "Warm", camera=None)
+    assert edit_in(client, both)["presets_off"] == "damaged"
+
+
+@pytest.mark.parametrize(
+    ("name", "model"), [(None, "Demo Camera"), ("Warm", "Demo Phone")], ids=["no preset", "camera"]
+)
+def test_a_damaged_lut_of_no_preset_or_of_another_camera_takes_no_preset_away(
+    client: TestClient, dataset: Settings, both: int, name: str | None, model: str
+) -> None:
+    fitted(dataset, name, model, cube_sha256="0" * 64)
+    assert edit_in(client, both)["presets_off"] == "no_preset_fits"
 
 
 def test_a_disk_that_does_not_give_the_luts_refuses_only_a_preset(

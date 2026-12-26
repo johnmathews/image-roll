@@ -40,6 +40,7 @@ RUN_KEYS = {
     "stalled",
     "eta_seconds",
     "card_removable",
+    "card_unmounts",
 }
 
 
@@ -79,6 +80,7 @@ def test_a_running_ingest_with_an_eta_that_counts_the_check_and_the_copy(
     assert run["phase"] == "checking"
     assert run["stalled"] is False
     assert run["card_removable"] is False
+    assert run["card_unmounts"] is True
     assert (run["files_done"], run["files_total"]) == (3, 10)
     assert (run["bytes_done"], run["bytes_total"]) == (30 * MB, 100 * MB)
     assert run["bytes_per_second"] == 10 * MB

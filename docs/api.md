@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1 and §4.21 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1, §4.11 and §4.20 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -54,7 +54,7 @@ The app has one user. `src/image_roll/web/auth.py` and `session.py` hold the log
 4. **The session** is a signed cookie, `image_roll_session`: `HttpOnly`, `SameSite=Lax`, `Path=/api`, and `Secure` whenever a name in the list is not this machine's own. A browser sends a `Secure` cookie over HTTPS only, so such a server needs HTTPS in front of it. The cookie lasts 7 days from the last request and 30 days from the login at most. A new password, however it is set, or a new session secret ends every session: the cookie carries a stamp made from the password hash and the secret, and a session whose stamp no longer matches is refused.
 5. **Log out** (`DELETE /api/session`) clears the cookie in the browser. The server keeps no list of sessions, so a copy of the cookie made before stays good until it runs out. Change `IMAGE_ROLL_SESSION_SECRET` to end every session at once.
 6. **The password** is stored as an scrypt hash with its own salt and cost: `scrypt:<n>:<r>:<p>:<salt>:<key>`, the last two in hexadecimal. A login runs the same scrypt work whether the user name is right or not, and compares both in constant time. The answer to a failed login never says which of the two was wrong.
-7. **Failed logins start a hold.** One counter covers the whole server. The fifth failure in a row starts a hold of 1 second, and each further failure one of double that: 2, 4, 8, 16, then 30 seconds each time. During a hold the server checks no login, the right password included: it answers `429 login_held` at once, so a hold ties up no request. A login refused that way changes neither the counter nor the hold, so asking early neither shortens the wait nor lengthens it. Every refused login says how many whole seconds are left (§4.10). A success sets the counter back to zero. Logins are checked one at a time, and when eight wait for the one being checked the next gets `429 login_busy`.
+7. **Failed logins start a hold.** One counter covers the whole server. The fifth failure in a row starts a hold of 1 second, and each further failure one of double that: 2, 4, 8, 16, then 30 seconds each time. During a hold the server checks no login, the right password included: it answers `429 login_held` at once, so a hold ties up no request. A login refused that way changes neither the counter nor the hold, so asking early neither shortens the wait nor lengthens it. The server's log gets one line for each hold that refused any (§4.10 item 7). Every refused login says how many whole seconds are left (§4.10). A success sets the counter back to zero. Logins are checked one at a time, and when eight wait for the one being checked the next gets `429 login_busy`.
 8. **The demo login** is `demo` with the password `demo-password`, for a server on this machine only. `image-roll serve --demo-login` sets it, with a session secret made for that run. The server refuses to start with that password, however it was set, when a name in `IMAGE_ROLL_ALLOWED_HOSTS` is not this machine's own.
 9. **`--host`** is the address the server listens on. With no login, `serve` refuses to start on an address that is not loopback, such as `0.0.0.0`, because anyone who reaches the port could send `Host: localhost`, read the photos and approve a roll ([ADR-0020](adr/0020-no-login-on-a-reachable-address-is-refused.md)). The refusal names two ways on: set the login, or publish the port on this machine only and set `IMAGE_ROLL_LOCAL_PORT_ONLY=1`, as a container run with `-e IMAGE_ROLL_LOCAL_PORT_ONLY=1 -p 127.0.0.1:8420:8420` does (§8). The setting takes `1` or nothing; any other value stops every command, since all of them read the settings. With it, `serve` starts with no login and says the port must stay on this machine. The server cannot check how the port is published, so the setting is the promise of whoever runs it. The demo password is public, so a login that uses it, from `--demo-login` or set by hand, is refused on such an address under the same rule. A loopback address with no login needs no setting.
 10. **The password can be changed** in the app (§4.12) or on the server with `image-roll reset-password` ([runbook.md](runbook.md) §7.7). The catalogue then holds its hash ([catalogue.md](catalogue.md) §13, [ADR-0016](adr/0016-the-password-lives-in-the-catalogue-once-changed.md)), and while it was set for the user `IMAGE_ROLL_LOGIN_USER` names, it logs in and the setting's hash does not. The login reads the catalogue at every check, so a change made by the command applies at once. `image-roll reset-password --forget` removes the catalogue's hash, and the setting's logs in again. With no catalogue file (a dataset that is not mounted) the setting's hash logs in. A catalogue file that cannot be read refuses every login and every session with its error, `503 catalogue_busy` for one, and never falls back to the setting.
@@ -384,7 +384,7 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 9. `roll.undoable` is the number of actions an undo can still reverse, decisions and edits together.
 10. `decision` is `keep` or `undecided`. Every shot starts `undecided`. A `reject` that an earlier release stored reads as `undecided`, and no read rewrites the row.
 11. `rating` is the shot's stars, 1 to 5, or `null` for none. Only a kept shot has stars, so it is `null` for every other shot. A roll past review shows its keepers' stars as they were when it was approved ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)).
-12. `edited` is true for a shot with a saved edit, in every state of the roll (§4.20). `edited_pictures` then has the addresses of the photo with that edit (§4.5.1). `thumb_url` and `preview_url` always give the photo without it.
+12. `edited` is true for a shot with a saved edit that changes the photo (§4.20 item 8), in every state of the roll. `edited_pictures` then has the addresses of the photo with that edit (§4.5.1). `thumb_url` and `preview_url` always give the photo without it.
 13. `outcome` says what became of the shot once its roll is past review. It is `null` while the roll is under review.
 
 | `outcome` | Meaning |
@@ -428,7 +428,7 @@ The fields of 4.3, plus `roll`, `make`, `model`, `files`, `edit` (§4.20) and, i
 
 #### 4.5.1 The photo with its saved edit
 
-A shot with a saved edit has `edited_pictures`, on the contact sheet (§4.3) and in full (§4.4). So has the answer to a save (§4.20), beside `edit`, and the answer to an undo (§4.7), inside its `edit`.
+A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pictures`, on the contact sheet (§4.3) and in full (§4.4). So has the answer to a save (§4.20), beside `edit`, and the answer to an undo (§4.7), inside its `edit`.
 
 ```json
 "edited_pictures": {
@@ -438,7 +438,7 @@ A shot with a saved edit has `edited_pictures`, on the contact sheet (§4.3) and
 }
 ```
 
-1. **It is `null`** when the shot has no saved edit, and when `thumb_url` is `null`: the photo then has no picture at all.
+1. **It is `null`** when the shot has no saved edit that changes the photo, and when `thumb_url` is `null`: the photo then has no picture at all.
 2. **Use an address as it comes, and build none.** `edit` stands for all that the picture depends on: the saved edit, the look and the LUT of its preset, and whether the RAW is ready. It is not the edit's `version`. As long as answers give the same address, the picture is the same. When something changes, the next answer has another one, so an `<img>` loads the new picture by itself.
 3. **The sizes** are those of the plain picture: 640 and 2048 px at most on the longest edge. A crop gives other proportions, and can give a smaller picture. The composition overlay (§4.17) belongs to the plain picture.
 4. **`problem`** is `null`, or says why the photo can't be shown with its edit: `code`, `message` and `hint`, for a person to read. Both addresses then give the **plain** picture, so a page that shows it has to say so.
@@ -623,7 +623,7 @@ Both are strict booleans: `"yes"` or `1` is a `422`. Both `true` in one request 
 4. `DELETE` takes no body and answers `{"username": null, "login_required": true}` with a cookie that has run out. Without a session it is `401 login_required`.
 5. `POST` on a server with no login is `409 login_not_set_up`, and `DELETE` there changes nothing.
 6. A `POST` or `DELETE` from another site is `403 cross_site_request` (§1.1), so a page elsewhere can neither log a browser in nor out.
-7. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged. A login refused during a hold was not checked and is not logged.
+7. A failed login is written to the server's log with the caller's address and the count of failures in a row. The user name and the password are never logged. A login refused during a hold was not checked and gets no line of its own. When the hold is over, one line gives how many attempts it refused, how long it was and the count of failures in a row, with no address: `Refused 214 login attempts unchecked during a hold of 30 seconds, after 12 failures in a row.` A password change refused during the hold (§4.12) counts in it. A hold that refused nothing gets no line. A server that stops during a hold loses that hold's line.
 
 ### 4.11 `GET /api/progress`
 
@@ -643,7 +643,8 @@ The runs of `image-roll ingest`, `image-roll analyse` and `image-roll render` th
   "later_files": 1850, "later_bytes": 0,
   "bytes_per_second": 85000000.0, "files_per_second": 1.2,
   "error": null,
-  "stalled": false, "eta_seconds": 1045, "card_removable": false
+  "stalled": false, "eta_seconds": 1045, "card_removable": false,
+  "card_unmounts": true
 }]}
 ```
 
@@ -657,8 +658,9 @@ The runs of `image-roll ingest`, `image-roll analyse` and `image-roll render` th
 8. `card_removable` is null for a run that reads no card, such as an analysis, and false until an ingest has ended. **It is always false for an ingest of any path but the card script's own mount folder,** exactly `/run/image-roll/card-<device>`: the script unmounts only what it mounted, so nothing proves that a card at `/mnt/card`, or a folder inside a mounted card, can come out. For the script's own card:
    1. **The mount folder answers first.** The card script makes `/run/image-roll/card-<device>` for the mount. After the ingest, whatever its result, it unmounts the card and removes the folder, which the system refuses while anything is mounted there (`deploy/bin/image-roll-ingest-card`). So a folder that is gone means true, for a failed or stopped ingest too, and a folder that is still there means false: the unmount has not happened yet, or it failed.
    2. **Where the app cannot see that folder,** as in a container, it is true once the ingest has finished and an analysis record exists for its roll, or an analysis started after the ingest ended: the script unmounts between the two. A failed ingest then stays false, because nothing proves the unmount.
-9. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
-10. The reader removes an ended record older than 10 minutes. A record that cannot be read is left out.
+9. `card_unmounts` says whether the card script unmounts this card when the ingest ends. It is true for an ingest of the script's own mount folder (item 8), from its start, and false for an ingest of any other path, such as a card that a person mounted by hand. It is null for a run that reads no card. It says nothing about whether the card is free now: `card_removable` does.
+10. Paths follow §1.3's rule: a path under the photos root or the catalogue's folder is made relative. A card's mount point is outside both and is shown as it is.
+11. The reader removes an ended record older than 10 minutes. A record that cannot be read is left out.
 
 ### 4.12 `GET /api/account` and `POST /api/account/password`
 
@@ -1035,7 +1037,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 | `reads` | the `id` of the file in `files` that the edit reads: the RAW with a preset or a change of a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has |
 | `frame` | for a shot with a RAW and a JPG or HEIC: the size of the RAW's picture as it is seen, which the shape is measured in. Only its proportions count ([edit.md](edit.md) §1.2). `null` for a shot with one file, and where nobody knows the size: the picture on show is the frame then |
 | `presets` | the presets that can be chosen for this photo, by name |
-| `presets_off` | why there are none: `no_raw`, or `no_preset_fits` when no preset was fitted to the photo's camera. Else `null` |
+| `presets_off` | why there are none: `no_raw`, `no_preset_fits` when no preset was fitted to the photo's camera, or `damaged` when the LUTs of its presets are damaged, or one is that can be any preset's (item 5). Known before the RAW is ready. Else `null` |
 | `preset_missing` | true when the edit has a preset that is not in `presets` any more |
 
 While the disk does not give the LUTs, `presets` is empty, `presets_off` is `null` and `preset_missing` is false: nobody knows. The rest of the edit still opens and saves. A save that needs to know whether the photo can have its preset is `503 luts_not_read`, and nothing is changed.
@@ -1058,6 +1060,7 @@ While the disk does not give the LUTs, `presets` is empty, `presets_off` is `nul
 5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT with a record of another version gives no preset. A damaged one, or one without its record, gives none either, and `looks_problem` (§4.21) and the picture's `problem` (§4.5.1) say so. After a change of the recipe there are none until the check has run again. While a check runs, a preset can have an old and a new LUT, and the new one counts, also when it is damaged.
 6. **Undo.** `action` identifies the save for the roll's undo (§4.7), and is `null` when nothing changed.
 7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it. The contact sheet still opens and marks the shot.
+8. **A stored edit that changes nothing is no edit.** A crop of the whole photo on a shot with one file is one ([edit.md](edit.md) §1.1 item 4). `edit` still has its `version` and its `document`, but `edited` is false and `edited_pictures` is `null`, on the contact sheet, on the shot and after an undo.
 
 ### 4.21 `GET` and `POST /api/shots/{id}/raw`, its picture and its LUTs
 
@@ -1185,7 +1188,7 @@ The server prepares the RAW files of kept shots before anyone opens them ([rende
 | `of` | how many shots marked keep have a RAW file |
 | `ready` | how many of those Edit opens at once: `GET /api/shots/{id}/raw` says `ready` (§4.21) |
 | `given_up` | how many are not ready, are not being prepared now, and are not tried again by the server itself. Opening one in Edit still asks for it. Once that made it ready, it counts in `ready` alone |
-| `waits_until` | when the quiet hours end, in the form of §4.22, while they last and a photo is left to prepare. Else `null` |
+| `waits_until` | when the quiet hours end, in the form of §4.22, while they last. Also with no photo left to prepare, and then no more come at that time. Else `null` |
 | `held_up_by` | why no photo is prepared until a person does something, while one is left to prepare. Else `null` |
 
 What is left to prepare is `of` less `ready` and `given_up`.
@@ -1193,14 +1196,14 @@ What is left to prepare is `of` less `ready` and `given_up`.
 | `held_up_by` | Means |
 | --- | --- |
 | `no_room` | the work stopped for lack of room, or for a missing program, and there is too little room now. It goes on by itself once there is enough |
-| `program` | darktable or exiftool was missing, did not run or was another version when the server last tried to prepare a kept photo. Once that is put right, this goes with the next RAW file that gets ready, a kept photo's or one that someone opened. The server tries again by itself within 15 minutes, outside the quiet hours. When no kept photo is left to prepare in any roll, it forgets the reason in the same time |
+| `program` | darktable or exiftool was missing, did not run or was another version when the server last tried to prepare a kept photo. Once that is put right, this goes with the next RAW file that gets ready, a kept photo's or one that someone opened. The server tries again by itself within 15 minutes, outside the quiet hours. Until one of the two, the answer still says `program`. When no kept photo is left to prepare in any roll, it forgets the reason in the same time |
 | `not_started` | the server asked for the work, and for two minutes no command has come to do it. The service is not installed, or does not start ([runbook.md](runbook.md) §7.9) |
 
 1. **The answer is `null`** when there is nothing to say: no kept shot has a RAW file, the roll is past review, or `IMAGE_ROLL_PREPARE_AHEAD=0` turned the work off. A name that no roll has is `404 unknown_roll`.
 2. **Ordinary waiting has no value of its own.** An analysis, a card or a photo that someone opens goes first for a while, and `held_up_by` stays `null`.
 3. **`waits_until` and `held_up_by` can both be set.** Then the end of the quiet hours alone changes nothing.
 4. **A photo that is being prepared now is left to prepare,** also on its third and last try, or when someone opened one that was given up. It counts in `given_up` only once that try has failed or its command was killed.
-5. **When to ask again.** The count goes up by itself while a photo is left to prepare, one under way included, and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake.
+5. **When to ask again.** The count goes up by itself while a photo is left to prepare, one under way included, and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake. An answer with nothing left to prepare reads the same, and for each photo that was given up it looks for its original.
 6. **A disk that does not answer** gives `503 dataset_not_ready`, never a count that is too low. So does a folder that the server may not enter. One file that it may not read is a photo that is not ready. A queue that can't be read is `500 operation_failed`.
 
 ## 5. How undo works
@@ -1269,7 +1272,7 @@ docker exec <container> image-roll demo-roll
 3. **The overlay on a real roll.** Every overlay served so far was a fake in the tests or a made-up one of the demo roll (§2 item 12). No overlay the real models wrote has been traced and drawn.
 4. **Real video.** Every poster served so far came from a clip PyAV wrote, in the tests and the demo. No camera or phone clip has been served ([analysis.md](analysis.md) §13).
 5. **Load.** No timing exists for a roll of several hundred shots. `GET /api/rolls/{name}` reads the roll's whole event log to count undoable actions.
-6. **The image on `amd64`, and the push to GHCR.** The image was built and run on `arm64` only. The workflow has not run, so the `amd64` download of immich-go and the push have never happened.
+6. **The image on `amd64`, beyond its health check.** The workflow builds it on every merge to `main`, starts it, waits for its health check and pushes it to GHCR. The review app in it was used on `arm64` only.
 7. **The image against a real dataset.** It ran with an empty scratch volume and the demo roll only. immich-go inside the image was started for its version and uploaded nothing.
 8. **Two server processes on one dataset.** The undo lock is per process. The promote lock is a file lock and holds across processes.
 9. **A real browser and a real proxy against the checks of §1.1.** The tests send the headers a browser sends (`Origin`, `Sec-Fetch-Site`, `Host`) through the test client. No browser, no Traefik and no Tailscale has been run against them.

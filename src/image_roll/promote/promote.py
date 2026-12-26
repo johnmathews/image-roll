@@ -335,6 +335,8 @@ def _resume_approved(
         )
     elif any(record.stage not in (Stage.INBOX, Stage.REJECTED) for record in records):
         # READY was written once: the stage changes come after the rename into the outbox.
+        # Files at ``rejected`` alone say no such thing: a roll with nothing kept has no
+        # folder, and a crash before it became ``nothing_kept`` leaves them there.
         raise OutboxConflictError(
             f"Couldn't finish promoting roll {roll.name!r}: the catalogue records it as approved "
             f"and its files as promoted, but {folder} does not exist and neither does {done}. "
@@ -598,7 +600,7 @@ def _already(roll: Roll, outbox_path: Path | None, message: str) -> PromoteResul
 def _check_untouched(roll: Roll, records: list[FileRecord], folder: Path) -> None:
     """Refuse a roll under review whose files or outbox folder say it was promoted before."""
     for record in records:
-        if record.stage not in (Stage.INBOX, Stage.REJECTED):
+        if record.stage is not Stage.INBOX:
             raise PromoteError(
                 f"Couldn't promote roll {roll.name!r}: its file {record.rel_path} is at stage "
                 f"'{record.stage}', although the roll is still '{roll.state}'. Nothing was "

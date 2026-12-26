@@ -54,7 +54,7 @@ from image_roll.catalogue.models import (
     ShotShape,
     Stage,
 )
-from image_roll.catalogue.shots import group_into_shots, place_of
+from image_roll.catalogue.shots import group_into_shots, place_of, sidecar_place
 from image_roll.catalogue.store import Catalogue, CataloguedCopy, DuplicateRollError
 from image_roll.config import ENV_CATALOGUE_DB, Settings
 from image_roll.ingest.copy import (
@@ -834,8 +834,14 @@ def _split_duplicates(
             fresh.append(file)
     new_places = {place_of(file.rel_path) for file in fresh}
     new_places.update(place_of(rel_path) for rel_path in presumed_new)
+    # Every file on the source but the sidecars, known or new: whose sidecar it is.
+    places = new_places | {
+        place_of(file.rel_path)
+        for file in hashed
+        if classify(file.rel_path)[0] is not FileKind.SIDECAR
+    }
     for file in sidecars:
-        if place_of(file.rel_path) in new_places or not decide(
+        if sidecar_place(file.rel_path, places) in new_places or not decide(
             file,
             [
                 copy

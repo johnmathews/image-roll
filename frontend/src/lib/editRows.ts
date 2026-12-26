@@ -2,7 +2,15 @@
 import type { ShotEdit } from '@/api/types'
 
 import * as copy from './copy'
-import { type EditFiles, TONE_SLIDERS, sameCurveOf, NO_EDIT, savedShapeWords, stops } from './edit'
+import {
+  type EditFiles,
+  NO_EDIT,
+  TONE_SLIDERS,
+  sameCurveOf,
+  savedShapeWords,
+  stops,
+  tidy,
+} from './edit'
 import { END_POINTS, signed } from './tone'
 
 export interface EditRow {
@@ -12,10 +20,11 @@ export interface EditRow {
   words?: boolean
 }
 
+/** No rows for a photo that does not count as edited: a stored crop of all of it is not listed. */
 export function editRows(edit: ShotEdit, files: EditFiles): EditRow[] {
-  const { document } = edit
+  const document = tidy(edit.document, files.raw === null || files.camera === null)
   const E = copy.edit
-  const shape = savedShapeWords(edit, files)
+  const shape = savedShapeWords({ ...edit, document }, files)
   return [
     ...(document.preset === null ? [] : [{ name: E.preset, value: document.preset, words: true }]),
     ...TONE_SLIDERS.filter((name) => document[name] !== 0).map((name) => ({

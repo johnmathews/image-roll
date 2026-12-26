@@ -1,6 +1,6 @@
 # Ingest
 
-**Status:** active. **Last updated:** 2026-12-23. **Last verified:** 2026-12-13 ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, and on a real 117 GB card on a VM guest with an NFS dataset: one roll of 1844 files, copied once and read back from the dataset, in 37 minutes ([runbook.md](runbook.md) §8)). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §3.1 rule 3 ([tests](../tests/ingest/test_run.py)), 2026-12-13 for the rest ([tests](../tests/ingest/test_run.py), [one-read tests](../tests/ingest/test_one_read.py), [copy tests](../tests/ingest/test_copy.py), [re-insert tests](../tests/ingest/test_reinsert.py), [progress tests](../tests/progress/), on a synthetic card, and on a real 117 GB card on a VM guest with an NFS dataset: one roll of 1844 files, copied once and read back from the dataset, in 37 minutes ([runbook.md](runbook.md) §8)). **Supersedes:** none. **Covers:** `src/image_roll/ingest/`, `src/image_roll/progress/`.
 
 > Purpose
 >
@@ -73,7 +73,7 @@ Rules 1 and 2 leave sidecars out. Two photos marked the same way get byte-identi
 
 1. Two sidecars on one source with the same content are both ingested.
 2. A sidecar never makes a file of another kind a duplicate, and a file of another kind never makes a sidecar one.
-3. A sidecar is skipped when the catalogue holds a sidecar with the same content at the same path, and no file in the sidecar's folder with the sidecar's stem is new. A second ingest of the same card therefore skips its sidecars and adds no row.
+3. A sidecar is skipped when the catalogue holds a sidecar with the same content at the same path, and no file it can belong to is new: a file in its folder with its stem, or for an `IMG_O0901.aae` with no such file on the source, the photo `IMG_0901` ([shots.md](shots.md) §1 rule 6). A second ingest of the same card therefore skips its sidecars and adds no row.
 4. A sidecar beside a new file is ingested with it, whatever the catalogue holds. [shots.md](shots.md) §1 defines the stem.
 5. Rule 3 reads a retired roll's sidecars too (§3.2), so the sidecars of a card whose photos were kept or deleted long ago are skipped with their photos.
 
