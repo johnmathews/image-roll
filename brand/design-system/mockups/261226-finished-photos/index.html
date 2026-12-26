@@ -1,0 +1,221 @@
+<title>Finished photos on the roll</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Fill in, top to bottom:
+  1. The question: one sentence, and what stays as it is.
+  2. One <section class="option"> per option, two to four, lettered A, B, C. Mark one
+     data-recommended. Each changes only what the question is about.
+  3. Every proposed value as a --candidate-* custom property on its option (see the style block); everything
+     else from the system's tokens (var(--ink)), type classes (.body, .caption) and real copy.
+  4. The stage: the real screen or component the change lands in, at its real size, once per
+     theme (the two .pane elements). Add a close-up only beside it, never instead of it.
+  5. Measures: one <li data-fg data-bg data-min> per new colour pairing; the page computes them.
+  The frame (.mockup-*) is plain on purpose; the options are the design.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 70ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  /* The same stage in light and in dark, side by side; stacked on a phone. Each pane is a
+     data-theme subtree, so the system's own tokens switch inside it. */
+  .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-4, 16px); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); overflow-x: auto; }
+  .pane-label { color: var(--ink-secondary); margin: 0 0 var(--space-3, 12px); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* The ApproveRoll card's own styles, inside the stage only. */
+  .stage { font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+  .stage {
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { display: grid; min-width: 0; margin-right: auto; }
+  .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
+  .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .counts b { color: var(--ink); }
+  .counts .is-kept .glyph { color: var(--keep); }
+  .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
+  .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
+  /* The second step of Approve roll: two buttons in the button's place, and the line in ink. */
+  .head-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .head-note.is-confirm { color: var(--ink); }
+  .head-result code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .btn[aria-pressed="true"] { background: var(--tile); }
+  /* Two or more facts (foundations.md, Lists): a heading, one fact per item, then what to do.
+     Under the button the block sits at the right on a desktop, and its text starts at the left. */
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .m-todo { margin-top: var(--space-0-5); }
+  .head-note { display: flex; justify-content: flex-end; }
+  .head-result { display: block; }
+  /* Above the grid while the discarded shots show alone. */
+  .showing { padding: var(--space-3) var(--space-5) var(--space-4); color: var(--ink-secondary); border-top: 1px solid var(--line); }
+  @media (max-width: 639px) {
+    .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
+    .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
+    .head-note { order: 4; text-align: left; justify-content: flex-start; }
+    .head-result { order: 4; }
+  }
+  .msg { display: grid; gap: var(--space-2); align-content: start; justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .msg p { max-width: 60ch; }
+  .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
+  .msg-error .glyph-error { margin-top: 2px; }
+  .msg code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .stack { display: grid; gap: var(--space-4); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  .boxed { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .boxed .head { border-bottom: 0; }
+  }
+  .pane { padding: 0; }
+  .question .pane .pane-label { margin: var(--space-3) var(--space-5) 0; }
+  @media (max-width: 639px) { .question .pane .pane-label { margin-inline: var(--space-3); } }
+  .stage .head { border-bottom: 0; }
+  .stage .head-note, .stage .head-result { max-width: 100%; }
+  .stage .under { padding: 0 var(--space-5) var(--space-4); }
+  .question { display: grid; gap: var(--space-8); }
+  .question > header { display: grid; gap: var(--space-2); max-width: 70ch; }
+  .question h2, .question p { margin: 0; }
+  .option h3 { margin: 0; }
+  .files { display: grid; gap: var(--space-1); }
+  .files li { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: var(--space-0-5) var(--space-4); }
+  .files .why { color: var(--ink-secondary); }
+  @container (max-width: 480px) { .files li { grid-template-columns: minmax(0, 1fr); } }
+  .pane { container-type: inline-size; }
+  @media (max-width: 639px) { .stage .under { padding: 0 var(--space-3) var(--space-3); } }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-26 · image-roll</p>
+    <h1 class="title-1">Finished photos on the roll</h1>
+    <p class="body">A kept shot with edits gets one more photo in Immich, with the edits, on top of its originals. How does the roll say so? The two presses of Approve roll stay as they are, and the originals still go to Immich first.</p>
+  </header>
+  <section class="question">
+    <header><h2 class="title-2">The same in every option</h2><p class="body">The line under Approve roll gets one item more. A roll without edits looks as it does today.</p></header>
+    <div class="panes">
+      <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="stage" data-stage="before"></div></div>
+      <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="stage" data-stage="before"></div></div>
+    </div>
+  </section>
+  <section class="question">
+    <header><h2 class="title-2">1. The preset of an edited photo is gone</h2><p class="body">Its edits can’t be made into a photo. After the approval nobody can choose another preset for it.</p></header>
+    <section class="option" id="q1a" data-recommended aria-labelledby="q1a-h">
+      <div class="option-head"><h3 class="title-3" id="q1a-h">Approve says it, and stays on</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">The second step names the photo and says what happens to it. If you approve all the same, that photo goes to Immich without its edits, for good.</p>
+      <div class="panes">
+        <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="stage" data-stage="goneA"></div></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="stage" data-stage="goneA"></div></div>
+      </div>
+    </section>
+    <section class="option" id="q1b" aria-labelledby="q1b-h">
+      <div class="option-head"><h3 class="title-3" id="q1b-h">Approve is off until it is solved</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">You give the photo another preset or reset its edits first. Nothing can be missed, but one photo holds up the roll.</p>
+      <div class="panes">
+        <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="stage" data-stage="goneB"></div></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="stage" data-stage="goneB"></div></div>
+      </div>
+    </section>
+  </section>
+  <section class="question">
+    <header><h2 class="title-2">2. While the finished photos are made</h2><p class="body">It takes the server a minute or more for each photo, after the originals are in Immich. From 00:00 to 09:00 it waits, because the disks sleep.</p></header>
+    <section class="option" id="q2a" data-recommended aria-labelledby="q2a-h">
+      <div class="option-head"><h3 class="title-3" id="q2a-h">One line in the result</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">A count, in the list that is there already. Quiet, and it doesn’t say which photos wait.</p>
+      <div class="panes">
+        <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="stage" data-stage="makingA"></div></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="stage" data-stage="makingA"></div></div>
+      </div>
+    </section>
+    <section class="option" id="q2b" aria-labelledby="q2b-h">
+      <div class="option-head"><h3 class="title-3" id="q2b-h">A list of the photos</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">A panel under the head with each photo and how far it is. It says everything, also when nothing needs you, and it pushes the photos down.</p>
+      <div class="panes">
+        <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="stage" data-stage="makingB"></div></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="stage" data-stage="makingB"></div></div>
+      </div>
+    </section>
+  </section>
+  <section class="question">
+    <header><h2 class="title-2">3. A finished photo couldn’t be made</h2><p class="body">For example a disk that failed. The server has already tried again by itself.</p></header>
+    <section class="option" id="q3a" data-recommended aria-labelledby="q3a-h">
+      <div class="option-head"><h3 class="title-3" id="q3a-h">A message with Try again</h3><span class="label option-tag">Option A</span></div>
+      <p class="body">The photo, the reason and a button, on the page.</p>
+      <div class="panes">
+        <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="stage" data-stage="failedA"></div></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="stage" data-stage="failedA"></div></div>
+      </div>
+    </section>
+    <section class="option" id="q3b" aria-labelledby="q3b-h">
+      <div class="option-head"><h3 class="title-3" id="q3b-h">A message with a command</h3><span class="label option-tag">Option B</span></div>
+      <p class="body">As a failed upload does today: you run the command on the server.</p>
+      <div class="panes">
+        <div class="pane" data-theme="light"><p class="label pane-label">Light</p><div class="stage" data-stage="failedB"></div></div>
+        <div class="pane" data-theme="dark"><p class="label pane-label">Dark</p><div class="stage" data-stage="failedB"></div></div>
+      </div>
+    </section>
+  </section>
+</main>
+
+<script src="screen.js"></script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return parts.slice(0, 3)
+    }
+    const lum = ([r, g, b]) => [r, g, b]
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>
