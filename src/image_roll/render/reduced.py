@@ -68,8 +68,7 @@ def write_reduced_apart(render: Path, target: Path) -> None:
     """:func:`write_reduced` in a process of its own, which gives all its memory back.
 
     It takes half a gigabyte for 40 megapixels. darktable needs 1.9 of the 2.2 GB the queue may
-    use, so
-    nothing of it may be left when the next photo starts.
+    use, so nothing of it may be left when the next photo starts.
     """
     _apart(write_reduced, render, target)
 
