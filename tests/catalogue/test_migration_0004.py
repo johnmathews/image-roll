@@ -706,18 +706,29 @@ RETIRE_ROLL = (
     "INSERT INTO retired_rolls (id, name, source, created_at, retired_at, shots, "
     "files_archived, files_deleted, events) VALUES (?, ?, 'test', 'now', 'now', 1, 1, 1, 2)"
 )
-RETIRE_FILES = (
-    "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, format, fate, "
-    "library_path, set_aside_at, fate_at) "
-    "SELECT roll_id, rel_path, size, sha256, kind, format, stage, library_path, set_aside_at, "
-    "coalesce(deleted_at, archived_at) FROM files WHERE roll_id = ?"
-)
+
+
+def retire_files(connection: sqlite3.Connection) -> str:
+    """The statement that copies a roll's files. Since 0014 it says what is known of Immich."""
+    since_0014 = any(
+        row[1] == "immich_recorded"
+        for row in connection.execute("PRAGMA table_info(retired_files)")
+    )
+    into, out = (
+        (", immich_recorded, not_in_immich", ", 1, not_in_immich") if since_0014 else ("", "")
+    )
+    return (
+        "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, format, fate, "
+        f"library_path, set_aside_at, fate_at{into}) "
+        "SELECT roll_id, rel_path, size, sha256, kind, format, stage, library_path, set_aside_at, "
+        f"coalesce(deleted_at, archived_at){out} FROM files WHERE roll_id = ?"
+    )
 
 
 def retire(connection: sqlite3.Connection, roll: int, name: str = "done") -> None:
     """What ``retire_roll`` does, statement by statement."""
     connection.execute(RETIRE_ROLL, (roll, name))
-    connection.execute(RETIRE_FILES, (roll,))
+    connection.execute(retire_files(connection), (roll,))
     for table in ("events", "files", "shots"):
         connection.execute(f"DELETE FROM {table} WHERE roll_id = ?", (roll,))
     connection.execute("DELETE FROM rolls WHERE id = ?", (roll,))
@@ -844,6 +855,8 @@ def test_a_retired_record_needs_the_live_roll_it_names(connection: sqlite3.Conne
         "library_path = CASE fate WHEN 'archived' THEN 'elsewhere.jpg' END",
         "set_aside_at = CASE fate WHEN 'deleted' THEN '2020-01-01T00:00:00.000000+00:00' END",
         "fate_at = '2020-01-01T00:00:00.000000+00:00'",
+        "not_in_immich = CASE fate WHEN 'archived' THEN 'invented' END",
+        "immich_recorded = NULL",
     ],
 )
 def test_a_retired_file_is_the_copy_of_a_finished_file_row(
@@ -853,12 +866,13 @@ def test_a_retired_file_is_the_copy_of_a_finished_file_row(
     roll, _, _ = finished_roll(connection)
     connection.execute(RETIRE_ROLL, (roll, "done"))
     connection.execute("CREATE TEMP TABLE draft AS SELECT * FROM retired_files WHERE 0")
-    connection.execute(RETIRE_FILES.replace("retired_files", "draft"), (roll,))
+    connection.execute(retire_files(connection).replace("retired_files", "draft"), (roll,))
     connection.execute(f"UPDATE draft SET {change}")
     copy = (
         "INSERT INTO retired_files (retired_roll_id, rel_path, size, sha256, kind, format, "
-        "fate, library_path, set_aside_at, fate_at) SELECT retired_roll_id, rel_path, size, "
-        "sha256, kind, format, fate, library_path, set_aside_at, fate_at FROM draft"
+        "fate, library_path, set_aside_at, fate_at, immich_recorded, not_in_immich) "
+        "SELECT retired_roll_id, rel_path, size, sha256, kind, format, fate, library_path, "
+        "set_aside_at, fate_at, immich_recorded, not_in_immich FROM draft"
     )
 
     with pytest.raises(sqlite3.IntegrityError, match=r"copy of a file row|CHECK"):
@@ -876,7 +890,7 @@ def test_a_file_row_and_a_roll_row_go_only_once_their_retired_rows_are_written(
     connection.execute("DELETE FROM events WHERE roll_id = ?", (roll,))
     with pytest.raises(sqlite3.IntegrityError, match="removed only when its roll is retired"):
         connection.execute("DELETE FROM files WHERE id = ?", (kept,))
-    connection.execute(RETIRE_FILES + " AND id = ?", (roll, kept))
+    connection.execute(retire_files(connection) + " AND id = ?", (roll, kept))
     connection.execute("DELETE FROM files WHERE id = ?", (kept,))
     with pytest.raises(sqlite3.IntegrityError, match="removed only when its roll is retired"):
         connection.execute("DELETE FROM files WHERE id = ?", (gone,))

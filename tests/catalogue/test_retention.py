@@ -1001,6 +1001,7 @@ def test_retire_roll_moves_a_finished_roll_into_the_retired_tables(
                 fate_at=record.deleted_at or archived[str(record.rel_path)],  # type: ignore[arg-type]
                 library_path=record.library_path,
                 set_aside_at=record.set_aside_at,
+                immich_recorded=True,
             ),
         )
     assert {copy[0].fate for copy in found.values()} == {FileFate.ARCHIVED, FileFate.DELETED}
