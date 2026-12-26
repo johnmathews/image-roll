@@ -19,7 +19,6 @@ import logging
 import os
 import re
 import shutil
-import stat
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -189,7 +188,7 @@ def _in_library(settings: Settings, catalogue: Catalogue, original: FrozenOrigin
         )
     copy = catalogue.library_copies([original.sha256]).get(original.sha256)
     path = None if copy is None else settings.library / copy
-    if path is None or not _is_there(path):
+    if path is None or not path.is_file():
         raise _FailedError(
             Fault.ORIGINAL,
             f"The original {original.name} is not in the library any more. Put it back from a "
@@ -257,14 +256,6 @@ def _check_room(folder: Path) -> None:
     free = shutil.disk_usage(folder).free
     if free < ROOM_FOR_A_PHOTO:
         raise _FailedError(*_RENDER[Why.NO_ROOM])
-
-
-def _is_there(path: Path) -> bool:
-    """Whether it is a file. ``OSError`` when the disk does not say, which is not the same as no."""
-    try:
-        return stat.S_ISREG(path.stat().st_mode)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
 
 
 def _sha256_of(path: Path) -> str:

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import errno
 import hashlib
-import os
 import shutil
 import sqlite3
 from collections import namedtuple
@@ -390,19 +388,16 @@ def test_a_library_that_is_away_is_tried_again(settings: Settings, catalogue: Ca
 
 
 def test_an_original_that_the_disk_does_not_give_is_not_taken_for_gone(
-    settings: Settings, catalogue: Catalogue, monkeypatch: pytest.MonkeyPatch
+    settings: Settings, catalogue: Catalogue
 ) -> None:
     _, photos = closed(settings, catalogue, {JPG_ONLY: CROPPED})
-    path = in_library(settings, catalogue, photos[JPG_ONLY])
-    stat = Path.stat
-
-    def fails(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
-        if self == path:
-            raise OSError(errno.EIO, "Input/output error")
-        return stat(self, follow_symlinks=follow_symlinks)
-
-    monkeypatch.setattr(Path, "stat", fails)
-    make_all(settings)
+    folder = in_library(settings, catalogue, photos[JPG_ONLY]).parent
+    mode = folder.stat().st_mode
+    folder.chmod(0)  # asking for the file is an error then, and no "no"
+    try:
+        make_all(settings)
+    finally:
+        folder.chmod(mode)
     assert failed_with(catalogue, photos[JPG_ONLY])[::2] == (Fault.DISK, True)
 
 

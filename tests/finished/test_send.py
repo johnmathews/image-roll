@@ -333,7 +333,6 @@ def test_a_photo_that_the_disk_does_not_give_is_not_made_again(
         return sha1_of(asked)
 
     monkeypatch.setattr(send_module, "sha1_of", fails)
-    monkeypatch.setattr(Path, "is_file", lambda self: self != path and self.exists())
     ready.send()
     failed = ready.now()
     assert (failed.fault, failed.sha1 is None, path.exists()) == (Fault.DISK, False, True)
