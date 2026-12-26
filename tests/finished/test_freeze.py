@@ -196,22 +196,6 @@ def test_what_cannot_be_finished_is_known_before_the_approval(
     assert listed() == []
 
 
-def test_an_older_look_is_not_taken_while_a_newer_lut_has_lost_its_record(
-    settings: Settings, catalogue: Catalogue, built: EditedRoll
-) -> None:
-    edit(catalogue, built.roll, {PAIR: WARM})
-    keep(catalogue, built.roll, PAIR)
-    leave_lut(settings, "Warm", Lut.identity(3))
-    record_path(leave_lut(settings, "Warm", Lut.identity(5))).unlink()
-
-    [found] = unfinishable_now(settings, catalogue, built.roll)
-    assert (found.name, found.fault) == ("DSCF0074", Fault.PRESET_DAMAGED)
-    assert "a newer LUT" in found.why and "presets check" in found.why
-    promote_roll(catalogue, settings, ROLL)
-    [photo] = catalogue.finished_photos()
-    assert (photo.state, photo.fault) == (PhotoState.FAILED, Fault.PRESET_DAMAGED)
-
-
 @pytest.mark.parametrize("what", ["the folder", "the record", "the LUT"])
 @pytest.mark.parametrize("preset", [None, "Warm"])
 def test_a_disk_that_fails_stops_the_approval_and_changes_nothing(

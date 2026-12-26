@@ -414,8 +414,8 @@ def test_a_lut_without_its_record_is_said(
 ) -> None:
     """It can be the one of any preset, also when the one for no preset is whole."""
     make_ready(dataset, raw, tmp_path)
-    record_path(leave_lut(dataset, "Warm", lut_of(3))).unlink()
     plain = leave_lut(dataset, None, lut_of(3))
+    record_path(leave_lut(dataset, "Warm", lut_of(3))).unlink()
     said = drawing_of(client, raw)["looks_problem"]
     assert "drawn without" not in said and "no record" in said and "preset check" in said
     record_path(plain).unlink()

@@ -487,12 +487,12 @@ def test_an_edit_that_cannot_be_read_is_said_and_the_sheet_still_opens(
 def test_the_presets_of_a_photo_are_those_fitted_to_its_camera(
     client: TestClient, dataset: Settings, both: int
 ) -> None:
-    fitted(dataset, "Damaged", camera=None)
     fitted(dataset, "Warm")
     fitted(dataset, "Cafe\u0301")  # as macOS writes the folder's name
     fitted(dataset, None)
     fitted(dataset, "Other camera", model="Demo Phone")
     fitted(dataset, "Old recipe", recipe="darktable-5.6.0-0000000000000000")
+    fitted(dataset, "Damaged", camera=None)
     (luts_folder(dataset) / "half-written").mkdir()
 
     edit = edit_in(client, both)

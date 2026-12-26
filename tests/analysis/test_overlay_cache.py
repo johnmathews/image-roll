@@ -7,8 +7,10 @@ bands). A run writes each photo's beside its previews before it lets them go (#8
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
+import warnings
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ import pytest
 from numpy.typing import NDArray
 from PIL import Image
 
+from image_roll.analysis import preview as preview_module
 from image_roll.analysis.depth import DEPTH_BANDS
 from image_roll.analysis.detection import DETECTIONS, Box, Detected, Role, pack, unpack
 from image_roll.analysis.errors import PreviewCacheError
@@ -343,3 +346,20 @@ def test_a_pickled_object_in_a_file_is_never_loaded(settings: Settings) -> None:
         np.savez(file, subject_mask=np.array([{"a": 1}], dtype=object))
 
     assert read_overlay(path) is None
+
+
+def test_an_overlay_that_is_not_whole_is_closed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # pytest keeps what is logged, with the error, and with the error its open file.
+    monkeypatch.setattr(preview_module.logger, "warning", lambda *_: None)
+    path = tmp_path / "overlay.npz"
+    path.write_bytes(b"PK\x03\x04 and no more of the archive")
+    gc.collect()  # What an earlier test left is not this one's.
+    seen: list[str] = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("always")
+        warnings.showwarning = lambda message, *_rest, **_more: seen.append(str(message))
+        assert read_overlay(path) is None
+        gc.collect()
+    assert [message for message in seen if str(path) in message] == []
