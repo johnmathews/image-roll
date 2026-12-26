@@ -399,16 +399,16 @@ One row per signal per analysed shot, so a re-rank needs no image.
 | `library_path` | where the keeper is under `library/`. Set exactly when the fate is `archived` |
 | `set_aside_at` | when the file was set aside. Set exactly when the fate is `deleted` |
 | `fate_at` | when the file was recorded as archived or as deleted. For `removed`, the time of the removal |
-| `immich_recorded` | 1 in every row written since migration 0014. Null in an older row, which was written without the next column: whether Immich held that file is not known |
+| `immich_recorded` | 1 in every row written since migration 0014. Null in an older row, which was written without the next column: whether Immich held that file is not known. The 1 says that the live row was copied, not how its upload was checked: a roll uploaded before [ADR-0019](adr/0019-in-immich-needs-a-checksum-match.md) was judged by the log alone, and one uploaded before migration 0005 not at all |
 | `not_in_immich` | why Immich does not hold the file, as its live row had it (§12). Null for a file Immich holds and for one that was never uploaded. Only a file whose fate is `archived` has one |
 
 1. `retired_files_sha256` indexes `sha256`.
 2. `retired_copies(checksums)` returns, for each checksum a retired file has, a tuple of `RetiredFile` with the roll's name and the columns above. Together with `catalogued_copies` it answers "is this checksum known, and what became of it" for a card inserted again. Ingest treats only the fates `archived` and `deleted` as known, so a removed roll's files are imported again.
 3. `list_retired_rolls()` returns every `RetiredRoll`, newest first. Ingest reads the names when it picks the next roll name of a day.
-4. No screen or command lists the retired files that Immich lacks. This reads them from the catalogue and changes nothing:
+4. No screen or command lists the retired files that Immich lacks. This reads them from the catalogue and changes nothing. Its last row counts the kept files of which it is not known:
 
    ```bash
-   sqlite3 -readonly <catalogue.db> "SELECT r.name, f.library_path, f.not_in_immich FROM retired_files f JOIN retired_rolls r ON r.id = f.retired_roll_id WHERE f.not_in_immich IS NOT NULL"
+   sqlite3 -readonly <catalogue.db> "SELECT r.name, f.library_path, f.not_in_immich FROM retired_files f JOIN retired_rolls r ON r.id = f.retired_roll_id WHERE f.not_in_immich IS NOT NULL UNION ALL SELECT 'not known', count(*), '' FROM retired_files WHERE fate = 'archived' AND immich_recorded IS NULL"
    ```
 
 ### 11.6 Removing a roll under review

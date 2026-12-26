@@ -157,8 +157,8 @@ def test_a_catalogue_at_schema_14_is_refused_by_a_release_before_it(
         ("1, NULL", "copy of a file row"),  # the live row names a reason
         ("1, 'another reason'", "copy of a file row"),
         ("NULL, NULL", "copy of a file row"),  # "not known" is for rows from before 0014
-        ("0, NULL", "CHECK|copy of a file row"),
-        ("NULL, not_in_immich", "CHECK|copy of a file row"),
+        ("0, NULL", "copy of a file row"),
+        ("NULL, not_in_immich", "copy of a file row"),
     ],
 )
 def test_a_retirement_cannot_leave_out_that_immich_lacks_a_file(
@@ -176,3 +176,27 @@ def test_a_retirement_cannot_leave_out_that_immich_lacks_a_file(
         assert opened.execute(
             "SELECT rel_path, immich_recorded, not_in_immich FROM retired_files ORDER BY rel_path"
         ).fetchall() == [("gone.jpg", 1, None), ("kept.jpg", 1, REASON)]
+
+
+@pytest.mark.parametrize(
+    ("file", "said"),
+    [
+        ("kept.jpg", "0, NULL"),
+        ("kept.jpg", "NULL, 'a reason'"),  # a reason in a row that says nothing is known
+        ("kept.jpg", "1, ' '"),
+        ("gone.jpg", "1, 'a reason'"),  # it was never uploaded
+    ],
+)
+def test_the_table_refuses_a_row_that_contradicts_itself(
+    db_path: Path, file: str, said: str
+) -> None:
+    """The trigger refuses these first. Without it the table's own rules have to."""
+    opened, _ = db.open_database(db_path, migrations=UP_TO_14)
+    with closing(opened):
+        roll, _, _ = finished_roll(opened)
+        opened.execute(RETIRE_ROLL, (roll, "done"))
+        opened.execute("DROP TRIGGER retired_files_match")
+        copy = retire_files(opened) + " AND rel_path = ?"
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
+            opened.execute(copy.replace("1, not_in_immich FROM", f"{said} FROM"), (roll, file))
+        opened.execute(copy, (roll, file))

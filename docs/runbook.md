@@ -78,7 +78,9 @@ The container image (`ghcr.io/johnmathews/image-roll`, [api.md](api.md) §8) hol
 ```bash
 sudo systemctl stop image-roll-web.service image-roll-upload.path image-roll-upload.timer image-roll-upload.service image-roll-sweep.timer image-roll-render-queue.path image-roll-render-queue.service
 systemctl list-units 'image-roll-ingest@*'           # wait for a running ingest to end
-# back up the catalogue (§2 item 6), then:
+# back up the catalogue under a name of its own: the daily backup overwrites catalogue.db
+sudo -u image-roll sqlite3 <catalogue.db> ".backup '<root>/10_cull/backup/catalogue-before-<release>.db'"
+sudo -u image-roll sqlite3 <root>/10_cull/backup/catalogue-before-<release>.db "PRAGMA integrity_check"    # expect: ok
 (cd /opt/image-roll-src && git pull && cd frontend && npm ci && npm run build-only)
 sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
 # install new or changed units (§5), then start what was stopped
@@ -165,10 +167,10 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     2. To do without it, set `IMAGE_ROLL_PREPARE_AHEAD=0` before the start (§5.2).
     3. To back out, install the previous release and delete `ahead.wake`, `ahead.paused` and the `.ahead` files in `render-queue/`: the previous release does not know them, and the path unit would start its service for the wake without end. Delete `<root>/10_cull/previews/renders-v1/ahead/` too: a killed run can leave a render of 205 MB in it.
 27. **The release that quiets the card unit** ([#37](https://github.com/johnmathews/image-roll/issues/37)) changes `image-roll-ingest@.service`. Install it again with its line in §5 while no card is in the reader, then run `sudo systemctl daemon-reload`. Until then a run logs one stray `umount` line, as before. No migration and no new package.
-28. **The release in which a retired file keeps whether Immich took it** ([ADR-0049](adr/0049-a-retired-file-keeps-whether-immich-took-it.md)) brings catalogue schema 14. Back up the catalogue with the `.backup` command in §2 item 6 before its first start, with the web app and the ingest and upload units stopped. The migration adds two empty columns to `retired_files`, changes no row, and is one-way: the previous release refuses schema 14.
+28. **The release in which a retired file keeps whether Immich took it** ([ADR-0049](adr/0049-a-retired-file-keeps-whether-immich-took-it.md)) brings catalogue schema 14. Back up the catalogue before its first start as at the top of this section, under a name of its own, with the web app and the ingest and upload units stopped. The migration adds two empty columns to `retired_files`, changes no row, and is one-way: the previous release refuses schema 14.
     1. Run `image-roll init` (safe to run again) as the service user after the install to migrate at once, as in item 8.1, and read `PRAGMA user_version` back as 14.
     2. Files retired before the upgrade stay as they are: whether Immich held them is not known. There is no new package or unit.
-    3. To back out, stop the units, copy the backup over the catalogue and install the previous release. What was recorded since the upgrade goes with it. If the sweep has deleted files since, the restored catalogue still lists them as set aside: [promote-upload.md](promote-upload.md) §15.3 says what the next sweep does then.
+    3. To back out, stop the units, copy `catalogue-before-<release>.db` over the catalogue and install the previous release. The daily backup is no way back: a day later it has schema 14 too. What was recorded since the upgrade goes with it. If the sweep has deleted files since, the restored catalogue still lists them as set aside: [promote-upload.md](promote-upload.md) §15.3 says what the next sweep does then.
 
 ### 3.2 Install darktable
 

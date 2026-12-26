@@ -1,6 +1,6 @@
 # A file immich-go leaves out is recorded as not in Immich
 
-**Status:** accepted (2026-12-13). Amends [ADR-0006](0006-an-upload-succeeds-only-with-a-clean-log.md), section 2.3.
+**Status:** accepted (2026-12-13). Amends [ADR-0006](0006-an-upload-succeeds-only-with-a-clean-log.md), section 2.3. Amended by [ADR-0049](0049-a-retired-file-keeps-whether-immich-took-it.md).
 
 This is a point-in-time decision record. It is not kept in step with the code.
 
