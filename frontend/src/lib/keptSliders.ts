@@ -12,6 +12,8 @@ import { END_POINTS, END_POINT_RANGE, SLIDER_NAMES, SLIDER_RANGE, WHITE } from '
 export interface Kept {
   look: PresetLook
   from: PresetLook
+  /** What was on its way to the server then. The page went before the answer, so it may be saved. */
+  sent?: PresetLook
 }
 
 const KEY = 'image-roll-look:'
@@ -51,9 +53,9 @@ function isLook(value: unknown): value is PresetLook {
 const whole = (value: unknown): unknown =>
   typeof value === 'object' && value !== null ? { black_point: 0, white_point: 0, ...value } : value
 
-export function keep(id: string, { look, from }: Kept): void {
+export function keep(id: string, { look, from, sent }: Kept): void {
   try {
-    sessionStorage.setItem(KEY + id, JSON.stringify({ look, from }))
+    sessionStorage.setItem(KEY + id, JSON.stringify({ look, from, sent }))
   } catch {
     // Full, or turned off. An older draft must not come back in place of this one.
     drop(id)
@@ -65,7 +67,8 @@ export function kept(id: string): Kept | null {
   try {
     const found = JSON.parse(sessionStorage.getItem(KEY + id) ?? 'null') as Partial<Kept> | null
     const [look, from] = [whole(found?.look), whole(found?.from)]
-    return isLook(look) && isLook(from) ? { look, from } : null
+    if (!isLook(look) || !isLook(from)) return null
+    return isLook(found?.sent) ? { look, from, sent: found.sent } : { look, from }
   } catch {
     return null
   }
