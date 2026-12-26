@@ -314,7 +314,7 @@ Once a shot is marked keep, the server prepares its RAW file without being asked
 | the command is killed, or the server restarts | the wake is still there, so the command starts again. The photo that was under way goes last, three times in all |
 | the photos dataset is away | the run fails and starts again every 30 seconds, as for a request (§10.2 item 6) |
 
-**What the app can say of this.** `GET /api/rolls/{name}/ready-to-edit` ([api.md](api.md) §4.23) counts a roll's kept photos that are ready and those that are given up, and says what holds up the rest: the quiet hours, too little room, a missing program, or a service that does not start. It goes by the same code as the command (`Ahead.count` and `Ahead.next`), and changes no note. The state of one photo that nobody asked for (§10.4) is `not_asked` until it is `ready`.
+**What the app can say of this.** `GET /api/rolls/{name}/ready-to-edit` ([api.md](api.md) §4.23) counts a roll's kept photos that are ready and those that are given up, and says what holds up the rest: the quiet hours, too little room, a missing program, or a service that does not start. It goes by the same code as the command (`Ahead.count` and `Ahead.next`), and changes no note. In one thing it differs: the photo that the command is on now is not given up, also when its last try has begun. The state of one photo that nobody asked for (§10.4) is `not_asked` until it is `ready`.
 
 The reduced pictures are on the photos dataset, and each count looks at them. So a page must not ask again and again in the quiet hours: that can keep the disks awake.
 
