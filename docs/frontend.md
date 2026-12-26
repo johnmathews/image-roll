@@ -1,6 +1,6 @@
 # Front end
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([end-to-end tests](../frontend/e2e/), against a demo roll). **Supersedes:** none. **Covers:** `frontend/`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §17 ([tests](../frontend/e2e/drawing.spec.ts), and figures measured on a Mac), and 2026-12-25 for the rest ([end-to-end tests](../frontend/e2e/), against a demo roll). **Supersedes:** none. **Covers:** `frontend/`.
 
 > Purpose
 >
@@ -58,7 +58,7 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `npm run colours:check` | fails on a raw colour in `src/` |
 | `npm run demo` | the built app on a real API with a fresh demo roll |
 
-`npx playwright install chromium` fetches the browser once per machine.
+`npx playwright install chromium webkit` fetches the browsers once per machine. Only `drawing.spec.ts` (§17) runs in WebKit too.
 
 ## 3. Folder layout
 
@@ -71,8 +71,8 @@ Run these from `frontend/`. CI runs the checks among them (`.github/workflows/ci
 | `src/styles/main.css` | the roles mapped onto Tailwind utilities, and the few drawn pieces: the sheet's grid, the film band, the pencil strokes, the keycap |
 | `src/api/` | `client.ts` is the one module that calls the API. `types.ts` holds the response shapes |
 | `src/stores/` | `sheet.ts` holds the roll on screen: its shots, the focus, decisions, undo and approval. `rolls.ts` holds the roll list. `session.ts` holds who is logged in, and changes the password. `progress.ts` asks the server about card copies and counts the time left down. `tuning.ts` holds the scoring weights: the saved values, the sliders' values, the preview and the save (§15). `presets.ts` holds the preset check and the place in it, and `sliders.ts` the sliders and the curve of the preset in the define view (§16.1, §16.2). `overlay.ts` holds the composition overlay's layer and each shot's overlay. `preferences.ts` holds the reviewer's preferences, kept for the account: the depth colours (§13) |
-| `src/lib/` | pure logic: reading order and row movement, the pencil paths, the command list, the keyboard map (`keymap.ts`), formatting, `card.ts`, which turns the server's progress records into the band's state, `account.ts`, which checks a new password and reads a refused change, `search.ts`, the search panel's rules (prefixes, the question, its rows) and the debounced search that keeps only the newest answer, `markdown.ts`, which reads the documentation server's answer into a few parts set as text, `tuning.ts`, the scoring weights' ranges, the groups whose pick a preview moves and the preview laid over the sheet (§15), `tone.ts`, `curve.ts` and `histogram.ts`, the maths of a preset's look (§16.2), and `copy.ts` with every sentence the app says |
-| `src/composables/` | the theme, the keyboard, the phone's width, the switch and the zoom that the two views of a preset's photo share, and the histogram of its photos |
+| `src/lib/` | pure logic: reading order and row movement, the pencil paths, the command list, the keyboard map (`keymap.ts`), formatting, `card.ts`, which turns the server's progress records into the band's state, `account.ts`, which checks a new password and reads a refused change, `search.ts`, the search panel's rules (prefixes, the question, its rows) and the debounced search that keeps only the newest answer, `markdown.ts`, which reads the documentation server's answer into a few parts set as text, `tuning.ts`, the scoring weights' ranges, the groups whose pick a preview moves and the preview laid over the sheet (§15), `tone.ts`, `curve.ts` and `histogram.ts`, the maths of a preset's look (§16.2), `drawing*.ts`, the drawing of an edit on the graphics card (§17), and `copy.ts` with every sentence the app says |
+| `src/composables/` | the theme, the keyboard, the phone's width, the switch and the zoom that the two views of a preset's photo share, the histogram of its photos, and the drawing of an edit (§17) |
 | `src/components/` | one file per design-system component, with the same name where Vue allows it. `ShortcutKeys.vue` draws a shortcut's keys with "or" and "then" for KeyCap |
 | `src/views/` | one file per address: the contact sheet, the shot detail, the roll list, the opening page, the login screen, Presets, the view that defines a preset, Profile, Settings, the unknown page |
 | `src/router/` | the addresses, in history mode, the rule that sends a reader with no session to the login screen, the roll last open (`lastRoll`) and Log out |
@@ -257,7 +257,7 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 ## 9. What is unverified
 
 1. **A real roll.** Every test and screenshot used the demo roll: 43 shots of generated pictures. A roll of several hundred real photos has not been opened in the app, so scrolling speed and thumbnail loading at that size are unmeasured.
-2. **Other browsers.** The end-to-end tests run in Chromium only. Safari and Firefox have not been opened.
+2. **Other browsers.** The end-to-end tests run in Chromium, and those of the drawing (§17) in Playwright's WebKit too. Safari and Firefox have not been opened.
 3. **A real phone.** The 375px and 390px checks run in a desktop browser at that width, and the tap tests use Chromium's emulated touch. A real phone has not been tried: the press targets, the bar above a phone's own toolbar and its safe areas are unmeasured there.
 4. **A screen reader.** axe passes and the roles, names and focus order are tested. Nobody has listened to the app with VoiceOver or NVDA.
 5. **A real card copy.** The band (§11) was tested with progress records the demo writes (`image-roll demo-card`). No real ingest or analysis has fed it, so the time left and the speed on a 109 GB card are unseen in the app. The roll list's "Analysing 412 of 936 shots" comes from the same records.
@@ -275,6 +275,7 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 17. **Search against a real documentation server.** The demo has none: the Docs and Ask states are tested with the image-roll API's answers made up in the browser, and the server's side with a fake documentation server ([api.md](api.md) §1.4). Nobody has asked the real chat a question through the app.
 18. **Stars against the real server.** The app's half of star ratings (§5 item 16) was built before the server's: the unit tests use a fake client written to the agreed contract, and `e2e/stars.spec.ts` runs only once the server takes a `rating` and the demo roll holds a rated keeper.
 19. **The scoring weights on a real roll.** The panel (§15) was tested on the demo roll's 14 groups. How long a preview takes on a roll of several hundred shots, and so whether the 250 ms pause feels live there, is unmeasured.
+20. **The drawing of an edit (§17)** outside a Mac. No phone has drawn one, so its speed and memory there are unknown. The WebKit tests have not run on Linux, where CI runs them: if that WebKit has no WebGL2, they fail there with `no_webgl`.
 
 ## 10. Login
 
@@ -482,3 +483,85 @@ The Presets page (`views/PresetsView.vue`, mockups `261223-preset-comparison`, o
 6. **Small spots:** the pairs and the reduced picture average pixels, so a clipped spot of a few pixels can be missing there. Open the photo to see it.
 7. **Speed:** 15 pictures of 960px, each with a different table, follow the black point at 60 pictures a second in Chromium on an M2 Max, as fast as an idle page. So do the 15 grey pictures. At a low black point some photos round to the same table, so the measurement ran from 60 to 100 with the white point at 100, where all 15 differ. Reading all 15 takes 0.2 to 0.4 s, once.
 8. **A finger on a zoomed photo** is the app's alone: `usePhotoZoom` prevents `touchstart` there, for the reason in §16.2 item 4. At 1× it does not, so the page scrolls.
+
+## 17. The drawing of an edit
+
+The browser draws a photo with its edit on the graphics card, so no server is needed while a slider moves. No screen uses it yet: the Edit view comes later (#14). The formulas and their order are in [presets.md](presets.md) §7.6, and the server's finished picture has the same.
+
+| File | Holds |
+| --- | --- |
+| `composables/drawing.ts` | what a view uses. It brings the files, draws on the next frame after a change, and says its state (§17.3) |
+| `lib/drawing.ts` | `photoTones`: the document and the preset's entry in `drawing` as one set of numbers |
+| `lib/drawingFiles.ts` | reads the reduced picture ([render.md](render.md) §10.3) and a LUT, and refuses one that is not whole |
+| `lib/drawingEngine.ts`, `lib/drawingShaders.ts` | the WebGL2 part |
+| `lib/drawingError.ts` | the kinds of failure |
+
+### 17.1 Use it in a view
+
+```ts
+const { state, size, tones, canvasKey, retry, small } = useDrawing(
+  () => canvas.value,
+  () => ({ kind: 'raw', url: raw.picture.url, drawing: raw.drawing }), // or { kind: 'photo', url }
+  (size) => ({ document, laid: cut(shape, size, frame, place), width, height, clipping }),
+  () => curveIsOpen,
+)
+```
+
+1. **`laid`** is the shape: a size, and a matrix from pixels of the result to pixels of the picture. `cut` in `lib/shape.ts` gives both for the finished crop. Any other matrix works too, for a zoom or for the whole photo behind a crop's handles. What lies outside the photo is clear.
+2. **`width` and `height`** are pixels of the device: the CSS size times `devicePixelRatio`. That can have a fraction, and the engine rounds it. Give the canvas a CSS size of its own, or it takes the rounded one.
+3. **`canvasKey`** goes on the canvas as its `key`. After a lost graphics card only a new canvas helps, and `retry` asks for one.
+4. **`small`** gives the same photo with another document as an `ImageData`, for the row of presets. It uses the same context, because browsers allow few of them. One is made at a time. It is always of the photo that `material` named when it was asked for, and waits until that photo is there. It fails with `stopped` when the photo or the graphics card goes first: don't show that, and ask again. On a JPG it refuses a preset, with `preset_gone`.
+5. **`tones`** has the tones after the LUT and before the look, for the histogram: `countPainted([tones], (ends) => paintedTones(photoTones(document, look), ends))`. They are counted once the edit has stood still for 120 ms, and only while the last argument says so.
+6. **`clipping`** shows the grey picture of §16.3 item 5, by the same rule.
+
+### 17.2 How it draws
+
+1. **The toned picture.** The change, the LUT and the look, for each pixel of the picture at its own size. The result has 16 bits a channel, or 10 where the graphics card can't draw on half floats.
+2. **The shape and the size on screen.** Each pixel of the canvas is the mean of up to 16 by 16 places in the toned picture. Only here the picture gets 8 bits. A move of the shape does this step alone. It mixes 2 by 2 pixels where the server uses a sharper kernel ([edit.md](edit.md) §1.6), so a turned photo at full size is a little softer on screen.
+3. **The ends for a black or a white point** come from all pixels of the reduced picture after the LUT, as ADR-0042 has them. They are counted again only when the exposure, the contrast or the preset changes.
+4. **The tests.** `e2e/drawing.spec.ts` draws the cases of `tests/fixtures/edit-drawing-cases.json` in Chromium and WebKit, by way of 16 and of 10 bits. The largest difference from the server was 0.62 of 255, of which 0.5 is the rounding to 8 bits.
+
+### 17.3 What it can say
+
+| State | Means |
+| --- | --- |
+| `empty` | no photo or no canvas |
+| `loading`, `photo` | the picture is on its way |
+| `loading`, `preset` | the LUT is on its way. The canvas still shows the edit from before, so say that the preset is coming |
+| `ready` | the canvas shows the edit, whole |
+| `partial` | the canvas shows a JPG with its edit but for the preset, which only a RAW can have. `without` is `preset`, and `preset` its name. That is what a view shows while the RAW is prepared, with a notice |
+| `restoring` | the browser took the graphics card away and is giving it back. The files are then fetched again. Another photo that is picked meanwhile waits too |
+| `failed` | with a kind, below. Hide the canvas: it can show an earlier edit |
+
+| Kind | Is | `retry` |
+| --- | --- | --- |
+| `no_webgl` | no WebGL2 in this browser, or its graphics card refuses the program | makes a new canvas |
+| `lost` | the graphics card did not come back within 5 seconds | makes a new canvas |
+| `too_large` | a photo or a canvas with more pixels than the graphics card or the browser takes | tries again |
+| `no_memory` | no room for the photo or for a drawing of it | loads again |
+| `not_loaded` | a file did not come. `cause` is the `ApiError`, with the server's own words. A login that ended opens the login screen | fetches it again |
+| `damaged` | a file is not whole, or is no picture | fetches it again |
+| `preset_gone` | the photo can't have the edit's preset, or not any more. It is never drawn without it | does nothing until the document or `drawing` changes |
+| `unexpected` | a fault in the app. `cause` is the error | tries again |
+
+**A JPG's colours.** The page puts the preview on a 2D canvas first, which turns its colour profile into sRGB. WebKit uploads an image without its profile, and a photo in Display P3, as an iPhone makes them, was then up to 79 of 255 off.
+
+**Without WebGL2** a JPG or HEIC alone could still be shown. It has no LUT, so all its tones are one table for each channel, which an SVG filter draws as on the Presets page, with 8 bits. The shape is a CSS transform (`cssMatrix` in `lib/shape.ts`). A RAW can't: a page gets no 16 bits into an `<img>`, and a filter has no LUT of three dimensions. None of this is built.
+
+### 17.4 Speed and memory
+
+On an M2 Max with a picture of 2048 by 1365 pixels, a LUT of 65 steps and a canvas of that size. The time is until the pixels are finished, the median and the longest of 20 to 40 steps in headless Chromium. WebKit was as fast.
+
+| Step | Milliseconds |
+| --- | --- |
+| exposure, contrast, a curve, shadows or highlights | 1.5, at most 4.2 |
+| a black or a white point | 1.5, and 36 the first time |
+| exposure while a black or a white point is on | 7.8, at most 11 |
+| the shape | 0.9, at most 3.2 |
+| a small picture | 2.4, at most 6.1 |
+| the tones for the histogram | 33 |
+| a new photo to the graphics card | 11 |
+
+A step uploads the look's table, 1 KB, and nothing else. A phone is slower, and none was measured. These speeds need a real graphics card. A browser that draws in software, as on a server or with hardware acceleration switched off, took 40 to 50 ms for a step on the same Mac, and 84 with a black or a white point on.
+
+**Memory.** The engine holds 14 bytes a pixel and the LUTs, 24 at most: 41 MB with that photo and two LUTs. Chromium's process for the graphics card grew by 77 MB, its own copies and the canvas included. After leaving the view it was back within 5 MB, and within 6 MB after 20 more visits.

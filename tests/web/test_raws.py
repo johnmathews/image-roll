@@ -32,6 +32,7 @@ NOTHING_YET = {
     "analysis": None,
     "reason": None,
     "picture": None,
+    "drawing": None,
 }
 
 
@@ -62,7 +63,7 @@ def raw(dataset: Settings) -> Raw:
 def make_ready(settings: Settings, raw: Raw, tmp_path: Path) -> Path:
     write_tiff(tmp_path / "render.tif", picture(40, 60))
     path = reduced_file(settings, raw.roll, raw.sha256)
-    write_reduced(tmp_path / "render.tif", path)
+    write_reduced(tmp_path / "render.tif", path, None)
     return path
 
 
@@ -106,9 +107,11 @@ def test_the_states_from_waiting_to_ready(
             "picture": {"url": f"{raw.url}/picture", "width": 60, "height": 40},
         }
         # Ready as soon as the picture is there, whatever the queue still says.
-        assert state_of(client, raw) == ready
+        first = state_of(client, raw)
+        assert first.pop("drawing") is not None  # tests/web/test_raw_drawing.py
+        assert {**first, "drawing": None} == ready
         queue.done(request)
-    assert state_of(client, raw) == ready
+    assert state_of(client, raw)["state"] == "ready"
 
 
 def test_one_that_is_ready_is_not_asked_for_again(

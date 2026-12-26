@@ -51,6 +51,10 @@ packages = ["src/image_roll"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra --strict-markers"
+# One full run writes some 23 GB. The files of a test that passed go at once, so the last run
+# leaves 2.5 GB, of the folders that tests share.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 markers = [
     "requires_exiftool: needs the exiftool binary; skipped when it is absent unless IMAGE_ROLL_REQUIRE_TOOLS=1",
     "requires_models: needs every file the default model passes and look-alikes need in IMAGE_ROLL_MODELS_DIR; skipped unless they are there (opt-in, never in CI)",

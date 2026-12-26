@@ -7,11 +7,11 @@ The real script runs with its fixed paths pointed into a temporary folder. ``sys
 
 from __future__ import annotations
 
-import os
 import signal
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from time import monotonic, sleep
 
 import pytest
 
@@ -25,8 +25,8 @@ SHELLS = [shell for shell in ("/bin/sh", "/bin/dash") if Path(shell).exists()]
 _SYSTEMD_RUN = """#!/bin/sh
 printf '%s\\n' "$@" > "{folder}/asked"
 if [ -e "{folder}/hold" ]; then
-    echo $$ > "{folder}/pid"
-    echo held > "{folder}/pipe"
+    echo $$ > "{folder}/pid.part"
+    mv "{folder}/pid.part" "{folder}/pid"
     exec sleep 600
 fi
 exit "$(cat "{folder}/status")"
@@ -124,12 +124,14 @@ def test_the_commands_exit_code_is_the_wrappers(wrapper: Wrapper) -> None:
 def test_stopping_the_wrapper_stops_the_unit(
     wrapper: Wrapper, sent: signal.Signals, code: int
 ) -> None:
-    os.mkfifo(wrapper.folder / "pipe")
     (wrapper.folder / "hold").touch()
     process = subprocess.Popen([*wrapper.command, "roll"])
     try:
-        with (wrapper.folder / "pipe").open() as pipe:
-            assert pipe.readline() == "held\n"
+        # A file, and no named pipe: under load macOS can leave whoever opens one asleep.
+        deadline = monotonic() + 60
+        while not (wrapper.folder / "pid").exists():
+            assert monotonic() < deadline, "the stand-in for systemd-run did not start"
+            sleep(0.01)
         process.send_signal(sent)
         assert process.wait(timeout=60) == code
     finally:

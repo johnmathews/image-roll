@@ -110,6 +110,35 @@ def test_a_grey_card_spreads_with_one_point_short_of_the_end_and_stays_with_both
     assert np.abs(both.astype(np.int64) - np.arange(65536)).max() <= 4
 
 
+# --- a photo's own curve ------------------------------------------------------------------------
+
+
+def test_a_curve_with_no_level_keeps_the_darkest_and_lightest_tone_of_the_preset() -> None:
+    faded, point = Look(darkest=60, lightest=225), (None, None, ((110, 150),))
+    ends = np.array([0.0, 1.0])
+
+    ours = looked(faded, None, ends, point)
+
+    assert np.abs(ours * 255 - [60, 225]).max() < 1e-9
+    # Run as a second look, the same curve would lift the faded black.
+    second = looked(Look(points=point[2]), None, looked(faded, None, ends))
+    assert second[0] * 255 > 80
+
+
+def test_a_level_of_the_photo_goes_before_that_of_the_preset() -> None:
+    ours = looked(Look(darkest=60, lightest=225), None, np.array([0.0, 1.0]), (5, 250, ()))
+    assert np.abs(ours * 255 - [5, 250]).max() < 1e-9
+
+
+def test_a_curve_on_a_preset_of_one_tone_gives_one_tone() -> None:
+    """``through`` in ``tone.ts`` gives its first knot there: the lowest tone the curve has."""
+    values = np.linspace(0, 1, 9)
+    flat = Look(darkest=90, lightest=90)
+
+    assert np.array_equal(looked(flat, None, values, (None, None, ((9, 40),))), [40 / 255] * 9)
+    assert np.array_equal(looked(flat, None, values, (20, 200, ())), [20 / 255] * 9)
+
+
 # --- which looks change a photo -----------------------------------------------------------------
 
 

@@ -3,48 +3,81 @@
 
 Nothing here renders. Asking writes a request into the render queue, and a service of its own
 prepares the file (``docs/render.md`` §10). Whether it is ready is read from the disk each time,
-so there is no state here that a restart could lose.
+so there is no state here that a restart could lose. Once it is, the answer has what a page needs
+to draw an edit without the server: the photo's own changes, the looks and the LUTs.
 
 No path comes from the request: a shot's RAW is found through its rows in the catalogue, and the
-picture that is served must lie inside the cache with every link followed.
+picture that is served must lie inside the cache with every link followed. A LUT is asked for by
+its checksum, and found among those the photo can have.
 """
 
 from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi import Path as PathParameter
 from pydantic import BaseModel, ConfigDict
 
-from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, FileKind, FileRecord, Roll
+from image_roll.catalogue.look import NO_LOOK, as_json
+from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, FileKind, FileRecord, Roll, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.edit.drawing import packed
+from image_roll.lut.errors import LutError
+from image_roll.lut.own_change import NO_CHANGE
 from image_roll.preview_cache import REDUCED_RAWS
 from image_roll.progress.reader import read_progress
 from image_roll.progress.record import RunKind
+from image_roll.render.camera import CameraPicture, camera_picture
 from image_roll.render.errors import Why
 from image_roll.render.queue import Entry, Queue, Standing
-from image_roll.render.reasons import reason
+from image_roll.render.reasons import reason, why_unplaced
 from image_roll.render.recipe import RECIPE
-from image_roll.render.reduced import reduced_file, size_of
+from image_roll.render.reduced import Measured, measured_file, measured_with, reduced_file, size_of
+from image_roll.web.edits import fits, names_of
 from image_roll.web.errors import ApiError
 from image_roll.web.guard import require_json
+from image_roll.web.payloads import format_label
 from image_roll.web.previews import CACHE_CONTROL, etags, inside
 
 type Json = dict[str, Any]
 #: SQLite's largest row id. A larger number cannot be a shot's id.
 type ShotId = Annotated[int, PathParameter(ge=1, le=2**63 - 1)]
+#: The checksum of a LUT's file.
+type LutKey = Annotated[str, PathParameter(pattern=r"^[0-9a-f]{64}$")]
 
 RAW_PATH = "/api/shots/{shot_id}/raw"
 NO_RAW_FILE = "no_raw_file"
 RAW_NOT_READY = "raw_not_ready"
+NO_LUT = "no_lut"
 #: Plain numbers behind a short header. No media type names that.
 MEDIA_TYPE = "application/octet-stream"
+#: A LUT's address has its checksum in it, so what is behind it never changes.
+FOR_GOOD = "private, max-age=31536000, immutable"
+
+
+class _Raw(NamedTuple):
+    """The RAW file of a shot."""
+
+    shot: Shot
+    roll: Roll
+    record: FileRecord
+    #: The JPG or HEIC beside it.
+    camera: CameraPicture | None
+
+
+class _Ready(NamedTuple):
+    """A RAW file that a page can work on."""
+
+    width: int
+    height: int
+    measured: Measured
 
 
 class _Nothing(BaseModel):
@@ -62,25 +95,31 @@ def install_raws(
     @app.get(RAW_PATH)
     def get_raw(shot_id: ShotId) -> Json:
         with open_catalogue() as catalogue:
-            roll, record = _raw_of(catalogue, shot_id)
-        return _state(settings, queue, shot_id, roll, record)
+            return _state(settings, queue, catalogue, _raw_of(settings, catalogue, shot_id))
 
     @app.post(RAW_PATH, dependencies=[Depends(require_json)])
     def ask_for_raw(shot_id: ShotId, body: _Nothing) -> Json:
         with open_catalogue() as catalogue:
-            roll, record = _raw_of(catalogue, shot_id)
-        if _picture(settings, roll, record) is None:
-            queue.ask(roll.name, record.sha256)
-        return _state(settings, queue, shot_id, roll, record)
+            raw = _raw_of(settings, catalogue, shot_id)
+            if _ready(settings, raw) is None:
+                queue.ask(raw.roll.name, raw.record.sha256)
+            return _state(settings, queue, catalogue, raw)
 
     @app.get(RAW_PATH + "/picture", response_class=Response)
     def get_raw_picture(shot_id: ShotId, request: Request) -> Response:
         with open_catalogue() as catalogue:
-            roll, record = _raw_of(catalogue, shot_id)
-        return _served(settings, roll, record, request)
+            raw = _raw_of(settings, catalogue, shot_id)
+        return _served(settings, raw, request)
+
+    @app.get(RAW_PATH + "/luts/{key}", response_class=Response)
+    def get_raw_lut(shot_id: ShotId, key: LutKey) -> Response:
+        with open_catalogue() as catalogue:
+            raw = _raw_of(settings, catalogue, shot_id)
+        content = _lut(settings, raw, key)
+        return Response(content, media_type=MEDIA_TYPE, headers={"Cache-Control": FOR_GOOD})
 
 
-def _raw_of(catalogue: Catalogue, shot_id: int) -> tuple[Roll, FileRecord]:
+def _raw_of(settings: Settings, catalogue: Catalogue, shot_id: int) -> _Raw:
     """The shot's RAW file and its roll. Refuses a roll past review and a shot without a RAW."""
     shot = catalogue.get_shot(shot_id)
     roll = catalogue.get_roll_by_id(shot.roll_id)
@@ -93,9 +132,10 @@ def _raw_of(catalogue: Catalogue, shot_id: int) -> tuple[Roll, FileRecord]:
             "photos are edited only while their roll is under review.",
             hint="An approved roll stays as it is.",
         )
-    for record in catalogue.list_files(shot_id=shot.id):
+    files = catalogue.list_files(shot_id=shot.id)
+    for record in files:
         if record.kind is FileKind.RAW:
-            return roll, record
+            return _Raw(shot, roll, record, camera_picture(settings, roll.name, shot, files))
     raise ApiError(
         409,
         NO_RAW_FILE,
@@ -104,27 +144,30 @@ def _raw_of(catalogue: Catalogue, shot_id: int) -> tuple[Roll, FileRecord]:
     )
 
 
-def _state(settings: Settings, queue: Queue, shot_id: int, roll: Roll, record: FileRecord) -> Json:
+def _state(settings: Settings, queue: Queue, catalogue: Catalogue, raw: _Raw) -> Json:
+    record = raw.record
     # The queue first: it lets go of a request only once the picture is there.
-    entry = queue.look(roll.name, record.sha256)
+    entry = queue.look(raw.roll.name, record.sha256)
     if entry is not None and not settings.previews.is_dir():
         # The request waits for the dataset, however long it takes. A person should know.
         entry = Entry(Standing.FAILED, Why.DISK)
-    size = _picture(settings, roll, record)
+    ready = _ready(settings, raw)
     answer: Json = {
         "state": "not_asked",
         "file": record.rel_path.name,
         "analysis": None,
         "reason": None,
         "picture": None,
+        "drawing": None,
     }
-    if size is not None:
+    if ready is not None:
         answer["state"] = "ready"
         answer["picture"] = {
-            "url": f"/api/shots/{shot_id}/raw/picture",
-            "width": size[0],
-            "height": size[1],
+            "url": f"/api/shots/{raw.shot.id}/raw/picture",
+            "width": ready.width,
+            "height": ready.height,
         }
+        answer["drawing"] = _drawing(settings, catalogue, raw, ready.measured)
     elif entry is not None and entry.standing is Standing.FAILED:
         words = reason(entry.why or Why.UNKNOWN, record.rel_path.name)
         answer["state"] = "failed"
@@ -152,21 +195,92 @@ def _analysis(settings: Settings) -> Json | None:
     return None
 
 
-def _picture(settings: Settings, roll: Roll, record: FileRecord) -> tuple[int, int] | None:
-    """The size of the reduced picture, when a whole one is there."""
-    path = reduced_file(settings, roll.name, record.sha256)
-    return size_of(path) if inside(settings, path) else None
+def _ready(settings: Settings, raw: _Raw) -> _Ready | None:
+    """The reduced picture's size and what was measured, when both are there and whole."""
+    path = reduced_file(settings, raw.roll.name, raw.record.sha256)
+    if not (inside(settings, path) and inside(settings, measured_file(path))):
+        return None
+    camera = None if raw.camera is None else raw.camera.preview
+    size = size_of(path)
+    measured = None if size is None else measured_with(path, camera)
+    return None if size is None or measured is None else _Ready(*size, measured)
 
 
-def _served(settings: Settings, roll: Roll, record: FileRecord, request: Request) -> Response:
-    path: Path = reduced_file(settings, roll.name, record.sha256)
+def _drawing(settings: Settings, catalogue: Catalogue, raw: _Raw, measured: Measured) -> Json:
+    """What a page needs to draw any edit of the photo by itself.
+
+    Only for a RAW that is ready, for the LUTs are listed on the dataset. A page that waits asks
+    every second or two, and a page that has this asks no more.
+    """
+    luts, looks = fits(settings, raw.shot, raw.record), catalogue.preset_looks()
+
+    def entry(preset: str | None) -> Json:
+        fitted = luts.get(preset)
+        # Without a LUT for no preset, the photo starts from the plain render (ADR-0043 §2).
+        own = NO_CHANGE if fitted is None else fitted.change_for(measured.tones)
+        url = None if fitted is None else f"/api/shots/{raw.shot.id}/raw/luts/{fitted.sha256}"
+        look = NO_LOOK if preset is None else looks.get(preset, NO_LOOK)
+        return {
+            "preset": preset,
+            "lut": url,
+            "stops": own.stops,
+            "contrast": own.contrast,
+            "look": as_json(look),
+        }
+
+    return {
+        "tones": asdict(measured.tones),
+        "looks": [entry(preset) for preset in (None, *names_of(luts))],
+        "place": None if measured.place is None else asdict(measured.place),
+        "place_reason": _place_reason(raw, measured),
+    }
+
+
+def _place_reason(raw: _Raw, measured: Measured) -> Json | None:
+    """Why the page can't tell where the RAW lies in the frame, in a sentence it can show."""
+    if measured.unplaced is None or raw.camera is None:
+        return None
+    photo, kind = raw.shot.key.rsplit("/", 1)[-1], format_label([raw.camera.file])
+    return {
+        "code": measured.unplaced.value,
+        "message": why_unplaced(measured.unplaced, photo, kind),
+    }
+
+
+def _lut(settings: Settings, raw: _Raw, key: str) -> bytes:
+    """The LUT with this checksum, when the photo can still have it. Never another one."""
+    for fitted in fits(settings, raw.shot, raw.record).values():
+        if fitted.sha256 == key:
+            try:
+                return packed(fitted.lut())
+            except LutError as error:
+                raise ApiError(
+                    404,
+                    NO_LUT,
+                    "The colours of this preset can't be read: its file on the server is damaged "
+                    "or was just replaced.",
+                    hint="Open the photo again. If that doesn't help, run the preset check again "
+                    "on the server.",
+                ) from error
+    raise ApiError(
+        404,
+        NO_LUT,
+        "The colours of this preset are not there any more: a newer preset check replaced or "
+        "removed them.",
+        hint="Open the photo again to get the presets as they are now.",
+    )
+
+
+def _served(settings: Settings, raw: _Raw, request: Request) -> Response:
+    record = raw.record
+    path: Path = reduced_file(settings, raw.roll.name, record.sha256)
     not_ready = ApiError(
         404,
         RAW_NOT_READY,
         f"The RAW file {record.rel_path.name} is not ready, so there is no picture of it.",
         hint="Ask for the RAW file, and get the picture once its state is 'ready'.",
     )
-    if _picture(settings, roll, record) is None:
+    if _ready(settings, raw) is None:
         raise not_ready
     try:
         # Read whole, so that a clean-up meanwhile cannot cut the answer short.

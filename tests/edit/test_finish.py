@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import tracemalloc
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from image_roll.catalogue.look import Look
-from image_roll.edit.finish import finished
+from image_roll.catalogue.edit import NO_EDIT, Edit
+from image_roll.catalogue.look import NO_LOOK, Look
+from image_roll.edit.finish import contrast_factor, edited, finished, look_with
 from image_roll.edit.tones import Ends, ends_of, look_table
 from image_roll.lut.apply import apply_lut
 from image_roll.lut.cube import Lut
-from image_roll.lut.own_change import MOST_STOPS, Change, Part, Rule, tones_of
+from image_roll.lut.own_change import MOST_STOPS, Change, Part, Rule, Tones, tones_of
 from image_roll.lut.pair import fine_step
 from tests.lut.colours import lut_of
 from tests.lut.scenes import develop, scene
@@ -85,6 +87,63 @@ def test_a_person_can_take_back_what_the_rule_did_with_no_tone_lost() -> None:
     assert np.array_equal(back, render)
     in_a_row = Change(-own.stops).on_pixels(own.on_pixels(render))
     assert np.abs(in_a_row.astype(np.int64) - render).max() > 5_000
+
+
+def test_a_reduced_picture_can_go_by_the_tones_of_the_full_one() -> None:
+    render = develop(scene(1))
+    rule, full = Rule(Part(0, 1, 0.1, 0), Part(0, 1, 0, 0.1)), Tones(-3.0, 1.5)
+
+    ours = finished(render, rule=rule, tones=full)
+
+    own = rule.change_for(full)
+    assert np.array_equal(ours, finished(render, stops=own.stops, contrast=own.contrast))
+    assert not np.array_equal(ours, finished(render, rule=rule))
+
+
+# --- an edit ------------------------------------------------------------------------------------
+
+
+def test_an_edit_goes_by_the_same_steps() -> None:
+    render, lut, rule = develop(scene(1)), lut_of(17), always(0.1, 1.1)
+    edit = Edit(exposure=-7, contrast=50, darkest=5, points=((90, 120),))
+
+    ours = edited(render, edit, look=LOOK, rule=rule, lut=lut)
+
+    curve = (5, None, ((90, 120),))
+    wanted = finished(
+        render, rule=rule, stops=-0.7, contrast=2**0.5, lut=lut, look=LOOK, curve=curve
+    )
+    assert np.array_equal(ours, wanted)
+    assert not np.array_equal(ours, finished(render, rule=rule, lut=lut, look=LOOK))
+
+
+def test_an_edit_with_a_preset_is_refused_without_what_makes_the_preset() -> None:
+    """The finished photo comes from here, and it would come out without its preset."""
+    render, edit, lut = develop(scene(1)), Edit(preset="Warm evening"), lut_of(17)
+    with pytest.raises(ValueError, match="'Warm evening' came without its LUT and its look"):
+        edited(render, edit)
+    with pytest.raises(ValueError, match=r"came without its LUT$"):
+        edited(render, edit, look=LOOK)
+    with pytest.raises(ValueError, match=r"came without its look$"):
+        edited(render, edit, lut=lut)
+    assert np.array_equal(edited(render, edit, look=NO_LOOK, lut=lut), finished(render, lut=lut))
+
+
+def test_contrast_goes_from_a_half_to_twice() -> None:
+    assert [contrast_factor(each) for each in (-100, 0, 100)] == [0.5, 1.0, 2.0]
+
+
+def test_the_photo_adds_to_the_sliders_and_takes_the_place_of_the_points() -> None:
+    assert look_with(LOOK, NO_EDIT) == LOOK
+
+    ours = look_with(LOOK, Edit(shadows=90, highlights=-10, black_point=0, white_point=70))
+    assert ours == replace(LOOK, shadows=100, highlights=-35, black_point=0, white_point=70)
+    assert look_with(LOOK, Edit(highlights=-90)).highlights == -100
+    # The photo's own curve comes on top, and does not take the place of the preset's.
+    assert look_with(LOOK, Edit(darkest=1, lightest=2, points=((3, 2),))) == LOOK
+
+
+# --- the ends -----------------------------------------------------------------------------------
 
 
 def test_the_ends_that_the_screen_had_go_before_those_of_the_picture() -> None:

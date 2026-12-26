@@ -162,7 +162,7 @@ It has not run on the guest.
 | a picture that shows more than the RAW | 2% past an edge |
 | two that bend differently | a point 0.4% of the long side off |
 
-**A wrong place is never used.** It would show another part of the scene, and the sizes don't tell a zoom made in the camera. What the app does after a refusal is open, and is decided with the Edit view (#14). A photo with no crop and no turn needs no place.
+**A wrong place is never used.** It would show another part of the scene, and the sizes don't tell a zoom made in the camera. The render queue measures it on the RAW's reduced picture and the shot's preview ([render.md](render.md) §10.3 item 7), and the API gives the place, or the reason that there is none ([api.md](api.md) §4.21). What the app does after a refusal is open, and is decided with the Edit view (#14). A photo with no crop and no turn needs no place.
 
 **It can't tell** two photos of a still scene where the camera moved by less than 0.8%, or two repeats of a pattern that lie as close.
 

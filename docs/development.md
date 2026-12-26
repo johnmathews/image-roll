@@ -55,7 +55,7 @@ CI runs them in these jobs:
 1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`). `pytest --cov` and `coverage report` both fail under it.
 2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does. The two tests marked `requires_darktable` skip when darktable is absent, whatever that variable says: CI does not install it. To run them, set `IMAGE_ROLL_DARKTABLE_CLI` to the `darktable-cli` of darktable 5.8.0 ([runbook.md](runbook.md) §3.2).
 3. A merge to `main` needs the checks named `checks`, `Front end` and `End-to-end`. A check's name is its job's `name`, so those three names stay as they are. `ci.yml` takes no `paths` filter: a filtered workflow does not start on a pull request that misses the filter, its checks never report, and the merge waits for ever. `image.yml` has one because `Build` is not required.
-4. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test.
+4. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test. pytest deletes the files of a test that passed at once, and keeps those of a failed one until the next run.
 5. A test never sets a limit on the clock's time, which a busy machine stretches. It compares processor time, as `test_the_card_is_the_same_for_the_same_seed_and_small` does, or how the time grows with the input, as the markdown parser's test in `search.spec.ts` does.
 
 ## 3. Settings

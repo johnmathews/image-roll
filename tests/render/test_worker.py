@@ -16,8 +16,10 @@ from typing import NamedTuple
 
 import numpy as np
 import pytest
+from PIL import Image
 
 import image_roll.cli
+from image_roll.analysis.preview import ProxySize, cache_path
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import (
     ENV_CATALOGUE_DB,
@@ -26,21 +28,36 @@ from image_roll.config import (
     ENV_PHOTOS_ROOT,
     Settings,
 )
+from image_roll.edit.shape import WHOLE, Rect
 from image_roll.heavy_work import analysis_turn, render_turn
 from image_roll.lut.errors import ExportError
 from image_roll.promote.promote import promote_roll
 from image_roll.render import worker as worker_module
 from image_roll.render.errors import RenderError, Why
 from image_roll.render.queue import STARTS_AT_MOST, Entry, Queue, Standing
-from image_roll.render.reduced import reduced, reduced_file, size_of, write_reduced_apart
+from image_roll.render.reduced import (
+    Unplaced,
+    measured_file,
+    measured_with,
+    reduced,
+    reduced_file,
+    size_of,
+    write_reduced_apart,
+)
 from image_roll.render.run import render_file, render_roll
 from image_roll.render.worker import work_off
 from image_roll.retention.remove import remove_roll
+from tests.edit.test_place import jpg_of, raw_of
+from tests.lut.scenes import scene as made_up
 from tests.promote.rolls import ROLL, BuiltRoll
 from tests.render.conftest import originals
 from tests.render.stub import StubEngine, StubExiftool, picture
 from tests.render.test_run import DNG, RAF, sha256_of
 from tests.support.decisions import keep_all_but
+
+JPG = "DCIM/100TEST/IMG_0001.JPG"
+#: The built roll is not analysed.
+NO_PREVIEW = Path("no-preview.jpg")
 
 
 @pytest.fixture
@@ -63,7 +80,8 @@ def standing(queue: Queue, built: BuiltRoll, path: str) -> Entry | None:
 
 
 def is_ready(settings: Settings, built: BuiltRoll, path: str) -> bool:
-    return size_of(reduced_file(settings, built.name, sha256_of(built, path))) is not None
+    picture = reduced_file(settings, built.name, sha256_of(built, path))
+    return size_of(picture) is not None and measured_with(picture, NO_PREVIEW) is not None
 
 
 def cached(settings: Settings) -> set[str]:
@@ -143,6 +161,84 @@ def test_a_render_that_is_there_gets_its_picture_without_darktable(
     work_off(replace(settings, darktable_cli="/nowhere/darktable-cli"))
     assert is_ready(settings, built, RAF)
     assert len(stub.calls) == 1
+
+
+@pytest.mark.parametrize("render", ["there", "gone"])
+def test_a_picture_from_before_its_tones_were_kept_gets_them(
+    settings: Settings, built: BuiltRoll, stub: StubEngine, queue: Queue, render: str
+) -> None:
+    ask(queue, built, RAF)
+    work_off(settings)
+    sha256 = sha256_of(built, RAF)
+    measured = measured_file(reduced_file(settings, ROLL, sha256))
+    kept = measured.read_bytes()
+    measured.unlink()
+    if render == "gone":
+        render_file(settings, ROLL, sha256).unlink()
+
+    ask(queue, built, RAF)
+    work_off(settings)
+
+    assert measured.read_bytes() == kept
+    assert len(stub.calls) == (1 if render == "there" else 2)
+
+
+def test_the_place_is_measured_against_the_shots_preview(
+    settings: Settings, built: BuiltRoll, stub: StubEngine, queue: Queue
+) -> None:
+    """Before the analysis there is no preview. Asked for after it, the RAW gets its place, and
+    needs no second render."""
+    photo = made_up(1)
+    stub.makes(np.repeat(np.repeat(raw_of(photo), 2, axis=0), 2, axis=1))
+    picture_file = reduced_file(settings, ROLL, sha256_of(built, RAF))
+    preview = cache_path(settings, ROLL, sha256_of(built, JPG), ProxySize.PREVIEW)
+    said: list[str] = []
+    ask(queue, built, RAF)
+    work_off(settings, said.append)
+    before = measured_with(picture_file, preview)
+    assert before is not None and before.unplaced is Unplaced.NO_PREVIEW
+    assert "can't be told" in said[-1] and str(preview) in said[-1]
+
+    preview.parent.mkdir(parents=True)
+    zoomed = Rect(0.25, 0.25, 0.5, 0.5)
+    Image.fromarray(jpg_of(photo, zoomed, (1200, 800))).save(preview)
+    ask(queue, built, RAF)
+    work_off(settings, said.append)
+
+    after = measured_with(picture_file, preview)
+    assert after is not None and after.place is not None
+    assert abs(after.place.width - 2) < 0.002
+    assert "can't be told" not in said[-1]
+    assert len(stub.calls) == 1
+
+
+def test_a_disk_that_fails_under_the_preview_fails_the_request_and_the_next_one_measures(
+    settings: Settings, built: BuiltRoll, stub: StubEngine, queue: Queue
+) -> None:
+    """A folder in its place, which can't be read as a file."""
+    photo = made_up(1)
+    stub.makes(np.repeat(np.repeat(raw_of(photo), 2, axis=0), 2, axis=1))
+    preview = cache_path(settings, ROLL, sha256_of(built, JPG), ProxySize.PREVIEW)
+    preview.mkdir(parents=True)
+    ask(queue, built, RAF)
+    work_off(settings)
+    assert standing(queue, built, RAF) == Entry(Standing.FAILED, Why.DISK)
+
+    preview.rmdir()
+    Image.fromarray(jpg_of(photo, WHOLE, (1200, 800))).save(preview)
+    ask(queue, built, RAF)
+    work_off(settings)
+
+    after = measured_with(reduced_file(settings, ROLL, sha256_of(built, RAF)), preview)
+    assert after is not None and after.place is not None
+    assert len(stub.calls) == 1
+
+
+def test_a_raw_alone_is_the_whole_frame(settings: Settings, built: BuiltRoll, queue: Queue) -> None:
+    ask(queue, built, DNG)
+    work_off(settings)
+    measured = measured_with(reduced_file(settings, ROLL, sha256_of(built, DNG)), None)
+    assert measured is not None and measured.place == WHOLE
 
 
 def test_a_damaged_render_is_made_again(
@@ -407,7 +503,7 @@ def test_a_disk_that_fills_up_under_the_reduced_picture_keeps_the_render(
 ) -> None:
     real = write_reduced_apart
 
-    def refuse(render: Path, target: Path) -> None:
+    def refuse(render: Path, target: Path, camera: Path | None) -> None:
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(worker_module, "write_reduced_apart", refuse)
@@ -428,7 +524,7 @@ def test_a_render_that_is_never_readable_is_given_up(
     queue: Queue,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def cannot(render: Path, target: Path) -> None:
+    def cannot(render: Path, target: Path, camera: Path | None) -> None:
         raise ExportError("part of the picture is missing")
 
     monkeypatch.setattr(worker_module, "write_reduced_apart", cannot)
@@ -447,7 +543,7 @@ def test_an_unexpected_error_costs_one_photo_and_is_logged(
 ) -> None:
     real = write_reduced_apart
 
-    def once(render: Path, target: Path) -> None:
+    def once(render: Path, target: Path, camera: Path | None) -> None:
         monkeypatch.setattr(worker_module, "write_reduced_apart", real)
         raise ZeroDivisionError("a mistake in the code")
 
@@ -507,10 +603,11 @@ def test_a_roll_removed_while_the_picture_is_reduced_leaves_nothing_behind(
     queue: Queue,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def removed_meanwhile(render: Path, target: Path) -> None:
+    def removed_meanwhile(render: Path, target: Path, camera: Path | None) -> None:
         remove_roll(catalogue, settings, ROLL)
         target.parent.mkdir(parents=True)
         target.write_bytes(b"made after the clean-up")
+        measured_file(target).write_bytes(b"so was this")
 
     monkeypatch.setattr(worker_module, "write_reduced_apart", removed_meanwhile)
     ask(queue, built, RAF)
@@ -550,9 +647,18 @@ elif step == "after the render":
     worker.write_reduced_apart = dies
 elif step == "before the reduced picture has its name":
     os.fsync, real = (lambda descriptor: real(descriptor)), os.fsync
-    def dies_there(render, target, write=reduced.write_reduced):
+    def dies_there(render, target, camera, write=reduced.write_reduced):
         os.fsync = dies
-        write(render, target)
+        write(render, target, camera)
+    worker.write_reduced_apart = dies_there
+elif step == "between what was measured and the reduced picture":
+    def dies_there(render, target, camera):
+        real = reduced._write
+        def first(path, *parts):
+            real(path, *parts)
+            dies()
+        reduced._write = first
+        reduced.write_reduced(render, target, camera)
     worker.write_reduced_apart = dies_there
 elif step == "before the request is taken away":
     queue.Queue.done = dies
@@ -575,6 +681,7 @@ cli.main(["render-queue"])
         ("before the render has its name", 2),
         ("after the render", 1),
         ("before the reduced picture has its name", 1),
+        ("between what was measured and the reduced picture", 1),
         ("before the request is taken away", 1),
         ("before the failure is kept", 2),
         ("after the failure is kept", 2),
@@ -619,6 +726,7 @@ def test_a_kill_at_any_step_loses_no_request(
     assert cached(settings) == {
         render_file(settings, ROLL, sha256).name,
         reduced_file(settings, ROLL, sha256).name,
+        measured_file(reduced_file(settings, ROLL, sha256)).name,
     }
     assert not settings.render_scratch.exists()
     assert originals(settings) == before

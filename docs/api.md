@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-19 ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.21, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -151,6 +151,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 404 | `no_preview` | the shot has no cached preview. The message gives the reason |
 | 404 | `no_picture` | the picture of the preset check was replaced by a newer check's (§4.19) |
 | 404 | `raw_not_ready` | the picture of a shot's RAW file was asked for before it was ready (§4.21) |
+| 404 | `no_lut` | a preset's LUT was replaced, went, or can't be read (§4.21) |
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
 | 409 | `no_raw_file` | a shot's RAW file was asked for, and the shot has none (§4.21) |
@@ -976,11 +977,11 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 2. **Two tabs.** When the stored edit has another version than the one sent, the answer is `409 edit_conflict`. `version` is `null` for a photo that had no edit. Saving what is stored already answers `200` whatever the version, so a request can be sent again after a lost answer.
 3. **When.** Only while the roll is under review, else `409 roll_not_reviewable`. A video is `422 no_edit_possible`. Saving does not keep the shot.
 4. **Presets.** A preset is one of `presets`, else `422 edit_invalid`. The preset that the edit has already is taken too when it is gone, so the rest of the edit can still change. The roll's state and the version are checked first. Nothing changes the preset of an edit by itself.
-5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT without its record, or with one of another version or another LUT, gives no preset. After a change of the recipe there are none until the check has run again.
+5. **Which presets fit.** Those with a LUT from the last preset check that was fitted to this make and model and by the present recipe ([presets.md](presets.md) §7.5). The verdict does not count. A LUT without its record, or with one of another version or another LUT, gives no preset. After a change of the recipe there are none until the check has run again. While a check runs, a preset can have an old and a new LUT, and the new one counts.
 6. **Undo.** `action` identifies the save for the roll's undo (§4.7), and is `null` when nothing changed.
 7. A stored edit that cannot be read is `500 operation_failed`, on the shot and on a save. Nothing overwrites it. The contact sheet still opens and marks the shot.
 
-### 4.21 `GET` and `POST /api/shots/{id}/raw`, and its picture
+### 4.21 `GET` and `POST /api/shots/{id}/raw`, its picture and its LUTs
 
 The Edit view works on the shot's RAW file. The server prepares it on request, which takes about half a minute ([render.md](render.md) §10).
 
@@ -992,7 +993,8 @@ The Edit view works on the shot's RAW file. The server prepares it on request, w
   "file": "DSCF0074.RAF",
   "analysis": {"roll": "2026-12-26_x_01", "done": 120, "total": 900, "eta_seconds": 840},
   "reason": null,
-  "picture": null
+  "picture": null,
+  "drawing": null
 }
 ```
 
@@ -1003,12 +1005,59 @@ The Edit view works on the shot's RAW file. The server prepares it on request, w
 | `analysis` | in `waiting_for_analysis`: the roll it analyses, how many of how many files are done, and the seconds left, or `null` while they are unknown. Else `null` |
 | `reason` | in `failed`: `code`, `message` and `hint`, for a person to read. The codes are in [render.md](render.md) §10.5. Else `null` |
 | `picture` | in `ready`: `url`, `width` and `height`. Else `null` |
+| `drawing` | in `ready`: what the page needs to draw any edit by itself. Else `null` |
 
-1. **Only a shot with a RAW file, of a roll under review.** Else all three answer `409 no_raw_file` or `409 roll_not_reviewable`.
+```json
+"drawing": {
+  "tones": {"light": -1.73, "spread": 2.1},
+  "looks": [
+    {"preset": null, "lut": "/api/shots/4/raw/luts/3b7e…", "stops": 0.12, "contrast": 1.05, "look": {"shadows": 0, "…": "all eight parts"}},
+    {"preset": "Warm evening", "lut": "/api/shots/4/raw/luts/90c1…", "stops": -0.2, "contrast": 0.97, "look": {"…": "as above"}}
+  ],
+  "place": {"left": 0.0004, "top": -0.0011, "width": 0.9991, "height": 1.0008},
+  "place_reason": null
+}
+```
+
+| Field | Holds |
+| --- | --- |
+| `tones` | the two figures of the full render that a preset's rule goes by ([matching.md](matching.md) §4.3) |
+| `looks` | first the start without a preset, with `"preset": null`, then one entry for each of the edit's `presets` (§4.20). Both lists come from one choice |
+| `lut` | where the LUT is. `null` only without a preset, when no LUT of `no-preset` fits the camera: the photo then starts from the plain render, with 0 stops and a contrast of 1 |
+| `stops`, `contrast` | the photo's own change before this LUT. A person's own come on top, in the same step |
+| `look` | the preset's look, as in §4.19 |
+| `place` | where the RAW lies in the shot's frame, in shares of it ([edit.md](edit.md) §1.2 and §1.7). It can reach past the frame. A shot with a RAW alone has the whole frame, from 0 to 1. `null` when nobody can tell |
+| `place_reason` | `null` with a `place`. Else `code`, and `message`: a sentence for a person |
+
+| `code` in `place_reason` | Means |
+| --- | --- |
+| `no_match` | the two pictures could not be laid on one another: two photos, too little detail, or another lens correction |
+| `no_preview` | the JPG or HEIC has no preview. When it gets one, by an analysis, the RAW's state goes back to `not_asked`, and the next request measures the place without a new render |
+| `preview_damaged` | the content of that preview makes no picture |
+
+With `no_match` and `preview_damaged` too, a preview that is written again, seen by its size and its time, sets the state back to `not_asked`, and the next request measures again. A disk that fails under the preview for a moment is no damage: the request fails with the reason `disk`, and *Try again* measures.
+
+Without a place the RAW is `ready` all the same: presets and tones work, and only the shape can't be laid on it. `message` is, for example, "The JPG and the RAW file of DSCF4116 couldn't be lined up."
+
+How a page draws with them, step by step, is in [presets.md](presets.md) §7.6 items 7 to 10.
+
+1. **Only a shot with a RAW file, of a roll under review.** Else every request here answers `409 no_raw_file` or `409 roll_not_reviewable`.
 2. **Nothing tells the page of a change.** Ask again every second or two while the state is `waiting`, `waiting_for_analysis` or `preparing`.
 3. **A state is read from the disk each time.** Restarting the web app or the server loses no request.
 4. **The picture** is `application/octet-stream`: a header of 16 bytes, then plain 16-bit numbers ([render.md](render.md) §10.3). Its cache rules are those of §4.5 items 1 and 4: an `ETag`, `private, no-cache`, `304` while it is unchanged, and only from inside the cache. Before it is ready the answer is `404 raw_not_ready`.
-5. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
+5. **A LUT** is `GET /api/shots/{id}/raw/luts/{key}`, as `application/octet-stream`:
+
+   | Bytes | Hold |
+   | --- | --- |
+   | 0 to 3 | `irl1` |
+   | 4 to 7 | the size: how many nodes a side has, a whole number of 32 bits, low byte first |
+   | 8 to 15 | zero |
+   | from 16 | red, green and blue of each node, half floats of 16 bits (IEEE 754), low byte first. Red goes fastest, then green, then blue. Values can lie outside 0 to 1: clamp after mixing |
+
+   The key is the checksum of the LUT's file, so a browser keeps the answer for good (`immutable`). One of 33 nodes is 216 KB.
+6. **A LUT is served only while the photo can have it.** One that was replaced, or whose preset went, or whose file is damaged, is `404 no_lut`, and never another LUT. Ask for the shot's RAW again to get the presets as they are now.
+7. **A poll reads no LUT.** They are listed only when the state is `ready`, and a page that has its `drawing` asks no more.
+8. When the request cannot be written, for example on a full disk, `POST` answers `500 operation_failed` and nothing changed.
 
 ## 5. How undo works
 

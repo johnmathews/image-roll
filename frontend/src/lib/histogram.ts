@@ -5,9 +5,9 @@
  */
 import type { PresetLook } from '@/api/types'
 
-import { clippedTones } from './clipping'
+import { clippedIn } from './clipping'
 import type { PictureTones } from './pictureTones'
-import { NO_LOOK, WHITE, painted } from './tone'
+import { type Ends, NO_LOOK, WHITE, painted } from './tone'
 
 /** The bars of the histogram, from dark to light. */
 export const BINS = 64
@@ -24,10 +24,17 @@ const sum = (counts: Uint32Array, wanted: readonly boolean[]): number =>
   counts.reduce((total, pixels, tone) => (wanted[tone] ? total + pixels : total), 0)
 
 /** Counts the tones of these pictures, with a look on them. Each has its own black and white. */
-export function count(pictures: readonly PictureTones[], look: PresetLook = NO_LOOK): Histogram {
+export const count = (pictures: readonly PictureTones[], look: PresetLook = NO_LOOK): Histogram =>
+  countPainted(pictures, (ends) => painted(look, ends))
+
+/** Counts them with any paint: what each of the 256 tones becomes on a photo with these ends. */
+export function countPainted(
+  pictures: readonly PictureTones[],
+  paint: (ends: Ends) => readonly number[],
+): Histogram {
   const found: Histogram = { bins: new Array<number>(BINS).fill(0), all: 0, black: 0, white: 0 }
   for (const { ends, sample, all, highest } of pictures) {
-    const to = painted(look, ends)
+    const to = paint(ends)
     for (let i = 0; i < sample.length; i += 3) {
       const light = 0.3 * to[sample[i]!]! + 0.59 * to[sample[i + 1]!]! + 0.11 * to[sample[i + 2]!]!
       const bin = Math.floor((light * BINS) / (WHITE + 1))
@@ -35,7 +42,7 @@ export function count(pictures: readonly PictureTones[], look: PresetLook = NO_L
     }
     // A table never falls. So the highest of a pixel's three tones says both: at the foot all three
     // are there, and at the top one is at least.
-    const clipped = clippedTones(look, ends)
+    const clipped = clippedIn(to)
     found.all += all
     found.black += sum(highest, clipped.black)
     found.white += sum(highest, clipped.white)
