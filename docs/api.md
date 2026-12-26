@@ -517,7 +517,7 @@ The body is `{}`, sent as JSON. Any key in it is a `422`. It reverses the most r
 }
 ```
 
-`edit` is `null` for a decision. For an edit it is `{"shot_id": 4, "edited": true, "edited_pictures": {"…": "§4.5.1"}}`, with `edited` false and `edited_pictures` `null` when the shot has no edit now, and `restored` is empty. Read the shot again for the edit itself.
+`edit` is `null` for a decision. For an edit it is `{"shot_id": 4, "edited": true, "edited_pictures": {"…": "§4.5.1"}}`, with `edited` false and `edited_pictures` `null` when the shot has no edit now that changes the photo (§4.20 item 8), and `restored` is empty. Read the shot again for the edit itself.
 
 An undo restores the decision and the stars together: each `restored` entry carries `from_rating` and `to_rating` as in §4.6. An action recorded before stars existed restores no stars. An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
 
@@ -1203,7 +1203,7 @@ What is left to prepare is `of` less `ready` and `given_up`.
 2. **Ordinary waiting has no value of its own.** An analysis, a card or a photo that someone opens goes first for a while, and `held_up_by` stays `null`.
 3. **`waits_until` and `held_up_by` can both be set.** Then the end of the quiet hours alone changes nothing.
 4. **A photo that is being prepared now is left to prepare,** also on its third and last try, or when someone opened one that was given up. It counts in `given_up` only once that try has failed or its command was killed.
-5. **When to ask again.** The count goes up by itself while a photo is left to prepare, one under way included, and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake. An answer with nothing left to prepare reads the same, and for each photo that was given up it looks for its original.
+5. **When to ask again.** The count goes up by itself while a photo is left to prepare, one under way included, and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`, unless the kept shots changed: the save has just woken the disks: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake. An answer with nothing left to prepare reads the same, and for each photo that was given up it looks for its original.
 6. **A disk that does not answer** gives `503 dataset_not_ready`, never a count that is too low. So does a folder that the server may not enter. One file that it may not read is a photo that is not ready. A queue that can't be read is `500 operation_failed`.
 
 ## 5. How undo works

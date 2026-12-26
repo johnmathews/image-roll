@@ -213,7 +213,8 @@ class UploadResult:
     warnings: int = 0
     #: How many files immich-go's log names as left out of the upload: files of the roll,
     #: and any name that is no file of it. Its marker files are not counted. ``None`` when a
-    #: run that finished an earlier upload's record could not tell, 0 when no log was read.
+    #: run that finished an earlier upload's record could not tell, 0 when the call neither ran
+    #: immich-go nor finished such a record.
     files_not_accepted: int | None = 0
     #: The roll's files the catalogue records as not in Immich (ADR-0014, ADR-0019), by
     #: their path in the roll, in the order catalogued. After a dry run, the files an
