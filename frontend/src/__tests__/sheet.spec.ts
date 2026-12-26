@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/client'
 import type {
   ApproveResult,
+  CannotBeFinished,
   Counts,
   Decision,
   DecisionChange,
@@ -12,6 +13,7 @@ import type {
   Shot,
   UndoResult,
 } from '@/api/types'
+import * as copy from '@/lib/copy'
 import { useRollsStore } from '@/stores/rolls'
 import { useSheetStore } from '@/stores/sheet'
 
@@ -71,6 +73,8 @@ function deferred<T>(): {
   })
   return { promise, resolve, reject }
 }
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve))
 
 /** The demo roll with these shots marked keep, as the server would send it. */
 function kept(...ids: number[]): RollDetail {
@@ -1343,6 +1347,102 @@ describe('the confirm step', () => {
 
 // F19 and issue #4: a decision the server refused stays on screen until it is dealt with, and
 // the roll cannot be approved past it.
+// W30: what becomes of the kept shots' edits (docs/api.md §4.22).
+describe('the edits of the kept shots', () => {
+  const GONE = { shot_id: 4, name: 'DEMO0004', kind: 'preset_gone', reason: 'Gone.' } as const
+  const without = (roll: RollDetail, ...shots: CannotBeFinished[]): RollDetail => {
+    roll.roll.cannot_be_finished = shots
+    return roll
+  }
+  /** These shots kept, and these edited, as the server would send it. */
+  function edited(keeps: number[], edits: number[]): RollDetail {
+    const roll = kept(...keeps)
+    for (const each of roll.groups.flatMap((group) => group.shots))
+      if (edits.includes(each.id)) each.edited = true
+    return roll
+  }
+
+  it('counts the edited shots that are kept, less those that go without their edits', async () => {
+    fake.getShot.mockResolvedValue({ edit: { document: { preset: 'Warm evening' } } })
+    const sheet = await loaded(without(edited([3, 4, 7], [3, 4, 2]), GONE))
+    await flush()
+    expect(sheet.figures.edits).toEqual({
+      finishing: 1,
+      unfinished: [{ shotId: 4, name: 'DEMO0004', kind: 'preset_gone', preset: 'Warm evening' }],
+    })
+  })
+
+  it('counts a photo that waits for the disk among the edited ones', async () => {
+    const sheet = await loaded(without(edited([3, 4], [3, 4]), { ...GONE, kind: 'disk' }))
+    expect(sheet.figures.edits?.finishing).toBe(2)
+  })
+
+  it('says nothing of edits when no kept shot has one', async () => {
+    const sheet = await loaded(edited([3], [4]))
+    expect(sheet.figures).toEqual({ total: 8, kept: 1, notKept: 7, days: 14 })
+  })
+
+  it('does without the preset’s name when the server does not give it', async () => {
+    fake.getShot.mockRejectedValue(new ApiError(0, 'unreachable', 'No answer.'))
+    const sheet = await loaded(without(edited([4], [4]), GONE))
+    await flush()
+    expect(sheet.figures.edits?.unfinished).toEqual([
+      { shotId: 4, name: 'DEMO0004', kind: 'preset_gone' },
+    ])
+  })
+
+  it('reads the roll again when an edited shot is kept, for only the server knows', async () => {
+    const sheet = await loaded(edited([], [4]))
+    fake.setDecision.mockResolvedValue(
+      decided({
+        changed: [{ shot_id: 4, from: 'undecided', to: 'keep' }],
+        counts: { shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 },
+      }),
+    )
+    fake.getRoll.mockClear()
+    fake.getRoll.mockResolvedValue(without(edited([4], [4]), GONE))
+    fake.getShot.mockResolvedValue({ edit: { document: { preset: 'Warm evening' } } })
+    await sheet.decide('keep', [4])
+    await flush()
+    expect(fake.getRoll).toHaveBeenCalledTimes(1)
+    expect(sheet.figures.edits?.unfinished).toHaveLength(1)
+  })
+
+  it('reads nothing again when a shot without edits is kept', async () => {
+    const sheet = await loaded(edited([], [4]))
+    fake.setDecision.mockResolvedValue(
+      decided({ changed: [{ shot_id: 3, from: 'undecided', to: 'keep' }] }),
+    )
+    fake.getRoll.mockClear()
+    await sheet.decide('keep', [3])
+    await flush()
+    expect(fake.getRoll).not.toHaveBeenCalled()
+  })
+
+  it('does not approve when a photo goes without its edits since the press', async () => {
+    const sheet = await loaded(edited([4], [4]))
+    sheet.beginApprove()
+    fake.getRoll.mockResolvedValue(without(edited([4], [4]), GONE))
+    await sheet.confirmApprove()
+    expect(fake.approve).not.toHaveBeenCalled()
+    expect(sheet.approval.failed).toEqual(copy.errors.approvalEditsChanged)
+  })
+
+  it('cancels the step when the edits changed, and not when a preset’s name comes', async () => {
+    fake.getShot.mockResolvedValue({ edit: { document: { preset: 'Warm evening' } } })
+    const sheet = await loaded(without(edited([4], [4]), GONE))
+    sheet.beginApprove()
+    await flush()
+    expect(sheet.figures.edits?.unfinished[0]?.preset).toBe('Warm evening')
+    expect(sheet.approval.step).toBe('confirming')
+
+    fake.getRoll.mockResolvedValue(edited([4], [4]))
+    await sheet.refresh()
+    expect(sheet.approval.step).toBe('idle')
+    expect(sheet.approval.failed).toEqual(copy.errors.approvalEditsCancelled)
+  })
+})
+
 describe('a refused decision', () => {
   /** Shots 7 and 10 are kept on the server, and the keep for shot 3 is refused. */
   async function refusedKeep() {

@@ -84,6 +84,14 @@ describe('what is not saved', () => {
     expect(tidy(edit({ ratio: 'free', exposure: 2 }))).toEqual(edit({ exposure: 2 }))
     expect(tidy(edit({ ratio: 'free', straighten: 2 })).ratio).toBe('free')
   })
+
+  it('takes a crop of the whole photo for none on a shot with one file, and only there', () => {
+    const whole = edit({ crop: { left: 0, top: 0, width: 1, height: 1 }, ratio: 'free' })
+    expect(tidy(whole, true)).toEqual(NO_EDIT)
+    expect(tidy(whole)).toEqual(whole)
+    const turned = { ...whole, straighten: 2 }
+    expect(tidy(turned, true)).toEqual({ ...turned, crop: null })
+  })
 })
 
 describe('the file that shows an edit (ADR-0043)', () => {

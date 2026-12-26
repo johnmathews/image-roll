@@ -7,11 +7,11 @@
  * drawn above its neighbours would cover the press area a button reaches past its edges. The text takes the size of the block it
  * sits in: `body` in a message, `caption` under Approve roll.
  */
-import type { Fact } from '@/lib/copy'
+import type { Fact, NamedFact } from '@/lib/copy'
 
 withDefaults(
   defineProps<{
-    items: readonly Fact[]
+    items: readonly (Fact | NamedFact)[]
     closing?: string
     command?: string
     /** On the card band every mark is `on-notice`. */
@@ -34,6 +34,7 @@ withDefaults(
       :class="tone === 'notice' ? 'before:text-on-notice' : 'before:text-ink-secondary'"
     >
       <template v-if="typeof item === 'string'">{{ item }}</template>
+      <span v-else-if="'text' in item" :id="item.id">{{ item.text }}</span>
       <template v-else
         >{{ item.before
         }}<code class="font-mono text-xs wrap-anywhere" :data-part="codePart">{{ item.code }}</code
@@ -43,6 +44,7 @@ withDefaults(
   </ul>
   <p v-else-if="items.length === 1" data-part="fact">
     <template v-if="typeof items[0] === 'string'">{{ items[0] }}</template>
+    <span v-else-if="'text' in items[0]!" :id="items[0].id">{{ items[0].text }}</span>
     <template v-else
       >{{ items[0]!.before
       }}<code class="font-mono text-xs wrap-anywhere" :data-part="codePart">{{

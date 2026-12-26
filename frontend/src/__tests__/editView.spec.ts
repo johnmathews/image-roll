@@ -420,6 +420,39 @@ describe('leaving it', () => {
   })
 })
 
+// W30: `looks_problem` (docs/api.md §4.21). The view used to blame the camera, or nothing at all.
+describe('damaged presets', () => {
+  const SAYS =
+    'The LUT of Soft mono is damaged. Nothing can be drawn with it. Run the preset check again on the server.'
+  const damaged = (looks = RAW_READY.drawing!.looks): RawFile =>
+    raw({ ...RAW_READY, drawing: { ...RAW_READY.drawing!, looks, looks_problem: SAYS } })
+  const notice = (): HTMLElement | null => document.querySelector('#edit-presets-damaged')
+
+  it('says why one is missing, beside the list, in the server’s words', async () => {
+    const { store } = await view(photo(), damaged())
+    const said = notice()?.textContent ?? ''
+    expect(said).toContain('Check the presets')
+    expect(said).toContain('A preset with a damaged LUT isn’t in the list.')
+    expect(said).toContain(SAYS)
+    store.tab = 'light'
+    await flushPromises()
+    expect(notice()).toBeNull()
+  })
+
+  it('doesn’t blame the camera when every one is damaged', async () => {
+    const none = { presets: [], presets_off: 'no_preset_fits' as const }
+    await view(photo({ edit: shotEdit(none) }), damaged([RAW_READY.drawing!.looks[0]!]))
+    expect(notice()).not.toBeNull()
+    expect(document.body.textContent).not.toContain('another camera')
+    expect(document.body.textContent).toContain('Off: damaged on the server')
+  })
+
+  it('has no such notice while the presets are whole', async () => {
+    await view()
+    expect(notice()).toBeNull()
+  })
+})
+
 describe('what can’t be edited', () => {
   it('shows a video’s own screen, with the reason', async () => {
     const { router } = await view(

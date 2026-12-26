@@ -8,7 +8,9 @@
  *
  * The line and the result are a heading and a list (foundations.md "Lists"): the line in
  * `caption` with its heading in `caption-strong`, at the right on a desktop with its text at
- * the left; the result in `body` with its heading in `label`, `role="status"` on the block.
+ * the left; the result in `body` with its heading in `label`, `role="status"` on the block. Kept
+ * shots with edits add their facts to both: what becomes of the edits before the approval, and how
+ * far their finished photos are after it.
  */
 import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
 
@@ -36,6 +38,8 @@ const props = defineProps<{
    * (brand-design.md §10, call 71).
    */
   focusConfirm?: boolean
+  /** True once the server took the roll off its list while it was on screen. */
+  left?: boolean
 }>()
 const emit = defineEmits<{ begin: []; cancel: []; confirm: []; toggleNotKept: [] }>()
 
@@ -78,7 +82,7 @@ const note = computed(() => {
   if (props.step !== 'idle') return copy.approve.confirmNote(props.figures)
   return props.blocked > 0 ? copy.approve.blocked(props.blocked) : copy.approve.note(props.figures)
 })
-const result = computed(() => copy.approve.result(props.roll))
+const result = computed(() => copy.approve.result(props.roll, props.left))
 </script>
 
 <template>
@@ -139,6 +143,7 @@ const result = computed(() => copy.approve.result(props.roll))
   </template>
   <div
     v-else-if="result"
+    id="approve-result"
     class="body order-4 grid w-full min-w-0 justify-items-start gap-1 sm:order-none"
     :role="justApproved ? 'status' : undefined"
     data-part="approve-result"

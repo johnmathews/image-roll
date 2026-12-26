@@ -27,16 +27,24 @@ import { computed, reactive, ref, watch } from 'vue'
 
 import { type ApiError, api, asApiError, isNotFound, isTimeout, isUnreachable } from '@/api/client'
 import type {
+  CannotBeFinished,
   Counts,
   Decision,
   EditedPictures,
   Group,
   RollDetail,
   RollHead,
+  RollSummary,
   Shot,
 } from '@/api/types'
 import * as copy from '@/lib/copy'
-import { type ApproveFigures, type ErrorCopy, type RefusedKind, approveFigures } from '@/lib/copy'
+import {
+  type ApproveFigures,
+  type EditFigures,
+  type ErrorCopy,
+  type RefusedKind,
+  approveFigures,
+} from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
 import { isVideo, readingOrder, step } from '@/lib/navigation'
 import { type Section, buildSections, onlyShots } from '@/lib/sections'
@@ -125,6 +133,43 @@ const ratingAfter = (sets: Sets, before: number | null): number | null =>
 const sameFigures = (one: ApproveFigures, other: ApproveFigures): boolean =>
   one.total === other.total && one.kept === other.kept && one.notKept === other.notKept
 
+/** The same for the edits. A preset's name that came since is no other fact. */
+const sameEdits = (one: ApproveFigures, other: ApproveFigures): boolean => {
+  const facts = ({ edits }: ApproveFigures): string =>
+    JSON.stringify([
+      edits?.finishing ?? 0,
+      (edits?.unfinished ?? []).map(({ shotId, kind }) => [shotId, kind]),
+    ])
+  return facts(one) === facts(other)
+}
+
+/**
+ * What becomes of the edits on the shots marked keep. `edited` on a shot says that an edit of it is
+ * stored, and the server lists those that can't become a finished photo as things are. That list is
+ * of the last read, so a shot that is no longer kept leaves it here.
+ */
+function editsOf(
+  shots: readonly Shot[],
+  listed: readonly CannotBeFinished[],
+  presets: ReadonlyMap<number, string | null>,
+): EditFigures | null {
+  const edited = new Set(
+    shots.filter((shot) => shot.decision === 'keep' && shot.edited).map((shot) => shot.id),
+  )
+  if (edited.size === 0) return null
+  const unfinished = listed
+    .filter((each) => edited.has(each.shot_id))
+    .map((each) => ({
+      shotId: each.shot_id,
+      name: each.name,
+      kind: each.kind,
+      ...(presets.has(each.shot_id) ? { preset: presets.get(each.shot_id)! } : {}),
+    }))
+  // With `disk` the photo is finished once the disk works: until then nothing is approved.
+  const without = unfinished.filter(({ kind }) => kind !== 'disk').length
+  return { finishing: edited.size - without, unfinished }
+}
+
 export const useSheetStore = defineStore('sheet', () => {
   const name = ref<string | null>(null)
   const status = ref<'idle' | 'loading' | 'ready' | 'missing' | 'failed'>('idle')
@@ -180,6 +225,8 @@ export const useSheetStore = defineStore('sheet', () => {
   let stale = false
   /** Each shot's decision and stars as the server last confirmed them: in a read, or an answer. */
   const confirmed = new Map<number, Held>()
+  /** The presets of the edits that can't be finished, as far as they were asked for. */
+  const presetOf = ref<ReadonlyMap<number, string | null>>(new Map())
 
   /** Every shot of the roll, in reading order, whatever the sheet shows. */
   const all = computed<Shot[]>(() => readingOrder(groups.value, notScored.value))
@@ -223,6 +270,9 @@ export const useSheetStore = defineStore('sheet', () => {
     approveFigures(
       roll.value !== null && unanswered.value === 0 ? roll.value.counts : counts.value,
       roll.value?.retention_days ?? 0,
+      reviewable.value
+        ? editsOf(all.value, roll.value?.cannot_be_finished ?? [], presetOf.value)
+        : null,
     ),
   )
 
@@ -322,6 +372,19 @@ export const useSheetStore = defineStore('sheet', () => {
       .filter((each) => each.shotIds.length > 0)
   }
 
+  /**
+   * Only the server knows whether an edit can become a finished photo, and it says so of the shots
+   * marked keep. So when an edited shot is kept, or a kept shot's edit is another one, the roll is
+   * read again once no write waits.
+   */
+  function readForEdits(ids: readonly number[], editChanged = false): void {
+    const matters = ids.some((id) => {
+      const each = byId.value.get(id)
+      return each?.decision === 'keep' && (editChanged || each.edited === true)
+    })
+    if (matters) stale = true
+  }
+
   /** True while a write of the roll on screen has not been answered. */
   const writing = (): boolean => waiting.some((write) => write.roll === name.value)
 
@@ -367,6 +430,39 @@ export const useSheetStore = defineStore('sheet', () => {
     if (focusedId.value === null || !order.value.some((each) => each.id === focusedId.value)) {
       focusedId.value = order.value[0]?.id ?? null
     }
+    void namePresets(detail.roll.cannot_be_finished ?? [])
+  }
+
+  /**
+   * The roll says which photo can't be finished, and not the name of its preset, which only the shot
+   * itself has. The approve line names it when it is about one photo alone, so no more are asked for.
+   * Without an answer the line says the same with no name.
+   */
+  async function namePresets(listed: readonly CannotBeFinished[]): Promise<void> {
+    const rollName = name.value
+    for (const kind of ['preset_gone', 'preset_damaged'] as const) {
+      const [only, another] = listed.filter((each) => each.kind === kind)
+      if (only === undefined || another !== undefined) continue
+      try {
+        const found = await api.getShot(only.shot_id)
+        if (name.value !== rollName) return
+        const preset = found.edit?.document.preset ?? null
+        presetOf.value = new Map(presetOf.value).set(only.shot_id, preset)
+      } catch {
+        // The line has words without it.
+      }
+    }
+  }
+
+  /**
+   * Takes what the server says of the finished photos while they are made, and of the upload beside
+   * them (`useFinishedPhotos`). No shot changes by it, and neither do focus and scroll. The result
+   * is read out once, as the approval ends: from here on it changes in silence.
+   */
+  function takeProgress(now: Partial<RollSummary>): void {
+    if (roll.value === null) return
+    approval.justApproved = false
+    roll.value = { ...roll.value, ...now }
   }
 
   /**
@@ -447,6 +543,7 @@ export const useSheetStore = defineStore('sheet', () => {
       groups.value = []
       notScored.value = []
       confirmed.clear()
+      presetOf.value = new Map()
       toast.value = null
       problem.value = null
       refused.value = []
@@ -588,6 +685,7 @@ export const useSheetStore = defineStore('sheet', () => {
         }
         // The shots now hold a decision the reviewer made after any refusal for them.
         resolveRefusals(targetIds)
+        readForEdits(targetIds)
         return true
       } catch (failure) {
         if (name.value !== rollName) return false
@@ -734,9 +832,11 @@ export const useSheetStore = defineStore('sheet', () => {
           roll.value.counts = result.counts
         }
         problem.value = null
+        readForEdits(result.restored.map((change) => change.shot_id))
         if (result.edit) {
           const { shot_id, edited, edited_pictures } = result.edit
           drawEdit(shot_id, edited, edited_pictures)
+          readForEdits([shot_id], true)
           const whose = byId.value.get(shot_id)
           if (whose === undefined) return true
           show(copy.edit.toast.undone(whose.name, edited), false)
@@ -835,9 +935,10 @@ export const useSheetStore = defineStore('sheet', () => {
     () => [figures.value, blocked.value] as const,
     ([now, unsaved]) => {
       if (approval.step !== 'confirming' && approval.step !== 'confirmingNothing') return
-      if (noted !== null && sameFigures(now, noted) && unsaved === 0) return
+      const same = noted !== null && sameFigures(now, noted) && unsaved === 0
+      if (same && sameEdits(now, noted!)) return
       leaveConfirm()
-      approval.failed = copy.errors.approvalCancelled
+      approval.failed = same ? copy.errors.approvalEditsCancelled : copy.errors.approvalCancelled
     },
     { flush: 'sync' },
   )
@@ -891,6 +992,16 @@ export const useSheetStore = defineStore('sheet', () => {
     if (!detail.roll.reviewable) return true // approved from another window: the screen says so
     if (!asConfirmed) {
       approval.failed = copy.errors.approvalChanged
+      return false
+    }
+    // The decisions are the ones that were confirmed, and so are the photos that go without edits.
+    const nowFigures = approveFigures(
+      detail.roll.counts,
+      detail.roll.retention_days,
+      editsOf(serverShots, detail.roll.cannot_be_finished ?? [], presetOf.value),
+    )
+    if (!sameEdits(confirmedFigures, nowFigures)) {
+      approval.failed = copy.errors.approvalEditsChanged
       return false
     }
     try {
@@ -985,6 +1096,7 @@ export const useSheetStore = defineStore('sheet', () => {
     editsChanged,
     say,
     takeEdit,
+    takeProgress,
     problem,
     refusals,
     blocked,

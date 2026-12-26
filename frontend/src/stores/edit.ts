@@ -443,7 +443,7 @@ export const useEditStore = defineStore('edit', () => {
     const shotId = id.value
     if (shotId === null || saving.value || status.value !== 'ready') return false
     if (changes.value === 0) return true
-    const sent = tidy(document.value)
+    const sent = tidy(document.value, files.value.raw === null || files.value.camera === null)
     let end = (): void => {}
     const going: Send = {
       ...unsavedNow(shotId),

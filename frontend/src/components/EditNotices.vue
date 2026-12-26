@@ -2,7 +2,7 @@
 /**
  * What the Edit view's panel says above its controls (components/PanelNotice/README.md): a save or a
  * drawing that failed on every part, then why the presets or the tones of this part are off, or what
- * to check about the crop.
+ * to check about the presets or the crop.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
@@ -56,9 +56,13 @@ watch(
 onBeforeUnmount(() => clearTimeout(timer))
 
 const kept = computed(() => edit.hidden)
+/** The LUTs of this camera that are damaged, in the server's words. Known with the RAW file. */
+const damage = computed(() => edit.raw?.drawing?.looks_problem ?? null)
 /** The Preset part has a reason of its own in place of the wait, when no preset can come. */
 const ownReason = computed(() => {
   if (props.part !== 'preset' || presetsOff.value === null) return null
+  // With every LUT damaged no preset is left to fit, which says nothing of the camera.
+  if (presetsOff.value === 'no_preset_fits' && damage.value !== null) return null
   const { shot } = edit
   if (shot === null) return null
   return presetsOff.value === 'no_raw'
@@ -98,8 +102,15 @@ const notDrawn = computed(() => {
   const error = props.drawing
   // `stopped` is a picture that nobody waits for any more.
   if (error === null || error.kind === 'stopped') return null
-  return copy.edit.notDrawn(edit.name, error.kind === 'preset_gone' ? 'preset' : 'browser')
+  if (error.kind !== 'preset_gone') return copy.edit.notDrawn(edit.name, 'browser')
+  return copy.edit.notDrawn(edit.name, damage.value === null ? 'preset' : 'damaged')
 })
+/** On the Preset part, and beside the edits that can't be shown for it. */
+const damaged = computed(() =>
+  damage.value !== null && (props.part === 'preset' || props.drawing?.kind === 'preset_gone')
+    ? damage.value
+    : null,
+)
 </script>
 
 <template>
@@ -110,6 +121,7 @@ const notDrawn = computed(() => {
     }}</AppButton>
   </PanelNotice>
   <PanelNotice v-if="ownReason" kind="off" :copy="ownReason" />
+  <PanelNotice v-if="damaged" id="edit-presets-damaged" kind="check" :copy="N.damaged" :reason="damaged" />
   <PanelNotice v-if="waiting" kind="wait" :copy="waiting" />
   <PanelNotice v-if="failed" kind="failure" :copy="failed.copy" :reason="failed.reason">
     <AppButton class="px-3!" size="tool" data-act="retry-raw" @click="edit.askForRaw(true)">{{

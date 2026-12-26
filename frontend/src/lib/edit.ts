@@ -104,9 +104,17 @@ export const hasShape = (shape: Shape): boolean =>
   shape.ratio_turned ||
   (shape.ratio !== 'free' && shape.ratio !== 'original')
 
-/** The document with no trace of a shape that does nothing, so a photo is not "edited" by it. */
-export const tidy = (edit: EditDocument): EditDocument =>
-  hasShape(shapeOf(edit)) ? edit : { ...edit, ...NO_SHAPE }
+/**
+ * The document with no trace of a shape that does nothing, so a photo is not "edited" by it. A crop
+ * dragged out to the whole photo is nothing on a shot with one file. With two files the crop's room
+ * can be larger than the camera's picture, so there it is something (`changes_the_photo` in
+ * `src/image_roll/finished/freeze.py` has the same rule).
+ */
+export function tidy(edit: EditDocument, oneFile = false): EditDocument {
+  const now =
+    oneFile && sameCrop(edit.crop, WHOLE) ? { ...edit, crop: null, beyond_camera: false } : edit
+  return hasShape(shapeOf(now)) ? now : { ...now, ...NO_SHAPE }
+}
 
 const sameCrop = (one: Rect | null, other: Rect | null): boolean =>
   one === other ||
