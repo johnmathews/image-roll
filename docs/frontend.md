@@ -278,7 +278,7 @@ The design system comes first ([CLAUDE.md](../CLAUDE.md) §5).
 18. **Stars against the real server.** The app's half of star ratings (§5 item 16) was built before the server's: the unit tests use a fake client written to the agreed contract, and `e2e/stars.spec.ts` runs only once the server takes a `rating` and the demo roll holds a rated keeper.
 19. **The scoring weights on a real roll.** The panel (§15) was tested on the demo roll's 14 groups. How long a preview takes on a roll of several hundred shots, and so whether the 250 ms pause feels live there, is unmeasured.
 20. **The drawing of an edit (§17)** outside a Mac. No phone has drawn one, so its speed and memory there are unknown. The WebKit tests have not run on Linux, where CI runs them: if that WebKit has no WebGL2, they fail there with `no_webgl`.
-21. **The Edit view (§18) with a real RAW.** Its tests use the demo's drawn pictures in place of darktable's, 672 by 448 pixels. A photo of a real camera, a real wait of 30 seconds and a finger on a real phone have not been tried.
+21. **The Edit view (§18) with a real RAW.** Its tests use the demo's drawn pictures in place of darktable's, 672 by 448 pixels. Four real photos were ready on the guest after 40 to 96 seconds, and one was opened in Chrome on a Mac with two presets and the crop (2026-12-26). A finger on a real phone and a wait watched in the view have not been tried.
 
 ## 10. Login
 

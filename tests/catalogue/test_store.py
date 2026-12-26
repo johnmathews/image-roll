@@ -46,6 +46,7 @@ from image_roll.catalogue.store import (
     IllegalRollMoveError,
     IllegalStageMoveError,
     InvalidRollError,
+    KeptRaw,
     RollNotReviewableError,
     UnknownRollError,
     UnknownShotError,
@@ -1713,3 +1714,18 @@ def test_a_database_that_refuses_writes_is_an_error_with_a_hint(db_path: Path) -
     assert error.hint is not None
     assert isinstance(error.__cause__, sqlite3.OperationalError)
     assert "readonly" in str(error.__cause__)
+
+
+def test_the_kept_raws_are_the_first_of_each_kept_shot_under_review(catalogue: Catalogue) -> None:
+    """The Edit view opens the first RAW file of a shot that has two."""
+    first = scanned("A.RAF", kind=FileKind.RAW, format="raf")
+    second = scanned("A.DNG", kind=FileKind.RAW, format="dng")
+    two = draft("A", first, second, scanned("A.JPG"), shape=ShotShape.RAW_RENDERED)
+    jpg = draft("B", scanned("B.JPG"), shape=ShotShape.RENDERED)
+    roll = catalogue.create_roll("2026-12-09_x_01", "x", [two, jpg, raw_plus_jpeg("C")], actor="t")
+    shots = {shot.key: shot.id for shot in catalogue.list_shots(roll.id)}
+    for key in "AB":
+        catalogue.set_decision(shots[key], Decision.KEEP, actor="t")
+    stored = [f for f in catalogue.list_files(shot_id=shots["A"]) if f.kind is FileKind.RAW]
+    assert catalogue.kept_raws() == [KeptRaw(roll.name, shots["A"], stored[0].sha256)]
+    assert stored[0].sha256 != stored[1].sha256

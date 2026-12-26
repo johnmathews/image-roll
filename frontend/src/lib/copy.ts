@@ -1000,7 +1000,7 @@ export const edit = {
     preparing: (presets: boolean, kept: boolean): ListCopy => ({
       heading: 'Preparing the RAW file',
       items: [
-        'It takes about 30 seconds, once for each photo.',
+        'It takes about a minute, once for each photo.',
         ...(kept ? [KEPT_WAITS] : []),
         presets ? WAIT_FOR_BOTH : WAIT_FOR_TONES,
       ],

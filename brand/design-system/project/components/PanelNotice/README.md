@@ -11,7 +11,7 @@ What a panel waits for, what failed in it, why a part of it is off, or what to c
 
 | Kind | Looks | When | Says |
 | --- | --- | --- | --- |
-| A wait | A `notice` fill with `on-notice` for all of it, the bullets too | Work for this panel is under way on the server, or stands in line | "Preparing the RAW file" · "It takes about 30 seconds, once for each photo." · "Presets and tones wait. Crop works now." |
+| A wait | A `notice` fill with `on-notice` for all of it, the bullets too | Work for this panel is under way on the server, or stands in line | "Preparing the RAW file" · "It takes about a minute, once for each photo." · "Presets and tones wait. Crop works now." |
 | | | An analysis runs first | "The RAW file waits for an analysis" · "The server is analysing another roll: 64 of 112 shots." · "The RAW file comes next, by itself." · "Presets and tones wait. Crop works now." |
 | A failure | `panel` with a 1px `line`, the heading in `error-ink` with the error glyph | A RAW file that could not be prepared | "The RAW file couldn’t be prepared." · "The original is safe on the server." · "Crop still works." Then the server's reason in `caption`, and "Retry RAW file" |
 | | | A server that doesn't answer about it | "The RAW file couldn’t be prepared." · "The server didn’t answer." · "The original is safe on the server." · "Crop still works." / "Check that image-roll is running on the server." Then "Retry RAW file" |

@@ -85,6 +85,21 @@ def read_progress(folder: Path, now: datetime) -> list[RunProgress]:
     ]
 
 
+def ingest_under_way(folder: Path, now: datetime) -> bool:
+    """Whether an ingest is running. One whose record stands still for a minute was killed.
+
+    Only looks: :func:`read_progress` clears away old records too.
+    """
+    for path in folder.glob("*.json"):
+        try:
+            record = ProgressRecord.from_json(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if record.kind is RunKind.INGEST and not record.ended and not is_stalled(record, now):
+            return True
+    return False
+
+
 def _card_removable(ingest: ProgressRecord, analyses: list[ProgressRecord]) -> bool:
     """Whether the card script has unmounted the card this ingest read.
 

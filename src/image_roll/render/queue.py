@@ -11,8 +11,10 @@ moment leaves a whole request or none. What a request is for is in its name, whi
 with damaged content still counts.
 
 ``finished.wake`` starts the same command for another kind of work: the finished photos of closed
-rolls (:mod:`image_roll.finished`). Which they are is in the catalogue, so the file says only that
-there are some to make now.
+rolls (:mod:`image_roll.finished`). ``ahead.wake`` does so for the RAW files of kept photos, before
+anyone opens them (:mod:`image_roll.render.ahead`). Which they are is in the catalogue, so each file
+says only that there are some to make now. ``….ahead`` notes a photo that was started ahead of time
+and is not ready.
 
 The catalogue and the cache are not read here: whoever asks and whoever works off the queue
 checks that the shot is there and under review.
@@ -39,9 +41,20 @@ from image_roll.render.errors import Why
 
 REQUEST = ".request"
 FAILED = ".failed"
+#: The note of a photo that was started ahead of time and is not ready.
+STARTED_AHEAD = ".ahead"
 #: The file that says that finished photos can be made. The path unit looks for it too.
 WAKE = "finished.wake"
-_ENTRY = re.compile(r"(?P<sha256>[0-9a-f]{64})\.(?P<roll>.+)(?P<kind>\.request|\.failed)")
+#: The file that says the same of the kept photos to prepare ahead of time.
+WAKE_AHEAD = "ahead.wake"
+#: Both, and what every such file ends in for the path unit.
+_WAKES = (WAKE, WAKE_AHEAD)
+_WAKE = ".wake"
+#: What is put behind the name of a ``*.wake`` that this command does not know.
+SET_ASIDE = ".set-aside"
+#: The file that says that the kept photos wait for room or for a program, and for which.
+PAUSED = "ahead.paused"
+_ENTRY = re.compile(r"(?P<sha256>[0-9a-f]{64})\.(?P<roll>.+)(?P<kind>\.request|\.failed|\.ahead)")
 
 #: How often a request is started. A run that is killed starts it again, and a photo that takes
 #: the whole command down with it must not do so for ever.
@@ -153,18 +166,19 @@ class Queue:
             return Entry(Standing.FAILED, Why(found))
         return Entry(Standing.FAILED, Why.UNKNOWN)
 
-    def wake(self) -> None:
-        """Have the command started for the finished photos. Twice is as good as once, and the
-        file keeps the time of the first."""
+    def wake(self, which: str = WAKE) -> None:
+        """Have the command started for the finished photos, or with :data:`WAKE_AHEAD` for the
+        kept ones. Twice is as good as once, and the file keeps the time of the first."""
         try:
             self.folder.mkdir(exist_ok=True)
             with self._locked():
-                since = self._woken_since()
-                self._write(WAKE, {"since": time() if since is None else since})
+                since = self._woken_since(which)
+                self._write(which, {"since": time() if since is None else since})
         except OSError as error:
+            photos = "finished photos to be made" if which == WAKE else "kept photos to be prepared"
             raise ImageRollError(
-                "Couldn't ask for the finished photos to be made: the server could not write to "
-                f"its queue {self.folder} ({error.strerror or error}).",
+                f"Couldn't ask for the {photos}: the server could not write to its "
+                f"queue {self.folder} ({error.strerror or error}).",
                 hint=f"Check that the disk of {self.folder.parent} has room and that image-roll's "
                 "user can write to it.",
             ) from error
@@ -184,13 +198,13 @@ class Queue:
         since = self._woken_since()
         return since is not None and time() - max(since, worked) > NOBODY_AT_WORK_SECONDS
 
-    def _woken_since(self) -> float | None:
+    def _woken_since(self, which: str = WAKE) -> float | None:
         try:
-            since = self._read(self.folder / WAKE).get("since")
+            since = self._read(self.folder / which).get("since")
             if isinstance(since, (int, float)):
                 return since
             # A hand made it. It has the time of its file.
-            return (self.folder / WAKE).stat().st_mtime
+            return (self.folder / which).stat().st_mtime
         except OSError:
             return None
 
@@ -220,12 +234,29 @@ class Queue:
         finally:
             os.close(descriptor)
 
-    def is_woken(self) -> bool:
-        return (self.folder / WAKE).exists()
+    def is_woken(self, which: str = WAKE) -> bool:
+        # A link that leads nowhere starts the service too.
+        return os.path.lexists(self.folder / which)
 
-    def rest(self) -> None:
+    def rest(self, which: str = WAKE) -> None:
         """Take the wake away. With it there, systemd would start the command again at once."""
-        (self.folder / WAKE).unlink(missing_ok=True)
+        (self.folder / which).unlink(missing_ok=True)
+
+    def set_aside_strange_wakes(self) -> list[tuple[Path, Path]]:
+        """Rename each ``*.wake`` that is no file of :meth:`wake`: of another release, or a hand's.
+        With it there, systemd would start the command again at once, for ever. From where to
+        where. Raises ``OSError`` when one can't be renamed."""
+        moved: list[tuple[Path, Path]] = []
+        for path in sorted(self.folder.glob(f"*{_WAKE}")):
+            if path.name in _WAKES and (path.is_symlink() or not path.is_dir()):
+                continue
+            target, number = path.with_name(path.name + SET_ASIDE), 1
+            while os.path.lexists(target):
+                number += 1
+                target = path.with_name(f"{path.name}{SET_ASIDE}-{number}")
+            path.rename(target)
+            moved.append((path, target))
+        return moved
 
     def says_it_is_on(self, name: str) -> None:
         """Tell what the run is on, for :meth:`working_on`. Empty for nothing."""
@@ -234,6 +265,15 @@ class Queue:
     def is_empty(self) -> bool:
         with self._locked():
             return not self._requests()
+
+    def someone_waits_for_another(self, name: str) -> bool:
+        """Whether a RAW file is asked for that is not the one with this name."""
+        with self._locked():
+            return any(request.name != name for request in self._requests())
+
+    def is_asked_for(self, name: str) -> bool:
+        """Whether somebody waits for the RAW file with this name."""
+        return (self.folder / (name + REQUEST)).exists()
 
     def strangers(self) -> list[Path]:
         """What looks like a request to systemd and is none. A person put it there."""
@@ -265,7 +305,48 @@ class Queue:
         with self._locked():
             (self.folder / (request.name + REQUEST)).unlink(missing_ok=True)
             (self.folder / (request.name + FAILED)).unlink(missing_ok=True)
+            (self.folder / (request.name + STARTED_AHEAD)).unlink(missing_ok=True)
             self._says_it_is_on("")
+
+    # The notes of the photos that were started ahead of time. What is in one is the business of
+    # :mod:`image_roll.render.ahead`.
+
+    def notes(self) -> dict[str, dict[str, object]]:
+        """Every note, by the name that a request for the photo would have."""
+        found: dict[str, dict[str, object]] = {}
+        for path in self.folder.glob(f"*{STARTED_AHEAD}"):
+            with contextlib.suppress(OSError):  # One bad file does not stop the others.
+                found[path.name.removesuffix(STARTED_AHEAD)] = self._read(path)
+        return found
+
+    def note(
+        self, name: str, content: dict[str, object] | None, *, only_in_place: bool = False
+    ) -> None:
+        """Keep the note of a photo in place of the one before, or take it away.
+
+        With ``only_in_place`` nothing is written when there is none any more: :meth:`forget`
+        took it away with its roll, and nothing would take this one."""
+        path = self.folder / (name + STARTED_AHEAD)
+        with self._locked():
+            if content is None:
+                path.unlink(missing_ok=True)
+            elif not only_in_place or path.exists():
+                self._write(path.name, content)
+
+    def pause(self, why: Why) -> bool:
+        """Keep that nothing can be prepared ahead of time. Whether that is news."""
+        with contextlib.suppress(OSError):
+            if self._read(self.folder / PAUSED).get("why") == why.value:
+                return False
+        with contextlib.suppress(OSError):  # A full disk. It is told again then.
+            self._write(PAUSED, {"why": why.value})
+        return True
+
+    def is_paused(self) -> bool:
+        return (self.folder / PAUSED).exists()
+
+    def resume(self) -> None:
+        (self.folder / PAUSED).unlink(missing_ok=True)
 
     def fail(self, request: Request, why: Why) -> None:
         """Keep why the RAW file could not be prepared, until somebody asks again."""

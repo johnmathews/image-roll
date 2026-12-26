@@ -26,9 +26,10 @@ from image_roll.heavy_work import analysis_turn
 from image_roll.lut.cube import Lut
 from image_roll.lut.errors import LutError
 from image_roll.quiet_hours import QuietHours
+from image_roll.render import ahead as ahead_module
 from image_roll.render import worker as worker_module
 from image_roll.render.errors import FileNotRenderedError, Why
-from image_roll.render.queue import Queue
+from image_roll.render.queue import WAKE_AHEAD, Queue, Request
 from image_roll.render.run import AREA, FINISHED
 from image_roll.render.worker import work_off
 from tests.finished.killed import kill_at
@@ -199,6 +200,30 @@ def test_an_analysis_goes_first(
     assert waited and whole(settings, catalogue, photos[PAIR])
 
 
+def test_the_finished_photos_go_before_the_kept_ones(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also one that comes due while a kept photo is prepared."""
+    monkeypatch.setattr(ahead_module, "ROOM_FOR_A_CARD", 0)
+    monkeypatch.setattr(ahead_module, "ROOM_BESIDE_THE_CATALOGUE", 0)
+    review = build(settings, catalogue, "2026-12-09_test_01")
+    keep(catalogue, review.roll, PAIR, RAW_ONLY)
+    closed(settings, catalogue, {PAIR: BRIGHTER})
+    assert ahead_module.wake_if_due(settings)
+    real = Queue.done
+
+    def done(queue: Queue, request: Request) -> None:
+        real(queue, request)
+        if len(stub.calls) == 2:
+            closed(settings, catalogue, {RAW_ONLY: BRIGHTER}, "2026-12-08_test_01")
+            wake_if_due(settings)
+
+    monkeypatch.setattr(Queue, "done", done)
+    said = make_all(settings)
+    assert ["ahead of time" in line for line in said] == [False, True, False, True]
+    assert not Queue(settings).is_woken() and not Queue(settings).is_woken(WAKE_AHEAD)
+
+
 def test_nothing_is_made_in_the_quiet_hours(
     settings: Settings, catalogue: Catalogue, stub: StubEngine
 ) -> None:
@@ -254,11 +279,11 @@ def test_a_photo_that_comes_due_as_the_run_ends_is_made_too(
     real = Queue.rest
     rested: list[int] = []
 
-    def rest(queue: Queue) -> None:
+    def rest(queue: Queue, which: str) -> None:
         if not rested:
             closed(settings, catalogue, {PAIR: BRIGHTER})
         rested.append(1)
-        real(queue)
+        real(queue, which)
 
     monkeypatch.setattr(Queue, "rest", rest)
     Queue(settings).wake()

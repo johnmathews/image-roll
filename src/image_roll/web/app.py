@@ -14,7 +14,7 @@ server set, the app checks it at startup, beside the startup (``search/check.py`
 from __future__ import annotations
 
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -71,6 +71,7 @@ from image_roll.promote.promote import (
     ShotsKeptError,
     promote_roll,
 )
+from image_roll.render import ahead
 from image_roll.search import ask, shots
 from image_roll.search.check import check_docs_server
 from image_roll.search.docs import (
@@ -443,6 +444,12 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         with open_catalogue() as catalogue:
             return overlay_response(settings, catalogue, shot_id)
 
+    def prepare_the_kept(catalogue: Catalogue, changed: Sequence[review.Change]) -> None:
+        # Saved already, so nothing about this may fail the request (render/ahead.py).
+        kept = [change.shot_id for change in changed if change.new is Decision.KEEP]
+        if kept:
+            ahead.wake_for(settings, catalogue, kept)
+
     def decided(
         catalogue: Catalogue,
         roll: Roll,
@@ -451,6 +458,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         ratings: dict[int, int | None] | None = None,
     ) -> Json:
         result = review.set_decisions(catalogue, roll, shots, decision, ratings=ratings)
+        prepare_the_kept(catalogue, result.changed)
         return {
             "roll": roll.name,
             "action": result.action,
@@ -507,6 +515,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
         with writing, open_catalogue() as catalogue:
             roll = catalogue.get_roll(name)
             undone = review.undo(catalogue, roll)
+            prepare_the_kept(catalogue, undone.restored)
             answer = undone.as_json()
             if undone.edit_of is not None:
                 shot = catalogue.get_shot(undone.edit_of)

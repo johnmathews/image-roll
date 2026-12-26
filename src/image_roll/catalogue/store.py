@@ -365,6 +365,15 @@ class FoundShot:
     stages: frozenset[Stage]
 
 
+@dataclass(frozen=True, slots=True)
+class KeptRaw:
+    """The RAW file of a kept shot, by what it takes to find the rest."""
+
+    roll: str
+    shot_id: int
+    sha256: str
+
+
 #: The one query behind :meth:`Catalogue.search_shots`. ``{where}`` is built from a
 #: :class:`ShotMatch` and holds only placeholders for its values.
 _SEARCH_SHOTS = """
@@ -866,6 +875,28 @@ class Catalogue:
         return [
             _found_shot(row) for row in self._select(_SEARCH_SHOTS.format(where=where), parameters)
         ]
+
+    def kept_raws(self) -> list[KeptRaw]:
+        """The RAW file of every kept shot of the rolls under review, in one query.
+
+        The newest roll comes first, and a roll's shots in the contact sheet's order, as in
+        :meth:`search_shots`. A shot with two RAW files counts with the first, which is the one
+        the Edit view opens.
+        """
+        states = sorted(state.value for state in REVIEWABLE_ROLL_STATES)
+        rows = self._select(
+            "SELECT rolls.name AS roll, s.id, f.sha256 FROM shots AS s "
+            "JOIN rolls ON rolls.id = s.roll_id "
+            "JOIN files AS f ON f.id = (SELECT min(id) FROM files "
+            "WHERE files.shot_id = s.id AND files.kind = ?) "
+            "LEFT JOIN analysis_shots AS a ON a.shot_id = s.id "
+            "LEFT JOIN analysis_groups AS g ON g.id = a.group_id "
+            f"WHERE s.decision = ? AND rolls.state IN ({', '.join('?' * len(states))}) "
+            "ORDER BY s.roll_id DESC, g.position IS NULL, g.position, a.rank IS NULL, a.rank, "
+            "a.position, s.capture_time IS NULL, s.capture_time, s.key",
+            [FileKind.RAW.value, Decision.KEEP.value, *states],
+        )
+        return [KeptRaw(row["roll"], row["id"], row["sha256"]) for row in rows]
 
     def list_files(
         self, *, roll_id: int | None = None, shot_id: int | None = None

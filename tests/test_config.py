@@ -21,6 +21,7 @@ from image_roll.config import (
     ENV_LOGIN_USER,
     ENV_MODELS_DIR,
     ENV_PHOTOS_ROOT,
+    ENV_PREPARE_AHEAD,
     ENV_SESSION_SECRET,
     Settings,
 )
@@ -310,6 +311,23 @@ def test_a_debug_setting_that_is_neither_is_refused(tmp_path: Path) -> None:
     assert "'maybe'" in caught.value.message
     assert caught.value.hint is not None
     assert f"{ENV_DEBUG}=1" in caught.value.hint
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"), [(None, True), ("", True), ("1", True), ("0", False), ("off", False)]
+)
+def test_kept_photos_are_prepared_ahead_of_time_unless_it_is_turned_off(
+    tmp_path: Path, value: str | None, expected: bool
+) -> None:
+    given = {} if value is None else {ENV_PREPARE_AHEAD: value}
+    settings = Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), **given})
+    assert settings.prepare_ahead is expected
+
+
+def test_a_switch_that_is_on_by_itself_says_how_to_turn_it_off(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError) as caught:
+        Settings.from_env({ENV_PHOTOS_ROOT: str(tmp_path), ENV_PREPARE_AHEAD: "never"})
+    assert f"{ENV_PREPARE_AHEAD}=0" in (caught.value.hint or "")
 
 
 @pytest.mark.parametrize(
