@@ -429,7 +429,7 @@ One row per signal per analysed shot, so a re-rank needs no image.
 3. The old roll retires in the same transaction because its events name the shots that moved. While they exist, the new roll could be neither retired nor removed.
 4. The shots and files keep their ids. The analysis results go, because a group can hold kept shots too.
 5. It refuses, with `RollNotReturnableError` and nothing changed, a roll that is not `closed`, one with nothing at `set_aside` and one with a file at `deleted`. `check_returnable(roll_id)` raises the same and changes nothing. A name that a roll has or had raises `DuplicateRollError`.
-6. `brought_back_as(name)` returns the live roll that holds what came from the roll `name`, or `None`. The command reads it to finish a run that stopped.
+6. `brought_back_as(name)` returns the live roll that holds what came from the roll `name`, or `None`. The command reads it to finish a run that stopped. `brought_back_from(roll_id)` answers the other way round, with the old roll's name.
 7. The store touches no file on disk, and the schema did not change.
 
 ## 12. Files not in Immich

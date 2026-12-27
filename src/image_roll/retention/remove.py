@@ -22,6 +22,7 @@ from image_roll.catalogue.models import Decision, RetiredRoll, Roll
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.ingest.run import still_set_aside
 from image_roll.preview_cache import drop_roll, what_was_left
 
 #: Who the event log names for a removal.
@@ -29,7 +30,7 @@ ACTOR = "remove-roll"
 
 
 class RollBusyError(ImageRollError):
-    """A promote of the roll is running, so the roll is not removed now."""
+    """Another step of the roll is not finished, so the roll is not removed now."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,11 +64,12 @@ def plan_removal(catalogue: Catalogue, settings: Settings, roll_name: str) -> Re
     """What removing the roll named ``roll_name`` would do. Changes nothing.
 
     Raises :class:`~image_roll.catalogue.store.RollNotRemovableError` for a roll
-    that is past review, and
+    that is past review, :class:`RollBusyError` for one whose bring-back stopped half way, and
     :class:`~image_roll.catalogue.store.UnknownRollError` for an unknown one.
     """
     roll = catalogue.get_roll(roll_name)
     catalogue.check_removable(roll.id)
+    _check_not_coming_back(catalogue, settings, roll)
     shots = catalogue.list_shots(roll.id)
     return RemovalPlan(
         roll=roll,
@@ -88,6 +90,7 @@ def remove_roll(catalogue: Catalogue, settings: Settings, roll_name: str) -> Rem
     in the result: the cache is no record of anything.
     """
     roll = catalogue.get_roll(roll_name)
+    _check_not_coming_back(catalogue, settings, roll)
     folder = _folder(settings, roll.name)
     with _promote_lock(settings, roll):
         record = catalogue.remove_roll(roll.id, actor=ACTOR)
@@ -98,6 +101,19 @@ def remove_roll(catalogue: Catalogue, settings: Settings, roll_name: str) -> Rem
         previews_removed=dropped.removed,
         previews_left=what_was_left(dropped, roll.name),
     )
+
+
+def _check_not_coming_back(catalogue: Catalogue, settings: Settings, roll: Roll) -> None:
+    """Refuse a roll whose folder still waits in ``_rejected/``: with its rows gone, nothing
+    would say whose photos those are."""
+    waiting = still_set_aside(settings, catalogue, roll)
+    if waiting is not None:
+        raise RollBusyError(
+            f"Couldn't remove roll {roll.name!r}: it was being brought back from roll "
+            f"{waiting.name!r}, and its photos are still in {waiting}. Nothing was removed.",
+            hint=f"Finish that first: image-roll bring-back {waiting.name}. Then run: "
+            f"image-roll remove-roll {roll.name}",
+        )
 
 
 @contextlib.contextmanager

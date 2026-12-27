@@ -55,12 +55,7 @@ from image_roll.catalogue.models import (
     Stage,
 )
 from image_roll.catalogue.shots import group_into_shots, place_of, sidecar_place
-from image_roll.catalogue.store import (
-    ROLL_BROUGHT_BACK,
-    Catalogue,
-    CataloguedCopy,
-    DuplicateRollError,
-)
+from image_roll.catalogue.store import Catalogue, CataloguedCopy, DuplicateRollError
 from image_roll.config import ENV_CATALOGUE_DB, Settings
 from image_roll.ingest.copy import (
     UNFINISHED_SUFFIX,
@@ -544,9 +539,9 @@ def _finish_interrupted(
             if _close_stopped(settings, catalogue, roll):
                 warnings.append(_close_unfinished(roll.name))
                 continue
-            old = _coming_back_from(settings, catalogue, roll)
-            if old is not None:
-                warnings.append(_bring_back_unfinished(roll.name, old))
+            waiting = still_set_aside(settings, catalogue, roll)
+            if waiting is not None:
+                warnings.append(_bring_back_unfinished(roll.name, waiting.name))
                 continue
             # Catalogued, and its folder is in neither place. Until a roll is closed its
             # files stay in the inbox, so the dataset has lost them.
@@ -599,16 +594,16 @@ def _close_unfinished(name: str) -> str:
     )
 
 
-def _coming_back_from(settings: Settings, catalogue: Catalogue, roll: Roll) -> str | None:
-    """The closed roll whose folder this roll without an inbox folder still waits for.
-
-    ``image-roll bring-back`` writes the new roll before it moves the old one's folder.
-    """
-    for event in catalogue.events(roll_id=roll.id):
-        if event.action == ROLL_BROUGHT_BACK:
-            old = str(event.detail["from"])
-            return old if (settings.rejected / old).is_dir() else None
-    return None
+def still_set_aside(settings: Settings, catalogue: Catalogue, roll: Roll) -> Path | None:
+    """The folder under ``_rejected/`` that holds this roll's photos, when its
+    ``image-roll bring-back`` stopped half way: it writes the new roll before it moves the
+    old one's folder. The folder's name is the old roll's."""
+    if os.path.lexists(settings.inbox / roll.name):
+        return None
+    old = catalogue.brought_back_from(roll.id)
+    if old is None or not (settings.rejected / old).is_dir():
+        return None
+    return settings.rejected / old
 
 
 def _bring_back_unfinished(name: str, old: str) -> str:
@@ -884,7 +879,11 @@ def _split_duplicates(
         ):
             fresh.append(file)
     if missing:
-        raise _missing_copies(source, settings, missing, after_copy=after_copy)
+        roll = next((lost.roll for lost in missing if not lost.kept), None)
+        waiting = (
+            None if roll is None else still_set_aside(settings, catalogue, catalogue.get_roll(roll))
+        )
+        raise _missing_copies(source, settings, missing, waiting, after_copy=after_copy)
     fresh.sort(key=lambda file: file.rel_path)
     duplicates.sort(key=lambda duplicate: duplicate.rel_path)
     return fresh, duplicates
@@ -990,8 +989,14 @@ def _is_file_of_size(path: Path, size: int) -> bool:
 
 
 def _missing_copies(
-    source: Path, settings: Settings, missing: Sequence[_Lost], *, after_copy: bool = False
+    source: Path,
+    settings: Settings,
+    missing: Sequence[_Lost],
+    waiting: Path | None,
+    *,
+    after_copy: bool = False,
 ) -> MissingCopyError:
+    """``waiting`` is where the first roll's files are when its bring-back stopped half way."""
     rolls = sorted({lost.roll for lost in missing})
     one = len(missing) == 1
     named = [
@@ -1003,7 +1008,10 @@ def _missing_copies(
     if in_roll:
         roll = in_roll[0].roll
         steps.append(
-            f"Restore {settings.inbox / roll} from a snapshot or a backup. If a folder under "
+            f"The files of roll {roll} are safe in {waiting}: it was being brought back. To "
+            f"finish that, run: image-roll bring-back {waiting.name}."
+            if waiting is not None
+            else f"Restore {settings.inbox / roll} from a snapshot or a backup. If a folder under "
             f"{settings.incoming} holds the roll's files instead, rename it to "
             f"{settings.incoming / roll}."
         )

@@ -170,8 +170,8 @@ def _coming_back(plan: BringBackPlan) -> list[str]:
     what = f"{_count(plan.shots, 'shot')}, {_count(plan.files, 'file')}"
     if plan.unfinished is not None:
         return [
-            f"An earlier run made roll {plan.unfinished.name!r} from {plan.old_name!r} ({what}) "
-            "and stopped before it moved the folder. This run moves it."
+            f"An earlier run made roll {plan.unfinished.name!r} from {plan.old_name!r} ({what}). "
+            "This run does what that one left."
         ]
     return [
         f"Roll {plan.old_name!r} did not keep {what}. They become a new roll with nothing decided.",

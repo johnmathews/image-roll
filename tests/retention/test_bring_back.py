@@ -8,7 +8,10 @@ a run that stops half way is finished by the next one.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 
@@ -38,11 +41,16 @@ from image_roll.catalogue.store import (
 )
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.ingest.errors import MissingCopyError
 from image_roll.ingest.run import ingest
+from image_roll.promote.promote import promote_roll
 from image_roll.retention import bring_back as module
 from image_roll.retention import cli as retention_cli
 from image_roll.retention import sweep as sweep_module
 from image_roll.retention.bring_back import ACTOR, BringBackError, bring_back
+from image_roll.retention.remove import RollBusyError, plan_removal, remove_roll
+from image_roll.upload.archive import library_lock
+from image_roll.upload.close import CloseError, close_roll
 from tests.ingest.support import finish_roll
 from tests.promote.rolls import (
     OTHER,
@@ -331,9 +339,194 @@ def test_a_run_that_stops_before_the_folder_moves_is_finished_by_the_next(
     assert "An earlier run" in capsys.readouterr().out
     assert tree(settings.inbox / NEW) == aside
     assert not (settings.rejected / OLD).exists()
-    with pytest.raises(BringBackError, match="already brought back") as caught:
+
+
+@pytest.fixture
+def half_way(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """A bring-back that died after the catalogue's change. Returns the folder that waits."""
+    closed_roll(OLD)
+
+    def crash(*_: object) -> None:
+        raise Crash
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "_move_back", crash)
+        with pytest.raises(Crash):
+            bring_back(catalogue, settings, OLD)
+    return settings.rejected / OLD
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_the_sweep_says_that_a_folder_that_waits_holds_the_only_copies(
+    settings: Settings, catalogue: Catalogue, half_way: Path, dry_run: bool
+) -> None:
+    before = tree(half_way)
+
+    lines = sweep_module.report(sweep_module.sweep(catalogue, settings, dry_run=dry_run))
+
+    (said,) = [line for line in lines if str(half_way) in line]
+    assert NEW in said and f"image-roll bring-back {OLD}" in said and "Leave them" in said
+    assert "remove" not in said
+    assert tree(half_way) == before
+
+
+def test_a_roll_whose_folder_waits_is_not_removed(
+    settings: Settings, catalogue: Catalogue, half_way: Path
+) -> None:
+    for attempt in (plan_removal, remove_roll):
+        with pytest.raises(RollBusyError) as caught:
+            attempt(catalogue, settings, NEW)
+        assert caught.value.hint and f"image-roll bring-back {OLD}" in caught.value.hint
+    assert catalogue.get_roll(NEW).state is RollState.INGESTED
+
+    bring_back(catalogue, settings, OLD)
+    assert remove_roll(catalogue, settings, NEW).folder == settings.inbox / NEW
+
+
+def test_a_roll_approved_while_its_folder_waited_is_finished_and_closes(
+    settings: Settings, catalogue: Catalogue, half_way: Path
+) -> None:
+    before = tree(half_way)
+    promote_roll(catalogue, settings, NEW, keep_nothing=True)
+    with pytest.raises(CloseError):
+        close_roll(catalogue, settings, NEW)
+
+    bring_back(catalogue, settings, OLD)
+    close_roll(catalogue, settings, NEW)
+
+    assert tree(settings.rejected / NEW) == before
+    with pytest.raises(BringBackError, match="already brought back"):
         bring_back(catalogue, settings, OLD)
-    assert NEW in caught.value.message
+
+
+def test_a_card_whose_photos_wait_is_told_how_to_finish(
+    settings: Settings, catalogue: Catalogue, card: Card, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ingest(card.root, settings, reader=card.metadata_reader)
+    (roll,) = catalogue.list_rolls()
+    finish_roll(settings, roll.name, not_kept=(catalogue.list_shots(roll.id)[0].key,))
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "_move_back", lambda *_: (_ for _ in ()).throw(Crash()))
+        with pytest.raises(Crash):
+            bring_back(catalogue, settings, roll.name)
+
+    with pytest.raises(MissingCopyError) as caught:
+        ingest(card.root, settings, reader=card.metadata_reader)
+
+    assert caught.value.hint and f"image-roll bring-back {roll.name}" in caught.value.hint
+    assert "snapshot" not in caught.value.hint
+
+
+def test_a_folder_that_changed_while_it_waited_is_not_moved(
+    settings: Settings, catalogue: Catalogue, half_way: Path
+) -> None:
+    (half_way / "stranger.txt").write_bytes(b"not ours")
+
+    with pytest.raises(BringBackError, match="is not one of the roll's files"):
+        bring_back(catalogue, settings, OLD)
+
+    assert half_way.is_dir() and not (settings.inbox / NEW).exists()
+
+
+def test_a_run_that_stops_after_the_move_is_tidied_by_the_next(
+    settings: Settings,
+    catalogue: Catalogue,
+    closed_roll: MakeRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed_roll(OLD)
+
+    def crash(_: Path) -> bool:
+        raise Crash
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "make_read_only", crash)
+        with pytest.raises(Crash):
+            bring_back(catalogue, settings, OLD)
+    preview = cache_path(settings, OLD, "a" * 64, ProxySize.PREVIEW)
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    preview.write_bytes(b"jpeg")
+
+    for _ in range(2):
+        done = bring_back(catalogue, settings, OLD)
+        assert done.roll.name == NEW
+        assert not any(mode & 0o222 for mode, _, _ in snapshot(done.folder).values())
+        assert not preview.exists()
+
+
+@pytest.mark.parametrize("stops_at", ["_log_stage", "_retire"])
+def test_a_failure_inside_the_catalogues_change_leaves_the_old_roll_whole(
+    settings: Settings,
+    catalogue: Catalogue,
+    closed_roll: MakeRoll,
+    monkeypatch: pytest.MonkeyPatch,
+    stops_at: str,
+) -> None:
+    built = closed_roll(OLD)
+    before = "\n".join(catalogue._connection.iterdump())
+
+    def crash(*_: object, **__: object) -> None:
+        raise Crash
+
+    with monkeypatch.context() as patch:
+        patch.setattr(catalogue, stops_at, crash)
+        with pytest.raises(Crash):
+            bring_back(catalogue, settings, OLD)
+
+    assert "\n".join(catalogue._connection.iterdump()) == before
+    assert catalogue.get_roll(OLD).id == built.roll.id
+    assert set(tree(settings.rejected / OLD)) == set(NOT_KEPT_PATHS)
+
+
+def test_it_waits_for_a_sweep_and_then_looks_again(
+    settings: Settings,
+    catalogue: Catalogue,
+    closed_roll: MakeRoll,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sweep that held the lock deleted the photos: what was true before it is not now."""
+    closed_roll(OLD)
+    after_the_retention(clock)
+    real = library_lock
+
+    @contextlib.contextmanager
+    def after_a_sweep(used: Settings) -> Iterator[None]:
+        sweep_module.sweep(catalogue, used)
+        with real(used):
+            yield
+
+    monkeypatch.setattr(module, "library_lock", after_a_sweep)
+
+    with pytest.raises(UnknownRollError):
+        bring_back(catalogue, settings, OLD)
+
+    assert catalogue.list_rolls() == []
+
+
+def test_the_folder_moves_only_while_the_lock_is_held(
+    settings: Settings,
+    catalogue: Catalogue,
+    closed_roll: MakeRoll,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed_roll(OLD)
+    real = module._move_back
+    refused: list[bool] = []
+
+    def moves(aside: Path, final: Path, name: str) -> None:
+        with settings.archive_lock.open("w") as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                refused.append(True)
+        real(aside, final, name)
+
+    monkeypatch.setattr(module, "_move_back", moves)
+    bring_back(catalogue, settings, OLD)
+    assert refused == [True]
 
 
 def test_a_folder_that_cannot_move_is_named_and_the_command_finishes_it_later(

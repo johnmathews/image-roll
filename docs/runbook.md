@@ -476,10 +476,20 @@ A shot is not kept when it was not marked keep at the approval, whether it was p
 
 ```bash
 sudo systemctl disable --now image-roll-sweep.timer    # only when the 14 days are nearly over
+```
+
+```bash
 sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; exec /opt/image-roll/bin/image-roll bring-back <roll>'
+```
+
+It checks the folder, says what comes back and asks. **Go on only when it printed "Brought back":**
+
+```bash
 sudo image-roll-analyse <new roll>                     # the previews; the command printed the name
 sudo systemctl enable --now image-roll-sweep.timer     # when it was stopped above
 ```
+
+The timer runs a missed sweep at once. When the command refused, that sweep deletes the files if their 14 days are over: solve what it named first.
 
 The photos not kept become a new roll with nothing decided. The kept ones stay in Immich and in `library/`. If the command stops half way, run it again: no sweep deletes a file meanwhile ([promote-upload.md](promote-upload.md) §18).
 
@@ -507,7 +517,7 @@ sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; /opt/image-r
 2. **"Its checksum differs" or a different size.** The file under `_rejected/` is not the file that was set aside: it was edited or replaced. Look at it. Move it out of `_rejected/` to keep it or remove it by hand. The next sweep records it as gone.
 3. **"A symbolic link stands in place".** The sweep deletes neither a link nor what it leads to. Look where it leads, then remove the link by hand.
 4. **"could not be removed".** The service user cannot write to the file's folder. Fix the owner or the mode of `_rejected/<roll>/` and run the sweep again.
-5. **"Not deleted: ... holds entries the catalogue does not list".** Something is in `_rejected/` that image-roll did not put there, or that the close reported as unlisted. The sweep never deletes it and names it on every run. Move it away or remove it by hand. The folder goes with the next sweep once it is empty.
+5. **"Not deleted: ... holds entries the catalogue does not list".** Something is in `_rejected/` that image-roll did not put there, or that the close reported as unlisted. The sweep never deletes it and names it on every run. Move it away or remove it by hand. The folder goes with the next sweep once it is empty. When the line says **"holds the only copies of roll ..."**, leave it there and run the `bring-back` it names (§7.4).
 6. **"the clock reads ... earlier than the newest time".** Nothing was deleted. Fix the clock (§5.1 item 4) and run the sweep again. If the clock was wrong earlier and is right now, the newest event carries a time in the future: wait until that time has passed.
 7. **"there is no catalogue at" or "the folder that holds set-aside files ... does not exist".** The dataset is not mounted, or the settings name another place. Nothing was changed. Mount it and run the sweep again. "**... could not be read (Stale file handle)**" is the same cause on an NFS mount whose dataset went away under it: check on the NAS that the dataset is mounted, then remount the share on the guest and run the sweep again.
 8. **"Roll ...: N files are due, and the roll's folder ... does not exist".** Nothing was recorded for that roll. First check that the dataset is mounted: `findmnt <root>` and `ls <root>/library`. When it was not, mount it and run the sweep again. When it is mounted, the folder was removed by hand with its files. Put the empty folder back to say so, and the sweep records the files as gone and retires the roll:

@@ -1613,6 +1613,15 @@ class Catalogue:
         )
         return _roll(rows[0]) if rows else None
 
+    def brought_back_from(self, roll_id: int) -> str | None:
+        """The name of the closed roll this roll was made from, if it was brought back."""
+        rows = self._select(
+            "SELECT json_extract(detail, '$.from') AS name FROM events "
+            "WHERE roll_id = ? AND action = ?",
+            (roll_id, ROLL_BROUGHT_BACK),
+        )
+        return str(rows[0]["name"]) if rows else None
+
     def _returnable_files(self, roll: Roll) -> list[FileRecord]:
         """The roll's set-aside files, when the roll may be brought back."""
         why = f"Couldn't bring back roll {roll.name!r}: "

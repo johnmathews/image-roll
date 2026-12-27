@@ -50,7 +50,7 @@ class BringBackPlan:
     files: int
     #: The shots that were kept. They stay where they are.
     kept: int
-    #: The new roll, when an earlier run stopped before it moved the folder.
+    #: The new roll, when an earlier run made it. This run does what is left.
     unfinished: Roll | None = None
 
 
@@ -76,14 +76,19 @@ def plan_bring_back(catalogue: Catalogue, settings: Settings, roll_name: str) ->
     aside = set_aside_folder(settings, roll_name)
     new = catalogue.brought_back_as(roll_name)
     if new is not None:
-        if new.state not in REVIEWABLE_ROLL_STATES or not os.path.lexists(aside):
+        # A roll that was approved while its folder waited needs the folder to go on.
+        moved = not os.path.lexists(aside)
+        if moved and not (
+            new.state in REVIEWABLE_ROLL_STATES and (settings.inbox / new.name).is_dir()
+        ):
             raise BringBackError(
                 f"Roll {roll_name!r} was already brought back, as roll {new.name!r}. Nothing "
                 "was changed.",
                 hint=f"Open {new.name} in the app.",
             )
         files = catalogue.list_files(roll_id=new.id)
-        _check_folders(settings, roll_name, aside, files)
+        if not moved:
+            _check_folders(settings, roll_name, aside, files)
         return BringBackPlan(roll_name, _shots(files), len(files), kept=0, unfinished=new)
     old = catalogue.get_roll(roll_name)
     catalogue.check_returnable(old.id)
@@ -108,14 +113,16 @@ def bring_back(catalogue: Catalogue, settings: Settings, roll_name: str) -> Brou
             name = next_roll_name(_COUNTER.sub("", old.name) + "_", settings, catalogue)
             new = catalogue.bring_back_roll(old.id, name, actor=ACTOR)
         final = settings.inbox / new.name
-        _move_back(set_aside_folder(settings, roll_name), final, roll_name)
-    warnings: list[str] = []
-    if not make_read_only(final):
-        warnings.append(
-            f"{final} could not be made read-only: the filesystem refused or ignored the "
-            "permission change. Its files are complete."
-        )
-    left = what_was_left(drop_roll(settings, roll_name), roll_name)
+        aside = set_aside_folder(settings, roll_name)
+        if os.path.lexists(aside):
+            _move_back(aside, final, roll_name)
+        warnings: list[str] = []
+        if not make_read_only(final):
+            warnings.append(
+                f"{final} could not be made read-only: the filesystem refused or ignored the "
+                "permission change. Its files are complete."
+            )
+        left = what_was_left(drop_roll(settings, roll_name), roll_name)
     if left is not None:
         warnings.append(left)
     return BroughtBack(new, final, plan.shots, plan.files, tuple(warnings))

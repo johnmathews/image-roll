@@ -615,6 +615,7 @@ The rules above every other:
 | something that is no regular file in place of a due file | the same |
 | a due file that cannot be removed (permissions) | the same. The other files still go |
 | a catalogue path that would leave the roll's folder (`..`, an absolute path) | looks for nothing, lists the file, exits 1 |
+| the folder of a roll whose `bring-back` stopped half way (§18) | never deletes it. Names the new roll and the command that finishes it |
 | a file under `_rejected/<roll>/` that is not at stage `rejected` or `set_aside` for that roll | never deletes it. Names its folder and the file on every run ("Not deleted"). The folder stays |
 | a folder in `_rejected/` that belongs to no roll in the catalogue | the same |
 | a set-aside file whose 14 days are not up | keeps it and says when it is due ("Kept") |
@@ -782,11 +783,11 @@ So the photo is made in strips of 512 rows: the tones in place, and the shape st
 | --- | --- | --- |
 | 1 | Take the lock of the archive, the close and the sweep (§13.4 item 4) | nothing changed |
 | 2 | Check that the roll is `closed`, has files at `set_aside` and none at `deleted`. Check that `_rejected/<old>/` holds exactly those files, by name and size, and is on the inbox's file system | nothing changed |
-| 3 | `Catalogue.bring_back_roll`: one transaction | the new roll in the catalogue and the folder still in `_rejected/`. No sweep selects its files, and an ingest names the command that finishes it |
+| 3 | `Catalogue.bring_back_roll`: one transaction | the new roll in the catalogue and the folder still in `_rejected/`. No sweep selects its files. The sweep, an ingest and `remove-roll`, which refuses the roll, name the command that finishes it |
 | 4 | Rename `_rejected/<old>/` to `00_inbox/<new>/` | the roll complete, and still writable |
 | 5 | Make the folder read-only, and drop the old roll's cached previews | done |
 
-4. **Run the same command again after a stop at step 3.** It finds the new roll by the old name, checks the folder as in step 2 and goes on with step 4.
+4. **Run the same command again after a stop at step 3 or 4.** It finds the new roll by the old name and does what is left, also when that roll was approved meanwhile. A folder that has not moved is checked as in step 2.
 5. It copies, changes and deletes no file. Checksums are not read: promote reads every kept file against its checksum before an upload (§2).
 6. A roll of which the sweep has deleted a file is refused. What is left is rescued by hand.
 7. The new roll has no previews yet: `image-roll analyse <new>`. From there on it is like any other roll, and its 14 days begin when it is closed.
