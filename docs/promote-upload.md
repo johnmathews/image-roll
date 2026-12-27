@@ -787,7 +787,7 @@ So the photo is made in strips of 512 rows: the tones in place, and the shape st
 | 4 | Rename `_rejected/<old>/` to `00_inbox/<new>/` | the roll complete, and still writable |
 | 5 | Make the folder read-only, and drop the old roll's cached previews | done |
 
-4. **Run the same command again after a stop at step 3 or 4.** It finds the new roll by the old name and does what is left, also when that roll was approved meanwhile. A folder that has not moved is checked as in step 2.
+4. **Run the same command again after a stop at step 3 or 4.** It finds the new roll by the old name and does what is left, also when that roll was approved meanwhile. The folder is checked as in step 2, wherever it is.
 5. It copies, changes and deletes no file. Checksums are not read: promote reads every kept file against its checksum before an upload (§2).
 6. A roll of which the sweep has deleted a file is refused. What is left is rescued by hand.
 7. The new roll has no previews yet: `image-roll analyse <new>`. From there on it is like any other roll, and its 14 days begin when it is closed.

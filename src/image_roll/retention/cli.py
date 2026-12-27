@@ -13,7 +13,7 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
-from image_roll.catalogue.models import REJECT_RETENTION
+from image_roll.catalogue.models import REJECT_RETENTION, REVIEWABLE_ROLL_STATES
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_CATALOGUE_DB, Settings
 from image_roll.errors import ImageRollError
@@ -184,6 +184,15 @@ def _coming_back(plan: BringBackPlan) -> list[str]:
 
 
 def _came_back(plan: BringBackPlan, done: BroughtBack) -> list[str]:
+    if done.roll.state not in REVIEWABLE_ROLL_STATES:
+        return [
+            f"Moved the files of roll {done.roll.name!r} to {done.folder}. The roll was approved "
+            f"while they waited (it is {done.roll.state}), so what it did not keep is set aside "
+            "again when it closes, and deleted "
+            f"{REJECT_RETENTION.days} days later.",
+            f"To review them, wait until it is closed, then run: image-roll bring-back "
+            f"{done.roll.name}",
+        ]
     return [
         f"Brought back {_count(done.shots, 'shot')} ({_count(done.files, 'file')}) of roll "
         f"{plan.old_name!r} as roll {done.roll.name!r}. Its files are in {done.folder}, and the "

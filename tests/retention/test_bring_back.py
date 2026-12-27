@@ -11,6 +11,7 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import shutil
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
@@ -385,15 +386,78 @@ def test_a_roll_whose_folder_waits_is_not_removed(
     assert remove_roll(catalogue, settings, NEW).folder == settings.inbox / NEW
 
 
-def test_a_roll_approved_while_its_folder_waited_is_finished_and_closes(
+def test_a_folder_put_at_the_new_place_hides_nothing(
     settings: Settings, catalogue: Catalogue, half_way: Path
+) -> None:
+    (settings.inbox / NEW).mkdir()
+
+    lines = sweep_module.report(sweep_module.sweep(catalogue, settings))
+
+    assert any("only copies" in line and str(half_way) in line for line in lines)
+    with pytest.raises(RollBusyError):
+        remove_roll(catalogue, settings, NEW)
+
+
+def test_a_folder_that_was_moved_away_by_hand_is_not_reported_as_back(
+    settings: Settings, catalogue: Catalogue, half_way: Path
+) -> None:
+    half_way.rename(settings.photos_root / "elsewhere")
+    with pytest.raises(BringBackError, match="is not there"):
+        bring_back(catalogue, settings, OLD)
+    (settings.inbox / NEW).mkdir()
+    with pytest.raises(BringBackError, match="is missing"):
+        bring_back(catalogue, settings, OLD)
+
+
+def test_an_old_folder_put_back_later_is_not_taken_for_a_roll_that_closed(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll
+) -> None:
+    """Somebody restores ``_rejected/<old>`` from a snapshot after the new roll had closed."""
+    closed_roll(OLD)
+    bring_back(catalogue, settings, OLD)
+    finish_roll(settings, NEW, not_kept=EVERY_SHOT)
+    restored = settings.rejected / OLD
+    shutil.copytree(settings.rejected / NEW, restored)
+    before = tree(restored)
+
+    with pytest.raises(BringBackError, match="already brought back"):
+        bring_back(catalogue, settings, OLD)
+    lines = sweep_module.report(sweep_module.sweep(catalogue, settings))
+
+    assert not any("only copies" in line for line in lines)
+    assert tree(restored) == before and not (settings.inbox / NEW).exists()
+
+
+@pytest.mark.parametrize("stray", [False, True])
+def test_the_close_offers_the_command_only_when_it_would_work(
+    settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll, stray: bool
+) -> None:
+    closed_roll(OLD, close=False)
+    if stray:
+        (settings.inbox / OLD).chmod(0o755)
+        (settings.inbox / OLD / "stranger.txt").write_bytes(b"not ours")
+
+    message = close_roll(catalogue, settings, OLD).message
+
+    assert (f"image-roll bring-back {OLD}" in message) is not stray
+    assert ("copy it out" in message) is stray
+
+
+def test_a_roll_approved_while_its_folder_waited_is_finished_and_closes(
+    settings: Settings,
+    catalogue: Catalogue,
+    half_way: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     before = tree(half_way)
     promote_roll(catalogue, settings, NEW, keep_nothing=True)
     with pytest.raises(CloseError):
         close_roll(catalogue, settings, NEW)
 
-    bring_back(catalogue, settings, OLD)
+    assert run(["bring-back", OLD, "--yes"], settings) == 0
+    said = capsys.readouterr().out
+    assert "no longer deletes" not in said and "analyse" not in said
+    assert f"image-roll bring-back {NEW}" in said
     close_roll(catalogue, settings, NEW)
 
     assert tree(settings.rejected / NEW) == before

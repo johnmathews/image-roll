@@ -597,13 +597,17 @@ def _close_unfinished(name: str) -> str:
 def still_set_aside(settings: Settings, catalogue: Catalogue, roll: Roll) -> Path | None:
     """The folder under ``_rejected/`` that holds this roll's photos, when its
     ``image-roll bring-back`` stopped half way: it writes the new roll before it moves the
-    old one's folder. The folder's name is the old roll's."""
-    if os.path.lexists(settings.inbox / roll.name):
-        return None
+    old one's folder. The folder's name is the old roll's.
+
+    A folder that somebody put at the new roll's place in the inbox changes nothing. Once a
+    file of the roll is past ``rejected``, the roll had its folder, and one under the old
+    name is something else.
+    """
     old = catalogue.brought_back_from(roll.id)
     if old is None or not (settings.rejected / old).is_dir():
         return None
-    return settings.rejected / old
+    stages = {record.stage for record in catalogue.list_files(roll_id=roll.id)}
+    return settings.rejected / old if stages <= {Stage.INBOX, Stage.REJECTED} else None
 
 
 def _bring_back_unfinished(name: str, old: str) -> str:

@@ -24,7 +24,13 @@ from image_roll.catalogue.models import REVIEWABLE_ROLL_STATES, FileRecord, Roll
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
-from image_roll.ingest.run import differences, flush_folder, make_read_only, next_roll_name
+from image_roll.ingest.run import (
+    differences,
+    flush_folder,
+    make_read_only,
+    next_roll_name,
+    still_set_aside,
+)
 from image_roll.preview_cache import drop_roll, what_was_left
 from image_roll.upload.archive import library_lock
 from image_roll.upload.close import set_aside_folder
@@ -50,6 +56,8 @@ class BringBackPlan:
     files: int
     #: The shots that were kept. They stay where they are.
     kept: int
+    #: Where those files are now.
+    folder: Path
     #: The new roll, when an earlier run made it. This run does what is left.
     unfinished: Roll | None = None
 
@@ -77,25 +85,27 @@ def plan_bring_back(catalogue: Catalogue, settings: Settings, roll_name: str) ->
     new = catalogue.brought_back_as(roll_name)
     if new is not None:
         # A roll that was approved while its folder waited needs the folder to go on.
-        moved = not os.path.lexists(aside)
-        if moved and not (
-            new.state in REVIEWABLE_ROLL_STATES and (settings.inbox / new.name).is_dir()
-        ):
+        folder = still_set_aside(settings, catalogue, new)
+        if folder is None and new.state in REVIEWABLE_ROLL_STATES:
+            folder = settings.inbox / new.name
+        if folder is None:
             raise BringBackError(
                 f"Roll {roll_name!r} was already brought back, as roll {new.name!r}. Nothing "
                 "was changed.",
                 hint=f"Open {new.name} in the app.",
             )
         files = catalogue.list_files(roll_id=new.id)
-        if not moved:
-            _check_folders(settings, roll_name, aside, files)
-        return BringBackPlan(roll_name, _shots(files), len(files), kept=0, unfinished=new)
+        _check_folders(settings, roll_name, folder, files)
+        return BringBackPlan(
+            roll_name, _shots(files), len(files), kept=0, folder=folder, unfinished=new
+        )
     old = catalogue.get_roll(roll_name)
     catalogue.check_returnable(old.id)
     records = catalogue.list_files(roll_id=old.id)
     files = [record for record in records if record.stage is Stage.SET_ASIDE]
     _check_folders(settings, roll_name, aside, files)
-    return BringBackPlan(roll_name, _shots(files), len(files), _shots(records) - _shots(files))
+    kept = _shots(records) - _shots(files)
+    return BringBackPlan(roll_name, _shots(files), len(files), kept, aside)
 
 
 def bring_back(catalogue: Catalogue, settings: Settings, roll_name: str) -> BroughtBack:
@@ -113,9 +123,8 @@ def bring_back(catalogue: Catalogue, settings: Settings, roll_name: str) -> Brou
             name = next_roll_name(_COUNTER.sub("", old.name) + "_", settings, catalogue)
             new = catalogue.bring_back_roll(old.id, name, actor=ACTOR)
         final = settings.inbox / new.name
-        aside = set_aside_folder(settings, roll_name)
-        if os.path.lexists(aside):
-            _move_back(aside, final, roll_name)
+        if plan.folder != final:
+            _move_back(plan.folder, final, roll_name)
         warnings: list[str] = []
         if not make_read_only(final):
             warnings.append(
@@ -129,40 +138,40 @@ def bring_back(catalogue: Catalogue, settings: Settings, roll_name: str) -> Brou
 
 
 def _check_folders(
-    settings: Settings, roll_name: str, aside: Path, files: Sequence[FileRecord]
+    settings: Settings, roll_name: str, folder: Path, files: Sequence[FileRecord]
 ) -> None:
-    """Refuse unless ``aside`` holds exactly ``files`` and can be renamed into the inbox.
+    """Refuse unless ``folder`` holds exactly ``files`` and can be renamed into the inbox.
 
     Sizes are compared, as ingest does for a copy it knows. Promote reads every byte of a
     kept file against its checksum before anything is sent.
     """
     why = f"Couldn't bring back roll {roll_name!r}: "
-    if aside.is_symlink() or not aside.is_dir():
+    if folder.is_symlink() or not folder.is_dir():
         raise BringBackError(
-            f"{why}its folder {aside} is not there. Nothing was changed.",
+            f"{why}its folder {folder} is not there. Nothing was changed.",
             hint=f"Check that the dataset is mounted: findmnt {settings.photos_root}. If the "
             "folder was moved, put it back, then run the command again.",
         )
     try:
-        wrong = differences(aside, {record.rel_path: record.size for record in files})
-        one_disk = aside.stat().st_dev == settings.inbox.stat().st_dev
+        wrong = differences(folder, {record.rel_path: record.size for record in files})
+        one_disk = folder.stat().st_dev == settings.inbox.stat().st_dev
     except OSError as error:
         raise BringBackError(
-            f"{why}{aside} or {settings.inbox} could not be read "
+            f"{why}{folder} or {settings.inbox} could not be read "
             f"({error.strerror or error}). Nothing was changed.",
             hint="Check that the dataset is mounted and answers, then run the command again.",
         ) from error
     if wrong:
         more = f" and {len(wrong) - _NAMES_SHOWN} more" if len(wrong) > _NAMES_SHOWN else ""
         raise BringBackError(
-            f"{why}{aside} does not hold what the catalogue lists "
+            f"{why}{folder} does not hold what the catalogue lists "
             f"({', '.join(wrong[:_NAMES_SHOWN])}{more}). Nothing was changed.",
             hint="Put back what is missing from a snapshot of the dataset, or move out what "
             "does not belong, then run the command again.",
         )
     if not one_disk:
         raise BringBackError(
-            f"{why}{aside.parent} and {settings.inbox} are on two file systems, so the folder "
+            f"{why}{folder.parent} and {settings.inbox} are on two file systems, so the folder "
             "can't be moved in one step. Nothing was changed.",
             hint="Keep every pipeline folder on one dataset (docs/runbook.md §2).",
         )
