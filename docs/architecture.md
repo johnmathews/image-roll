@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-23 for §4 only, by listing every import and outbound call in `src/image_roll/`; the rest on 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
+**Status:** active. **Last updated:** 2026-12-27. **Last verified:** 2026-12-23 for §4 only, by listing every import and outbound call in `src/image_roll/`; the rest on 2026-12-14 ([test suite](../.github/workflows/ci.yml)). **Supersedes:** none. **Covers:** `src/image_roll/`.
 
 > Purpose
 >
@@ -46,7 +46,7 @@ Beside that line, `image-roll render` turns a roll's RAW files into 16-bit TIFFs
 | `image_roll.analysis` | previews, burst grouping, signals, scoring on the roll's sharpness scale, the model passes that run one model at a time, and the pinned model files with their fetch and their ONNX Runtime sessions | [analysis.md](analysis.md) |
 | `image_roll.promote` | copy kept shots to the outbox | [promote-upload.md](promote-upload.md) |
 | `image_roll.upload` | run immich-go, record the upload, archive the kept files into `library/`, and close the roll | [promote-upload.md](promote-upload.md) |
-| `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, and `remove-roll` | [promote-upload.md](promote-upload.md) §15 and §16 |
+| `image_roll.retention` | the daily sweep, which deletes set-aside files after 14 days and retires finished rolls, `remove-roll`, and `bring-back`, which puts the photos a closed roll did not keep under review again | [promote-upload.md](promote-upload.md) §15, §16 and §18 |
 | `image_roll.progress` | the progress files of running ingests, analyses and renders, and reading them for the app | [ingest.md](ingest.md) §9 |
 | `image_roll.render` | the recipe, running darktable on one RAW file, checking its TIFF, `image-roll render`, and the app's queue: the requests, the reduced picture, the kept photos ahead of time and `image-roll render-queue` | [render.md](render.md) |
 | `image_roll.finished` | the finished photos of edits: what an approval freezes, making them in the render queue, sending them after the upload, and `image-roll finish` | [promote-upload.md](promote-upload.md) §17 |
@@ -78,7 +78,7 @@ The list covers every module, the `cli.py` files included. It leaves out two imp
 2. `config` and `progress` import `errors` only. `heavy_work` imports `config` and `errors`.
 3. `catalogue` imports `config` and `errors`. `catalogue.store` builds on the models, `catalogue.db`, `catalogue.preferences`, `catalogue.look` and `catalogue.edit`.
 4. `ingest`, `analysis`, `promote` and `upload` import `catalogue`, `config` and `errors`, and they do not import each other. `ingest` and `analysis` also import `progress`. `ingest`, `promote`, `upload` and `retention` import `readback`. `analysis`, `upload` and `retention` import `preview_cache`, and `analysis` imports `originals` and `heavy_work`.
-5. `retention` runs after those four. Beside `catalogue`, `config` and `errors`, it imports the close and the library lock from `upload`, and the notification sender from `ingest`.
+5. `retention` runs after those four. Beside `catalogue`, `config` and `errors`, it imports the close and the library lock from `upload`, and from `ingest` the notification sender and the helpers for a roll's folder and name.
 6. `search` imports `config`, `errors`, `catalogue` and `analysis`. From `analysis` it takes the reasons a query can name, in `scoring`, `signals`, `composition`, `depth`, `detection` and `eyes`.
 7. `web` imports `analysis`, `promote`, `upload`, `search`, `progress`, `catalogue`, `config` and `errors`, and the demo login from `demo.login`. It reads the preset check's results through `presets.record`, `presets.files` and `presets.fitted`, and takes the pass mark, one word, the errors and "no change" from `lut`. From `edit` it takes the form of a LUT for a page, and what makes the photo with its edit. From `render` it takes the current recipe, the queue, the reduced picture's place, its size and what was measured with it, the camera's picture beside a RAW, the reasons, and the wake for a kept photo. It never runs darktable. It imports `preview_cache`. It does not import `ingest`, `retention` or `presets.check`.
 8. `demo` imports `ingest`, `analysis`, `promote`, `upload`, `progress`, `presets`, `render`, `lut`, `catalogue`, `config` and `errors`.

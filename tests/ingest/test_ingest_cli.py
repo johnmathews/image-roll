@@ -225,7 +225,7 @@ def test_the_summary_says_when_a_rerun_made_a_roll_read_only(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with monkeypatch.context() as patch:
-        patch.setattr(run_module, "_make_read_only", crash)
+        patch.setattr(run_module, "make_read_only", crash)
         with pytest.raises(Crash):
             run(["ingest", str(card.root)], dataset)
     capsys.readouterr()

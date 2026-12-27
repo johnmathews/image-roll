@@ -139,6 +139,7 @@ STAGE_CHANGED = "stage_changed"
 ROLL_STATE_CHANGED = "roll_state_changed"
 ROLL_RETIRED = "roll_retired"
 ROLL_REMOVED = "roll_removed"
+ROLL_BROUGHT_BACK = "roll_brought_back"
 PASSWORD_CHANGED = "password_changed"
 PASSWORD_FORGOTTEN = "password_forgotten"
 PREFERENCE_CHANGED = "preference_changed"
@@ -161,6 +162,7 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         ROLL_STATE_CHANGED,
         ROLL_RETIRED,
         ROLL_REMOVED,
+        ROLL_BROUGHT_BACK,
         PASSWORD_CHANGED,
         PASSWORD_FORGOTTEN,
         PREFERENCE_CHANGED,
@@ -250,6 +252,10 @@ class RollNotRetirableError(CatalogueError):
 
 class RollNotRemovableError(CatalogueError):
     """A roll that is past review, or that has a file at any stage but ``inbox``."""
+
+
+class RollNotReturnableError(CatalogueError):
+    """A roll that is not closed, or with nothing set aside, or with a file already deleted."""
 
 
 class NoEditPossibleError(CatalogueError):
@@ -503,21 +509,7 @@ class Catalogue:
         _check_new_roll(name, shots)
         files = [scanned for shot in shots for scanned in shot.files]
         with self._transaction():
-            if self._select("SELECT 1 FROM rolls WHERE name = ?", (name,)):
-                raise DuplicateRollError(
-                    f"Couldn't create roll {name!r}: a roll with that name is already in the "
-                    f"catalogue at {self._path}.",
-                    hint="Choose a name no roll has yet. Roll names end in a counter for "
-                    "this reason: use the next number.",
-                )
-            if self._select("SELECT 1 FROM retired_rolls WHERE name = ?", (name,)):
-                raise DuplicateRollError(
-                    f"Couldn't create roll {name!r}: a roll with that name has finished and "
-                    f"been retired from the catalogue at {self._path}, and a retired roll's "
-                    "name is never used again.",
-                    hint="Choose a name no roll has had. Roll names end in a counter for "
-                    "this reason: use the next number.",
-                )
+            self._require_free_name(name)
             once = [scanned for scanned in files if scanned.kind is not FileKind.SIDECAR]
             catalogued = self.catalogued_copies(scanned.sha256 for scanned in once)
             for scanned in once:
@@ -594,6 +586,24 @@ class Catalogue:
         return Roll(
             id=roll_id, name=name, source=source, state=RollState.INGESTED, created_at=created_at
         )
+
+    def _require_free_name(self, name: str) -> None:
+        """Refuse a roll name that a roll has or had."""
+        if self._select("SELECT 1 FROM rolls WHERE name = ?", (name,)):
+            raise DuplicateRollError(
+                f"Couldn't create roll {name!r}: a roll with that name is already in the "
+                f"catalogue at {self._path}.",
+                hint="Choose a name no roll has yet. Roll names end in a counter for "
+                "this reason: use the next number.",
+            )
+        if self._select("SELECT 1 FROM retired_rolls WHERE name = ?", (name,)):
+            raise DuplicateRollError(
+                f"Couldn't create roll {name!r}: a roll with that name has finished and "
+                f"been retired from the catalogue at {self._path}, and a retired roll's "
+                "name is never used again.",
+                hint="Choose a name no roll has had. Roll names end in a counter for "
+                "this reason: use the next number.",
+            )
 
     def known_checksums(self, checksums: Iterable[str]) -> set[str]:
         """Which of these ``sha256`` values belong to a file already in the catalogue.
@@ -1412,8 +1422,8 @@ class Catalogue:
         Raises :class:`RollNotRetirableError` when the roll is not ``closed`` or
         a file is at any stage but ``archived`` or ``deleted``.
 
-        This and :meth:`remove_roll` are the only code that deletes an event, a
-        file row or a roll row. The schema's triggers hold that: they let those
+        This, :meth:`remove_roll` and :meth:`bring_back_roll` are the only code that
+        deletes an event, a file row or a roll row. The schema's triggers hold that: they let those
         rows go only for a roll whose retired record is written, and accept a
         finished record only for a closed roll whose files are all archived or
         deleted (migration 0004).
@@ -1526,6 +1536,121 @@ class Catalogue:
                 "and keep the roll as it is.",
             )
         return files
+
+    def bring_back_roll(self, roll_id: int, name: str, *, actor: str) -> Roll:
+        """Put a closed roll's set-aside shots under review again, as the new roll ``name``.
+
+        The roll must be ``closed``, with a file at ``set_aside`` and none at
+        ``deleted``. One transaction makes the new roll (state ``ingested``),
+        gives it every set-aside shot (decision ``undecided``, no stars) with its
+        files back at stage ``inbox``, logs a ``stage_changed`` event for each
+        file and one ``roll_brought_back`` event that names the old roll, and
+        retires the old roll with its archived files, as :meth:`retire_roll`
+        does. Any failure leaves the old roll live and whole.
+
+        The caller then moves the roll's folder from ``_rejected/`` to the inbox.
+        Until it has, :meth:`brought_back_as` finds the new roll by the old name.
+
+        This is the one way out of ``set_aside`` but the deletion. It is no pair
+        in ``LEGAL_STAGE_MOVES``: a file comes back only by leaving its roll,
+        because a closed roll itself never opens again (ADR-0051).
+
+        Raises :class:`RollNotReturnableError` for any other roll and
+        :class:`DuplicateRollError` for a name that a roll has or had. Lost: what
+        :meth:`retire_roll` loses, the set-aside shots' analysis results included.
+        """
+        _require_actor(actor)
+        if not name.strip():
+            raise ValueError("the new roll's name is empty")
+        with self._transaction():
+            old = self.get_roll_by_id(roll_id)
+            files = self._returnable_files(old)
+            self._require_free_name(name)
+            moment = _now()
+            new = Roll(
+                id=self._insert(
+                    "INSERT INTO rolls (name, source, state, created_at) VALUES (?, ?, ?, ?)",
+                    (name, old.source, RollState.INGESTED.value, _timestamp(moment)),
+                ),
+                name=name,
+                source=old.source,
+                state=RollState.INGESTED,
+                created_at=moment,
+            )
+            shots = sorted({record.shot_id for record in files})
+            self._log(
+                ROLL_BROUGHT_BACK,
+                actor,
+                roll_id=new.id,
+                detail={"from": old.name, "shots": len(shots), "files": len(files)},
+                at=moment,
+            )
+            for shot_id in shots:
+                self._connection.execute(
+                    "UPDATE shots SET roll_id = ?, decision = ?, rating = NULL WHERE id = ?",
+                    (new.id, Decision.UNDECIDED.value, shot_id),
+                )
+            for record in files:
+                self._connection.execute(
+                    "UPDATE files SET roll_id = ?, stage = ?, set_aside_at = NULL WHERE id = ?",
+                    (new.id, Stage.INBOX.value, record.id),
+                )
+                self._log_stage(replace(record, roll_id=new.id), Stage.INBOX, actor, moment)
+            # The old roll's events name the shots that moved, so it goes in the same step.
+            self._retire(old, self.list_files(roll_id=old.id), RetiredOutcome.FINISHED, actor)
+        return new
+
+    def check_returnable(self, roll_id: int) -> None:
+        """Raise what :meth:`bring_back_roll` would raise for this roll now. Changes nothing."""
+        self._returnable_files(self.get_roll_by_id(roll_id))
+
+    def brought_back_as(self, name: str) -> Roll | None:
+        """The live roll that holds what :meth:`bring_back_roll` took from roll ``name``."""
+        rows = self._select(
+            "SELECT rolls.* FROM rolls JOIN events ON events.roll_id = rolls.id "
+            "WHERE events.action = ? AND json_extract(events.detail, '$.from') = ?",
+            (ROLL_BROUGHT_BACK, name),
+        )
+        return _roll(rows[0]) if rows else None
+
+    def brought_back_from(self, roll_id: int) -> str | None:
+        """The name of the closed roll this roll was made from, if it was brought back."""
+        rows = self._select(
+            "SELECT json_extract(detail, '$.from') AS name FROM events "
+            "WHERE roll_id = ? AND action = ?",
+            (roll_id, ROLL_BROUGHT_BACK),
+        )
+        return str(rows[0]["name"]) if rows else None
+
+    def _returnable_files(self, roll: Roll) -> list[FileRecord]:
+        """The roll's set-aside files, when the roll may be brought back."""
+        why = f"Couldn't bring back roll {roll.name!r}: "
+        if roll.state is not RollState.CLOSED:
+            raise RollNotReturnableError(
+                f"{why}the roll is {roll.state}, and only a closed roll has photos that were "
+                "set aside. Nothing was changed.",
+                hint="A roll under review needs nothing: open it in the app."
+                if roll.state in REVIEWABLE_ROLL_STATES
+                else "Its files not kept are set aside when it closes, after the upload. "
+                "Bring it back then.",
+            )
+        files = self.list_files(roll_id=roll.id)
+        deleted = sum(record.stage is Stage.DELETED for record in files)
+        aside = [record for record in files if record.stage is Stage.SET_ASIDE]
+        if deleted:
+            raise RollNotReturnableError(
+                f"{why}{_count(deleted, 'file')} of it {'is' if deleted == 1 else 'are'} "
+                f"already deleted, and {_count(len(aside), 'file')} not kept "
+                f"{'is' if len(aside) == 1 else 'are'} left. Nothing was changed.",
+                hint="Copy what is left out of the roll's folder under _rejected/ by hand "
+                "(docs/runbook.md §7.4). A snapshot of the dataset may hold the rest.",
+            )
+        if not aside:
+            raise RollNotReturnableError(
+                f"{why}every file of it was kept, so nothing was set aside. Nothing was changed.",
+                hint="Its photos are in Immich and in library/.",
+            )
+        return aside
 
     def _retire(
         self, roll: Roll, files: Sequence[FileRecord], outcome: RetiredOutcome, actor: str

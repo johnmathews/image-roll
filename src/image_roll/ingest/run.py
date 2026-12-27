@@ -364,7 +364,7 @@ def _ingest(
             report.name_roll(roll.name)
             roll_path = settings.inbox / roll.name
             _move_into_inbox(pending, roll_path)
-            if not _make_read_only(roll_path):
+            if not make_read_only(roll_path):
                 warnings.append(_still_writable(roll.name, roll_path))
             shapes.update(shot.shape for shot in shots)
         else:
@@ -539,6 +539,10 @@ def _finish_interrupted(
             if _close_stopped(settings, catalogue, roll):
                 warnings.append(_close_unfinished(roll.name))
                 continue
+            waiting = still_set_aside(settings, catalogue, roll)
+            if waiting is not None:
+                warnings.append(_bring_back_unfinished(roll.name, waiting.name))
+                continue
             # Catalogued, and its folder is in neither place. Until a roll is closed its
             # files stay in the inbox, so the dataset has lost them.
             missing.append(roll.name)
@@ -549,7 +553,7 @@ def _finish_interrupted(
             repair = Repair.MADE_READ_ONLY
         else:
             continue
-        if not _make_read_only(final):
+        if not make_read_only(final):
             warnings.append(_still_writable(roll.name, final))
             if repair is Repair.MADE_READ_ONLY:
                 continue
@@ -590,6 +594,29 @@ def _close_unfinished(name: str) -> str:
     )
 
 
+def still_set_aside(settings: Settings, catalogue: Catalogue, roll: Roll) -> Path | None:
+    """The folder under ``_rejected/`` that holds this roll's photos, when its
+    ``image-roll bring-back`` stopped half way: it writes the new roll before it moves the
+    old one's folder. The folder's name is the old roll's.
+
+    A folder that somebody put at the new roll's place in the inbox changes nothing. Once a
+    file of the roll is past ``rejected``, the roll had its folder, and one under the old
+    name is something else.
+    """
+    old = catalogue.brought_back_from(roll.id)
+    if old is None or not (settings.rejected / old).is_dir():
+        return None
+    stages = {record.stage for record in catalogue.list_files(roll_id=roll.id)}
+    return settings.rejected / old if stages <= {Stage.INBOX, Stage.REJECTED} else None
+
+
+def _bring_back_unfinished(name: str, old: str) -> str:
+    return (
+        f"Roll {name} was being brought back from roll {old} and its folder has not moved to "
+        f"the inbox yet. No file is lost. To finish it, run: image-roll bring-back {old}"
+    )
+
+
 def _roll_missing(name: str, final: Path, pending: Path) -> str:
     return (
         f"Roll {name} is in the catalogue and its folder is missing from the dataset: neither "
@@ -608,12 +635,12 @@ def _check_pending(roll: Roll, pending: Path, final: Path, catalogue: Catalogue)
             "by hand, move that one aside, then run the ingest again.",
         )
     expected = {record.rel_path: record.size for record in catalogue.list_files(roll_id=roll.id)}
-    differences = _differences(pending, expected)
-    if differences:
+    wrong = differences(pending, expected)
+    if wrong:
         raise InterruptedRollError(
             f"Couldn't finish roll {roll.name}: an earlier run catalogued it and left its files "
             f"in {pending}, and that folder no longer matches the catalogue "
-            f"({_some(differences)}). Nothing was moved.",
+            f"({_some(wrong)}). Nothing was moved.",
             hint="Something changed the folder after the run stopped. Put back what is missing "
             "from the card, or take out what does not belong, then run the ingest again.",
         )
@@ -856,7 +883,11 @@ def _split_duplicates(
         ):
             fresh.append(file)
     if missing:
-        raise _missing_copies(source, settings, missing, after_copy=after_copy)
+        roll = next((lost.roll for lost in missing if not lost.kept), None)
+        waiting = (
+            None if roll is None else still_set_aside(settings, catalogue, catalogue.get_roll(roll))
+        )
+        raise _missing_copies(source, settings, missing, waiting, after_copy=after_copy)
     fresh.sort(key=lambda file: file.rel_path)
     duplicates.sort(key=lambda duplicate: duplicate.rel_path)
     return fresh, duplicates
@@ -962,8 +993,14 @@ def _is_file_of_size(path: Path, size: int) -> bool:
 
 
 def _missing_copies(
-    source: Path, settings: Settings, missing: Sequence[_Lost], *, after_copy: bool = False
+    source: Path,
+    settings: Settings,
+    missing: Sequence[_Lost],
+    waiting: Path | None,
+    *,
+    after_copy: bool = False,
 ) -> MissingCopyError:
+    """``waiting`` is where the first roll's files are when its bring-back stopped half way."""
     rolls = sorted({lost.roll for lost in missing})
     one = len(missing) == 1
     named = [
@@ -975,7 +1012,10 @@ def _missing_copies(
     if in_roll:
         roll = in_roll[0].roll
         steps.append(
-            f"Restore {settings.inbox / roll} from a snapshot or a backup. If a folder under "
+            f"The files of roll {roll} are safe in {waiting}: it was being brought back. To "
+            f"finish that, run: image-roll bring-back {waiting.name}."
+            if waiting is not None
+            else f"Restore {settings.inbox / roll} from a snapshot or a backup. If a folder under "
             f"{settings.incoming} holds the roll's files instead, rename it to "
             f"{settings.incoming / roll}."
         )
@@ -1225,11 +1265,11 @@ def _scanned_files(
 
 def _check_copies(work: Path, fresh: Sequence[_SourceFile]) -> None:
     """Before the catalogue write: the folder holds exactly the files about to be catalogued."""
-    differences = _differences(work, {file.rel_path: file.size for file in fresh})
-    if differences:
+    wrong = differences(work, {file.rel_path: file.size for file in fresh})
+    if wrong:
         raise DestinationError(
             f"Couldn't catalogue the copies in {work}: the folder no longer holds exactly the "
-            f"files this run copied ({_some(differences)}). Nothing was catalogued.",
+            f"files this run copied ({_some(wrong)}). Nothing was catalogued.",
             hint="Another program changed the ingest's work folder. Check that nothing else "
             "writes to 00_inbox/.incoming, then run the ingest again.",
         )
@@ -1254,13 +1294,14 @@ def _commonest_model(scanned: Sequence[ScannedFile]) -> str:
     return source_slug(min(models, key=lambda model: (-models[model], model)))
 
 
-def _next_roll_name(day: date, source: str, settings: Settings, catalogue: Catalogue) -> str:
-    """``<date>_<source>_<nn>`` with the first counter above every one already used.
+def next_roll_name(prefix: str, settings: Settings, catalogue: Catalogue) -> str:
+    """``<prefix><nn>`` with the first counter above every one already used.
+
+    Ingest's prefix is ``<date>_<source>_``.
 
     A retired roll's name counts as used: its previews, its ``_rejected`` folder and
     the retired record are all keyed by it.
     """
-    prefix = f"{day.isoformat()}_{source}_"
     used = {roll.name for roll in catalogue.list_rolls()}
     used.update(retired.name for retired in catalogue.list_retired_rolls())
     for folder in (settings.inbox, settings.incoming):
@@ -1291,7 +1332,7 @@ def _catalogue_roll(
     """
     reason = "no attempt was made"
     for _ in range(NAME_ATTEMPTS):
-        name = _next_roll_name(day, source, settings, catalogue)
+        name = next_roll_name(f"{day.isoformat()}_{source}_", settings, catalogue)
         claimed = settings.incoming / name
         try:
             work.rename(claimed)
@@ -1326,11 +1367,11 @@ def _move_into_inbox(pending: Path, final: Path) -> None:
             hint=f"Check that nothing else sits at {final} and that this user may write to "
             f"{final.parent}, then run the ingest again. It finishes the roll.",
         ) from error
-    _flush_folder(final.parent)
-    _flush_folder(pending.parent)
+    flush_folder(final.parent)
+    flush_folder(pending.parent)
 
 
-def _make_read_only(folder: Path) -> bool:
+def make_read_only(folder: Path) -> bool:
     """Files ``0444``, folders ``0555``, the roll folder itself last.
 
     Returns whether the folder now refuses writes. A roll folder that is
@@ -1563,20 +1604,20 @@ def _entries_under(folder: Path) -> set[PurePosixPath]:
     return found
 
 
-def _differences(folder: Path, expected: Mapping[PurePosixPath, int]) -> list[str]:
+def differences(folder: Path, expected: Mapping[PurePosixPath, int]) -> list[str]:
     """How a folder's contents differ from a list of files and their sizes."""
     found = {rel_path: (folder / rel_path).lstat().st_size for rel_path in _entries_under(folder)}
-    differences = [f"{rel_path} is missing" for rel_path in sorted(expected.keys() - found.keys())]
-    differences += [
+    wrong = [f"{rel_path} is missing" for rel_path in sorted(expected.keys() - found.keys())]
+    wrong += [
         f"{rel_path} is not one of the roll's files"
         for rel_path in sorted(found.keys() - expected.keys())
     ]
-    differences += [
+    wrong += [
         f"{rel_path} has {found[rel_path]} bytes where {expected[rel_path]} were copied"
         for rel_path in sorted(expected.keys() & found.keys())
         if found[rel_path] != expected[rel_path]
     ]
-    return differences
+    return wrong
 
 
 def _some(items: Sequence[str]) -> str:
@@ -1588,11 +1629,11 @@ def _some(items: Sequence[str]) -> str:
 def _flush_folders(folder: Path) -> None:
     """Flush a folder tree's entries to disk, and its parent's entry for it."""
     for parent, _, _ in os.walk(folder):
-        _flush_folder(Path(parent))
-    _flush_folder(folder.parent)
+        flush_folder(Path(parent))
+    flush_folder(folder.parent)
 
 
-def _flush_folder(folder: Path) -> None:
+def flush_folder(folder: Path) -> None:
     """Ask the disk to keep a folder's entries. A filesystem that cannot is no error."""
     with suppress(OSError):
         descriptor = os.open(folder, os.O_RDONLY)

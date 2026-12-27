@@ -44,6 +44,7 @@ from image_roll.catalogue.models import (
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.errors import ImageRollError
+from image_roll.ingest.run import still_set_aside
 from image_roll.preview_cache import drop_roll, what_was_left
 from image_roll.readback import drop_cache
 from image_roll.upload.archive import library_lock
@@ -115,6 +116,9 @@ class Strays:
     folder: Path
     #: Paths inside the folder, in order. Empty when the folder itself is the stray.
     names: tuple[str, ...]
+    #: The new roll these photos belong to, when its ``image-roll bring-back`` stopped before
+    #: it moved the folder. They are the only copies.
+    coming_back: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -634,7 +638,11 @@ def _find_strays(catalogue: Catalogue, settings: Settings) -> list[Strays]:
     if not settings.rejected.is_dir():
         return []
     listed: dict[str, set[str]] = {}
+    coming_back: dict[Path, str] = {}
     for roll in catalogue.list_rolls():
+        waiting = still_set_aside(settings, catalogue, roll)
+        if waiting is not None:
+            coming_back[waiting] = roll.name
         if roll.state in (*CLOSABLE_ROLL_STATES, RollState.CLOSED):
             listed[roll.name] = {
                 str(record.rel_path)
@@ -645,6 +653,9 @@ def _find_strays(catalogue: Catalogue, settings: Settings) -> list[Strays]:
     for entry in sorted(settings.rejected.iterdir()):
         if entry.is_symlink() or not entry.is_dir():
             found.append(Strays(entry, ()))
+            continue
+        if entry in coming_back:
+            found.append(Strays(entry, (), coming_back[entry]))
             continue
         names = sorted(set(_entries(entry)) - listed.get(entry.name, set()))
         if names or entry.name not in listed:
@@ -779,7 +790,13 @@ def report(result: SweepResult) -> list[str]:
         for each in result.waiting
     )
     for stray in result.strays:
-        if stray.names:
+        if stray.coming_back is not None:
+            lines.append(
+                f"Not deleted: {stray.folder} holds the only copies of roll {stray.coming_back}, "
+                "which was being brought back. Leave them there. To finish it, run: "
+                f"image-roll bring-back {stray.folder.name}"
+            )
+        elif stray.names:
             count = len(stray.names)
             lines.append(
                 f"Not deleted: {stray.folder} holds {_count(count, 'entry', 'entries')} the "
