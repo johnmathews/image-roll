@@ -1,9 +1,10 @@
-"""``image-roll sweep`` and ``image-roll remove-roll``.
+"""``image-roll sweep``, ``image-roll remove-roll`` and ``image-roll bring-back``.
 
 ``sweep`` is the daily retention run: it closes every roll that is ready,
 deletes the files that were set aside 14 days ago or more, and retires the
 rolls that have nothing left to do. ``remove-roll`` backs a roll out of the
-catalogue while it is still under review.
+catalogue while it is still under review. ``bring-back`` puts the photos that a
+closed roll did not keep under review again, as a new roll.
 """
 
 from __future__ import annotations
@@ -18,6 +19,12 @@ from image_roll.config import ENV_CATALOGUE_DB, Settings
 from image_roll.errors import ImageRollError
 from image_roll.ingest.notify import NotificationError, send
 from image_roll.retention import sweep as sweep_module
+from image_roll.retention.bring_back import (
+    BringBackPlan,
+    BroughtBack,
+    bring_back,
+    plan_bring_back,
+)
 from image_roll.retention.remove import Removal, RemovalPlan, plan_removal, remove_roll
 from image_roll.retention.sweep import SweepError, SweepResult
 
@@ -49,6 +56,14 @@ def register(subparsers: Subparsers) -> None:
     remove.add_argument("roll", help="the roll's name, for example 2026-12-01_x100vi_01")
     remove.add_argument("--yes", action="store_true", help="do not ask before removing the roll")
     remove.set_defaults(handler=run_remove_roll)
+    back = subparsers.add_parser(
+        "bring-back",
+        help="Put the photos that a closed roll did not keep under review again, as a new "
+        "roll, before the sweep deletes them. The photos that were kept stay as they are.",
+    )
+    back.add_argument("roll", help="the closed roll's name, for example 2026-12-01_x100vi_01")
+    back.add_argument("--yes", action="store_true", help="do not ask before bringing it back")
+    back.set_defaults(handler=run_bring_back)
 
 
 def run_sweep(args: argparse.Namespace, settings: Settings) -> int:
@@ -99,7 +114,13 @@ def run_remove_roll(args: argparse.Namespace, settings: Settings) -> int:
         plan = plan_removal(catalogue, settings, args.roll)
         for line in _planned(plan):
             print(line, flush=True)
-        if not args.yes and not _confirmed(plan):
+        if not args.yes and not _confirmed(
+            f"Remove roll {plan.roll.name} from the catalogue?",
+            unasked=f"Couldn't ask whether to remove roll {plan.roll.name!r}",
+            nothing="Nothing was removed.",
+            without=f"To remove the roll without the question, run: image-roll remove-roll "
+            f"{plan.roll.name} --yes",
+        ):
             print("Nothing was removed.")
             return 1
         removal = remove_roll(catalogue, settings, args.roll)
@@ -110,17 +131,65 @@ def run_remove_roll(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
-def _confirmed(plan: RemovalPlan) -> bool:
+def run_bring_back(args: argparse.Namespace, settings: Settings) -> int:
+    """Bring one closed roll back under review, after a yes. Exits 1 when the answer is no."""
+    _check_catalogue(settings, f"bring back roll {args.roll!r}")
+    with Catalogue.open(settings.catalogue_db) as catalogue:
+        plan = plan_bring_back(catalogue, settings, args.roll)
+        for line in _coming_back(plan):
+            print(line, flush=True)
+        if not args.yes and not _confirmed(
+            f"Bring back roll {plan.old_name}?",
+            unasked=f"Couldn't ask whether to bring back roll {plan.old_name!r}",
+            nothing="Nothing was changed.",
+            without=f"To go on without the question, run: image-roll bring-back "
+            f"{plan.old_name} --yes",
+        ):
+            print("Nothing was changed.")
+            return 1
+        done = bring_back(catalogue, settings, args.roll)
+    for line in _came_back(plan, done):
+        print(line)
+    for warning in done.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    return 0
+
+
+def _confirmed(question: str, *, unasked: str, nothing: str, without: str) -> bool:
     try:
-        answer = input(f"Remove roll {plan.roll.name} from the catalogue? Type yes to go on: ")
+        answer = input(f"{question} Type yes to go on: ")
     except EOFError as error:
         raise ImageRollError(
-            f"Couldn't ask whether to remove roll {plan.roll.name!r}: the command has no "
-            "terminal to read the answer from. Nothing was removed.",
-            hint=f"To remove the roll without the question, run: image-roll remove-roll "
-            f"{plan.roll.name} --yes",
+            f"{unasked}: the command has no terminal to read the answer from. {nothing}",
+            hint=without,
         ) from error
     return answer.strip().lower() in ("y", "yes")
+
+
+def _coming_back(plan: BringBackPlan) -> list[str]:
+    what = f"{_count(plan.shots, 'shot')}, {_count(plan.files, 'file')}"
+    if plan.unfinished is not None:
+        return [
+            f"An earlier run made roll {plan.unfinished.name!r} from {plan.old_name!r} ({what}) "
+            "and stopped before it moved the folder. This run moves it."
+        ]
+    return [
+        f"Roll {plan.old_name!r} did not keep {what}. They become a new roll with nothing decided.",
+        f"Its {_count(plan.kept, 'kept shot')} {'stays' if plan.kept == 1 else 'stay'} in "
+        "Immich and in the library. The old roll leaves the catalogue, with its decisions and "
+        "history."
+        if plan.kept
+        else "The old roll leaves the catalogue, with its history.",
+    ]
+
+
+def _came_back(plan: BringBackPlan, done: BroughtBack) -> list[str]:
+    return [
+        f"Brought back {_count(done.shots, 'shot')} ({_count(done.files, 'file')}) of roll "
+        f"{plan.old_name!r} as roll {done.roll.name!r}. Its files are in {done.folder}, and the "
+        "sweep no longer deletes them.",
+        f"Next, analyse it for its previews: image-roll analyse {done.roll.name}",
+    ]
 
 
 def _planned(plan: RemovalPlan) -> list[str]:

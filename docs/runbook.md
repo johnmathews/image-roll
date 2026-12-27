@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-26. **Last verified:** 2026-12-13, §3 to §5 on a VM guest with an NFS dataset and a real card. §3.1 items 12 to 27 are installed there (2026-12-26), and the render queue and kept photos ahead of time ran. Item 27 has not run with a card yet, and item 28 is not installed. Finished photos ran only as a trial against a test Immich. Not run there: the password in the catalogue (§3.1 item 6). §8 gives each check and its date. **Supersedes:** none. **Covers:** `deploy/`, but for the upgrade script and its units ([self-upgrade.md](self-upgrade.md)).
+**Status:** draft. **Last updated:** 2026-12-27. **Last verified:** 2026-12-13, §3 to §5 on a VM guest with an NFS dataset and a real card. §3.1 items 12 to 27 are installed there (2026-12-26), and the render queue and kept photos ahead of time ran. Item 27 has not run with a card yet, and item 28 is not installed. Finished photos ran only as a trial against a test Immich. Not run there: the password in the catalogue (§3.1 item 6). Nor has `bring-back` (§7.4). §8 gives each check and its date. **Supersedes:** none. **Covers:** `deploy/`, but for the upgrade script and its units ([self-upgrade.md](self-upgrade.md)).
 
 > Purpose
 >
@@ -470,7 +470,20 @@ image-roll remove-roll <roll>          # says what is lost and asks for yes. --y
 
 ### 7.4 Rescue a shot you did not keep
 
-The app has no Restore. A shot is not kept when it was not marked keep at the approval, whether it was passed over on purpose or forgotten. Its files stay in `_rejected/<roll>/`, at the paths they had in the roll, for 14 days after its roll is closed. The review app shows the folder and the date.
+A shot is not kept when it was not marked keep at the approval, whether it was passed over on purpose or forgotten. Its files stay in `_rejected/<roll>/`, at the paths they had in the roll, for 14 days after its roll is closed. The review app shows the folder and the date.
+
+**To review all of them again,** bring the roll back. It works until the sweep has deleted a file of the roll:
+
+```bash
+sudo systemctl disable --now image-roll-sweep.timer    # only when the 14 days are nearly over
+sudo -u image-roll sh -c 'set -a; . /etc/image-roll/image-roll.env; exec /opt/image-roll/bin/image-roll bring-back <roll>'
+sudo image-roll-analyse <new roll>                     # the previews; the command printed the name
+sudo systemctl enable --now image-roll-sweep.timer     # when it was stopped above
+```
+
+The photos not kept become a new roll with nothing decided. The kept ones stay in Immich and in `library/`. If the command stops half way, run it again: no sweep deletes a file meanwhile ([promote-upload.md](promote-upload.md) §18).
+
+**To rescue single files,** take them out by hand:
 
 ```bash
 ls -R <root>/_rejected/<roll>/

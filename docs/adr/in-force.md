@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-27. **Last verified:** 2026-12-27 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -31,12 +31,13 @@
 
 - A card is never written to. A roll in the inbox is read-only until it is closed. Promote copies. (0010)
 - After a roll's upload is recorded, each kept original moves to `library/YYYY/MM/DD/` by capture date. Closing the roll verifies those copies, removes the keepers' inbox copies and renames what remains, the files of the shots not kept, to `_rejected/<roll>/`. (0010)
-- A file is deleted only when it is a verified duplicate of a `library/` copy, or its shot was not kept, its roll's upload is recorded and 14 days have passed. The app has no Restore. (0010, 0013)
+- A file is deleted only when it is a verified duplicate of a `library/` copy, or its shot was not kept, its roll's upload is recorded and 14 days have passed. (0010, 0013)
+- Until the sweep has deleted one, the shots that a closed roll did not keep can come back under review: `image-roll bring-back` makes them a new, undecided roll, renames the folder back into the inbox and retires the old roll with its kept files. It is a command, and the app has no button for it. (0051, amends 0010)
 - The archive and the close are built ([promote-upload.md](../promote-upload.md) §13 and §14), and so is the deletion after 14 days: the daily sweep ([promote-upload.md](../promote-upload.md) §15). Replaced: 0004 → 0010.
 
 - Ingest reads a new card file once: it checksums the bytes as it writes the copy, then reads the copy back from the NAS, past the page cache, while it copies the next file. A card file whose path and size match a catalogued file is read and checksummed before any copy, and written only when its content is new. A copied duplicate is removed from `.incoming`. Two reads of the card no longer have to agree. ([ingest.md](../ingest.md) §3.3 and §5.) (0015)
 
-- **In force:** 0010, 0015
+- **In force:** 0010, 0015, 0051
 - **Superseded:** 0004
 
 ## 4. Upload

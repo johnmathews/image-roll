@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-27. **Last verified:** 2026-12-27 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -117,7 +117,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 4. Promote approves a roll before it changes a stage, and upload sets the roll to `uploaded` after its last stage change ([promote-upload.md](promote-upload.md) §2 and §5). So a file of a roll past `approved` cannot be walked back to `inbox` and on to `promoted` without a copy.
 5. `Catalogue.move_shot_files(shot_id, to, actor=...)` moves every file of a shot together. It makes the four moves of an `approved` roll. The stages in `RETENTION_STAGES` (`archived`, `set_aside`, `deleted`) each carry a place or a time, so each has its own method (§11) and `move_shot_files` refuses them.
 6. A move outside the table raises `IllegalStageMoveError` and changes nothing. The message names the file, its stage and the roll's state. If one file of the shot cannot make the move, no file moves.
-7. Nothing leaves `archived` or `deleted`.
+7. Nothing leaves `archived` or `deleted`. A file at `set_aside` has one other way out than its deletion, and it is no pair in the table: `bring_back_roll` takes it out of the closed roll and into a new one, at `inbox` (§11.7).
 8. Moving a shot whose files are already at the target stage changes nothing and writes no event, whatever the roll's state.
 9. A new stage adds its pairs to `LEGAL_STAGE_MOVES` and to the roll state they belong to in `STAGE_MOVES_BY_ROLL_STATE`. A test holds the two together: the table has an entry for every roll state, and its pairs are exactly the legal moves.
 10. `Catalogue.move_roll_files(roll_id, moves, actor=...)` makes the moves of many shots of one roll in one transaction. `moves` is a sequence of `(shot_id, to)` pairs, made in the order given. Promote uses it for every stage change of an approval, so a 936-shot roll is one commit, not 936: each commit of the rollback journal locks out the review app's reads for a moment ([#56](https://github.com/johnmathews/image-roll/issues/56)).
@@ -164,19 +164,20 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
 | `decision_changed` | `set_decision`, `set_decisions` | the roll and the shot | the decision before and after |
 | `rating_changed` | `set_decision`, `set_decisions` | the roll and the shot | the stars before and after, `1` to `5`, or null for none |
-| `stage_changed` | `move_shot_files`, `move_roll_files`, `mark_archived`, `close_roll`, `mark_deleted` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
+| `stage_changed` | `move_shot_files`, `move_roll_files`, `mark_archived`, `close_roll`, `mark_deleted`, `bring_back_roll` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
 | `roll_state_changed` | `set_roll_state`, `close_roll`, `record_upload` | the roll | the state before and after |
 | `roll_retired` | `retire_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
 | `roll_removed` | `remove_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
+| `roll_brought_back` | `bring_back_roll` | the new roll | null. `detail` holds the old roll's name (`from`) and the shot and file counts |
 | `password_changed` | `store_password` | nothing | null. `detail` holds the user name. Never the hash (§13) |
 | `password_forgotten` | `forget_password` | nothing | null. `detail` holds the user name of the row it removed (§13) |
 | `preference_changed` | `set_preferences` | nothing | the preference's value before and after, its default where none was set. `detail` holds its `name` (§14) |
 | `preset_sliders_changed` | `set_preset_look` | nothing | the look before and after: the three sliders, then what its curve has and the points that are on, for example `shadows 20, midtone_contrast 35, highlights -25, darkest 10, point 72 to 74, black_point 40`. The name is from before there was a curve. `detail` holds the `preset` (§15) |
 | `edit_changed` | `set_edit` | the roll, the shot and the file the edit belongs to | the edit's document before and after, as JSON, or null for none (§16) |
 
-3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the twelve action names above, so an event with one of those names always stands for a real change.
-4. `set_decisions`, `set_edit` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the twelve action names above too.
-5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` is retiring (§11.4) or `remove_roll` is removing (§11.6).
+3. `Catalogue.record_event` logs a fact that changes no state, for example `duplicate_skipped` during ingest. It refuses the action names above, so an event with one of those names always stands for a real change.
+4. `set_decisions`, `set_edit` and `record_upload` also write one event under the name their caller gives, for example the review API's `decision_action` and upload's `upload_succeeded`. They refuse the action names above too.
+5. Events are append-only. Two triggers in the schema abort any `UPDATE` on the table and any `DELETE` but one: the events of a roll that `retire_roll` or `bring_back_roll` is retiring (§11.4, §11.7) or `remove_roll` is removing (§11.6).
 6. `Catalogue.events(roll_id=..., shot_id=..., file_id=...)` returns matching events, oldest first. An undo is a new event, so the log shows the action and its reversal.
 7. `Catalogue.newest_recorded_time()` is the newest `at` in the log, or `None` for an empty log. The clock check of §11.3 reads it. Retiring a roll writes a `roll_retired` event and removing one a `roll_removed` event, so the log never loses its newest time. `check_clock(now, doing)` raises `ClockBehindError` when `now` is earlier than that time: the sweep calls it before it changes anything.
 
@@ -260,6 +261,7 @@ Every error below is an `ImageRollError` with a message and a hint. `CatalogueEr
 | `FileNotDeletableError` | `mark_deleted` is asked to record a deletion that `deletable_files` does not allow |
 | `RollNotRetirableError` | `retire_roll` meets a roll that is not `closed`, or one with a file that is neither `archived` nor `deleted` |
 | `RollNotRemovableError` | `remove_roll` or `check_removable` meets a roll that is past review, or one with a file past `inbox` |
+| `RollNotReturnableError` | `bring_back_roll` or `check_returnable` meets a roll that is not `closed`, one with nothing set aside, or one with a file already deleted |
 | `InvalidPreferenceError` | `set_preferences` gets no change, a name that is not a preference, or a value the preference does not take (§14) |
 | `InvalidLookError` | `look.checked` gets a look with a part too few, one that does not exist, or a value out of its range or its order (§15.3) |
 | `InvalidEditError` | `edit.checked` gets a document with a field too few, one that does not exist, or a value the field does not take, or `set_edit` gets a preset for a shot with no RAW (§16) |
@@ -419,6 +421,16 @@ One row per signal per analysed shot, so a re-rank needs no image.
 4. The roll leaves through the exception of §11.4, and the schema holds the rule as it holds the other: `retired_rolls_only_under_review` accepts a `removed` record only for a live roll with that id and name that is `ingested` or `analysed` and has every file at `inbox`. A roll that is approved or further gets no such record, so none of its events can be deleted this way.
 5. The roll's name stays taken, and its id is never given out again.
 6. The store touches no file on disk. What is lost: the decisions, the analysis results and the roll's events.
+
+### 11.7 Bringing a closed roll back
+
+1. `bring_back_roll(roll_id, name, actor=...)` puts the set-aside shots of a closed roll under review again ([ADR-0051](adr/0051-a-closed-roll-comes-back-as-a-new-roll.md)). `image-roll bring-back` calls it ([promote-upload.md](promote-upload.md) §18). It returns the new `Roll`.
+2. One transaction makes the roll `name` in state `ingested`, with the old roll's `source`. It gives it the set-aside shots, undecided and without stars, with their files at `inbox` and no `set_aside_at`, and logs one `roll_brought_back` event and one `stage_changed` event per file. Then it retires the old roll as §11.4 says: only its archived files are left, or none.
+3. The old roll retires in the same transaction because its events name the shots that moved. While they exist, the new roll could be neither retired nor removed.
+4. The shots and files keep their ids. The analysis results go, because a group can hold kept shots too.
+5. It refuses, with `RollNotReturnableError` and nothing changed, a roll that is not `closed`, one with nothing at `set_aside` and one with a file at `deleted`. `check_returnable(roll_id)` raises the same and changes nothing. A name that a roll has or had raises `DuplicateRollError`.
+6. `brought_back_as(name)` returns the live roll that holds what came from the roll `name`, or `None`. The command reads it to finish a run that stopped.
+7. The store touches no file on disk, and the schema did not change.
 
 ## 12. Files not in Immich
 

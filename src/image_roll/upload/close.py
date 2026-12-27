@@ -555,8 +555,8 @@ def _message(
         parts.append(
             f"Its {_count(len(rejects), 'file')} not kept "
             f"{'was' if len(rejects) == 1 else 'were'} set aside in {aside} and will be deleted "
-            f"{REJECT_RETENTION.days} days from now{when}. To rescue one, copy it out of that "
-            "folder before then."
+            f"{REJECT_RETENTION.days} days from now{when}. Until then, "
+            f"`image-roll bring-back {roll.name}` puts them under review again."
         )
     else:
         parts.append("Nothing was set aside: every file of the roll was kept.")

@@ -57,7 +57,8 @@ class Stage(StrEnum):
 
 #: The only stage moves the catalogue accepts. Anything else is a bug or an attempt
 #: to lose a file silently, and the store refuses it. Nothing leaves ``ARCHIVED`` or
-#: ``DELETED``.
+#: ``DELETED``. ``Catalogue.bring_back_roll`` is no pair here: it takes set-aside files out
+#: of their closed roll and puts them in a new one, at ``INBOX`` (ADR-0051).
 LEGAL_STAGE_MOVES: frozenset[tuple[Stage, Stage]] = frozenset(
     {
         (Stage.INBOX, Stage.REJECTED),

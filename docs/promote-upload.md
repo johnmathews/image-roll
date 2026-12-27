@@ -1,6 +1,6 @@
 # Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; on the guest the checksum check has met a test Immich (2026-12-26), and the sweep has deleted no real photo yet). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`, `src/image_roll/finished/`.
+**Status:** active. **Last updated:** 2026-12-27. **Last verified:** 2026-12-27 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; on the guest the checksum check has met a test Immich (2026-12-26), the sweep has deleted no real photo yet, and §18 has not run on the guest). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`, `src/image_roll/finished/`.
 
 > Purpose
 >
@@ -522,7 +522,7 @@ When the close stops inside `image-roll upload`, the upload and the archive stay
 1. `00_inbox/<roll>/` is gone. `library/` holds the roll's kept files, read-only. `_rejected/<roll>/` holds the files it did not keep at the paths they had in the roll, and exists only when the roll had something to set aside.
 2. A file at stage `set_aside` is at `_rejected/<roll>/<rel_path>`, where `<roll>` is its roll's name and `<rel_path>` its path in the catalogue. `set_aside_file(settings, roll_name, rel_path)` in `image_roll.upload.close` gives the path, and `set_aside_folder(settings, roll_name)` the folder.
 3. The set-aside files keep the read-only mode ingest gave them. The folders under `_rejected/<roll>/` are writable by their owner.
-4. The app has no Restore. To rescue a shot that should have been kept within the 14 days, copy or move the file out of `_rejected/<roll>/` by hand ([runbook.md](runbook.md) §7.4). The review API gives the path and the date ([api.md](api.md) §4.2.1). The sweep deletes the file on its day (§15).
+4. The app has no Restore. `image-roll bring-back` puts all of the roll's photos not kept under review again (§18). To rescue a shot that should have been kept within the 14 days, copy or move the file out of `_rejected/<roll>/` by hand ([runbook.md](runbook.md) §7.4). The review API gives the path and the date ([api.md](api.md) §4.2.1). The sweep deletes the file on its day (§15).
 5. Inserting the roll's card again imports nothing ([ingest.md](ingest.md) §3.2).
 
 ### 14.7 Calling from code
@@ -769,3 +769,24 @@ So the photo is made in strips of 512 rows: the tones in place, and the shape st
 1. **`image-roll finish <roll> --retry`** puts the failed photos of a roll back, and wakes the render queue. One that is made already goes with the next run of the upload, within 15 minutes. "Try again" in the app does the same ([api.md](api.md) §4.22).
 2. **`--retry --with-new-recipe`** also takes those that failed as `recipe`, `preset_gone` or `preset_damaged`. They get this release's recipe and the LUT that the preset has now, so they can look different from what was approved. The edit and the look stay. The event has both recipes and both LUTs.
 3. **Before a release with another recipe** is installed, `image-roll finish` must say that no photo waits for this one ([runbook.md](runbook.md) §3.1).
+
+## 18. Bringing a closed roll back
+
+`image-roll bring-back <roll>` puts the photos that a closed roll did not keep under review again, for a roll that was approved too early ([ADR-0051](adr/0051-a-closed-roll-comes-back-as-a-new-roll.md)). [runbook.md](runbook.md) §7.4 has the steps for the operator.
+
+1. The photos become a new roll with nothing decided. It takes the old name with the next free counter: `2026-12-01_x100vi_01` comes back as `2026-12-01_x100vi_02`.
+2. The kept photos stay in `library/` and in Immich. The old roll retires with them, and its decisions, history and analysis are gone ([catalogue.md](catalogue.md) §11.7).
+3. The command says what comes back and asks for `yes`. `--yes` skips the question.
+
+| Step | What happens | A run that stops right after it leaves |
+| --- | --- | --- |
+| 1 | Take the lock of the archive, the close and the sweep (§13.4 item 4) | nothing changed |
+| 2 | Check that the roll is `closed`, has files at `set_aside` and none at `deleted`. Check that `_rejected/<old>/` holds exactly those files, by name and size, and is on the inbox's file system | nothing changed |
+| 3 | `Catalogue.bring_back_roll`: one transaction | the new roll in the catalogue and the folder still in `_rejected/`. No sweep selects its files, and an ingest names the command that finishes it |
+| 4 | Rename `_rejected/<old>/` to `00_inbox/<new>/` | the roll complete, and still writable |
+| 5 | Make the folder read-only, and drop the old roll's cached previews | done |
+
+4. **Run the same command again after a stop at step 3.** It finds the new roll by the old name, checks the folder as in step 2 and goes on with step 4.
+5. It copies, changes and deletes no file. Checksums are not read: promote reads every kept file against its checksum before an upload (§2).
+6. A roll of which the sweep has deleted a file is refused. What is left is rescued by hand.
+7. The new roll has no previews yet: `image-roll analyse <new>`. From there on it is like any other roll, and its 14 days begin when it is closed.

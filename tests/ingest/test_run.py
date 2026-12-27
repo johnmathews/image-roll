@@ -1364,7 +1364,7 @@ def test_a_crash_before_the_roll_is_read_only_is_repaired_by_the_next_run(
     card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with monkeypatch.context() as patch:
-        patch.setattr(run_module, "_make_read_only", crash)
+        patch.setattr(run_module, "make_read_only", crash)
         with pytest.raises(Crash):
             run(card, dataset)
 
@@ -1386,7 +1386,7 @@ def test_a_roll_past_review_is_not_looked_at_again(
     card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with monkeypatch.context() as patch:
-        patch.setattr(run_module, "_make_read_only", crash)
+        patch.setattr(run_module, "make_read_only", crash)
         with pytest.raises(Crash):
             run(card, dataset)
     [roll] = rolls(dataset)
@@ -1879,7 +1879,7 @@ def test_a_roll_name_taken_in_the_catalogue_meanwhile_gets_the_next_counter(
 def test_a_roll_name_taken_under_incoming_meanwhile_gets_the_next_counter(
     card: Card, dataset: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    real = run_module._next_roll_name
+    real = run_module.next_roll_name
     taken: list[str] = []
 
     def another_run_claims_it_first(*args: object, **kwargs: object) -> str:
@@ -1890,7 +1890,7 @@ def test_a_roll_name_taken_under_incoming_meanwhile_gets_the_next_counter(
             (dataset.incoming / name / "theirs.jpg").write_bytes(b"another run's file")
         return name
 
-    monkeypatch.setattr(run_module, "_next_roll_name", another_run_claims_it_first)
+    monkeypatch.setattr(run_module, "next_roll_name", another_run_claims_it_first)
 
     result = run(card, dataset)
 
