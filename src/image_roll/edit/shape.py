@@ -1,22 +1,27 @@
-"""Which part of a photo is kept, and how it lies: crop, straightening and perspective.
+"""Which part of a photo is kept, and how it lies: quarter turns, crop, straightening and
+perspective.
 
 ``frontend/src/lib/shape.ts`` is the same maths, and one file of cases holds the two together
 (``docs/edit.md`` §1.8): change both or neither. This module works on numbers alone.
 :mod:`image_roll.edit.reshape` makes the picture.
 
-Four systems of coordinates occur, all of the photo as it is seen, upright, with y down:
+Four systems of coordinates occur, all with y down:
 
-- **file pixels**: a point of the file, from 0 to its width and height;
+- **file pixels**: a point of the file, upright by its EXIF, from 0 to its width and height;
 - **shares**: 0 to 1 across and down the frame. The crop is kept in them;
 - **the plane**: the frame's centre at 0 and its corners at a distance of 1. The turn and the
   perspective act here, so that they are the same for each size and proportion;
 - **result pixels**.
+
+The file's quarter turns come first, and the other three are of the photo as it is seen after them.
+A :class:`Frame` and a place are of the file before them. :func:`cut` takes those. The functions
+below it take the frame and the place after them: ``frame.turned(shape.turn)`` (ADR-0053).
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import combinations
 from typing import Final, Literal, get_args, overload
 
@@ -42,7 +47,8 @@ _STRENGTH = 0.4
 _LENS = 1.62
 #: How much a change of a crop's size weighs against a move of its centre.
 _SIZE_WEIGHT = 2.0
-#: Shares are kept with 6 decimals. An edge this little off a whole pixel, in shares, is on it.
+_DECIMALS = 6
+#: Shares are kept with those decimals. An edge this little off a whole pixel, in shares, is on it.
 _ROUNDING = 1.5e-6
 #: How far past a side a point may lie and still count as inside, in the plane.
 _TOUCHING = 1e-9
@@ -56,6 +62,13 @@ class Rect:
     top: float
     width: float
     height: float
+
+    def turned(self, quarters: int = 1) -> Rect:
+        """Where it lies once its frame is turned clockwise by so many quarters."""
+        rect = self
+        for _ in range(quarters % 4):
+            rect = Rect(1 - rect.top - rect.height, rect.left, rect.height, rect.width)
+        return rect
 
 
 WHOLE = Rect(0.0, 0.0, 1.0, 1.0)
@@ -73,8 +86,12 @@ class Shape:
     ratio_turned: bool = False
     #: Whether a hand drew the crop past the camera's own picture, which only the RAW has room for.
     beyond_camera: bool = False
+    #: Quarter turns clockwise, 0 to 3. The file is turned first, and all else holds after that.
+    turn: int = 0
 
     def __post_init__(self) -> None:
+        if self.turn not in range(4):
+            raise ValueError(f"turn is {self.turn}: it goes from 0 to 3")
         for name, value, most in (
             ("straighten", self.straighten, FURTHEST_TURN),
             ("vertical", self.vertical, FURTHEST_LEAN),
@@ -99,11 +116,33 @@ class Shape:
 
     @property
     def is_straight(self) -> bool:
-        """True where the photo is neither turned nor leaned, so its pixels stay as they are."""
+        """True where the photo is neither straightened nor leaned, so its pixels stay as they
+        are. Quarter turns only change their order."""
         return self.straighten == self.vertical == self.horizontal == 0
 
 
 NO_SHAPE = Shape()
+
+
+def turned(shape: Shape, quarters: int = 1) -> Shape:
+    """The shape whose picture is that of ``shape``, turned clockwise by so many quarters.
+
+    The crop turns with the photo, and what was a lean of one side is one of the next. It is
+    exact: four quarters give the same shape again.
+    """
+    for _ in range(quarters % 4):
+        crop = None if shape.crop is None else shape.crop.turned()
+        if crop is not None:
+            # A crop is kept with 6 decimals. `+ 0.0` makes a -0.0 a plain one.
+            crop = Rect(round(crop.left, _DECIMALS) + 0.0, crop.top, crop.width, crop.height)
+        shape = replace(
+            shape,
+            turn=(shape.turn + 1) % 4,
+            crop=crop,
+            vertical=-shape.horizontal,
+            horizontal=shape.vertical,
+        )
+    return shape
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +165,13 @@ class Frame:
         """Half the frame's sides in the plane."""
         diagonal = math.sqrt(self.width * self.width + self.height * self.height)
         return self.width / diagonal, self.height / diagonal
+
+    def turned(self, quarters: int) -> Frame:
+        """The frame of the photo turned clockwise by so many quarters."""
+        across, down = self.width, self.height
+        if quarters % 2:
+            across, down = down, across
+        return Frame(across, down, self.camera.turned(quarters))
 
 
 def frame_of(raw: tuple[int, int], camera: tuple[int, int]) -> Frame:
@@ -151,7 +197,8 @@ class Cut:
     height: int
     #: From result pixels to file pixels, row by row.
     matrix: Matrix
-    #: True where the matrix only moves, by whole pixels: the result is a copy.
+    #: True where the matrix only moves, by whole pixels, and makes quarter turns: the result has
+    #: pixels of the file, and none is mixed.
     is_copy: bool
 
     @property
@@ -169,16 +216,41 @@ def cut(shape: Shape, size: tuple[int, int], frame: Frame, place: Rect) -> Cut: 
 def cut(
     shape: Shape, size: tuple[int, int], frame: Frame | None = None, place: Rect = WHOLE
 ) -> Cut:
-    """What ``shape`` makes of a file with ``size``, its width and height as it is seen.
+    """What ``shape`` makes of a file with ``size``, its width and height once it is upright.
 
     ``frame`` is the shot's, and ``place`` where this file lies in it: ``frame.camera`` for the
     JPG of a shot with a RAW, and what was measured for the RAW. Without the two the file is the
-    frame.
+    frame. All three are those of the file before the shape's quarter turns.
 
     The result has the file's own scale in the middle of a photo without perspective. Its size is
     whole pixels, no larger than the crop, and the nearest to its ratio.
     """
-    frame = frame or Frame(*size)
+    # The picture is that of the same shape before the quarter turns, turned. Worked out so, both
+    # have the same pixels: the maths is the same for a turned photo, but not how it rounds.
+    flat = _cut(turned(shape, -shape.turn), size, frame or Frame(*size), place)
+    return _turned_cut(flat, shape.turn)
+
+
+def _turned_cut(flat: Cut, quarters: int) -> Cut:
+    """The same picture, turned clockwise by so many quarters."""
+    across, down = flat.width, flat.height
+    # From pixels of the turned result to those of the result as it was.
+    back: Matrix
+    match quarters:
+        case 0:
+            return flat
+        case 1:
+            back = (0, 1, 0, -1, 0, down, 0, 0, 1)
+        case 2:
+            back = (-1, 0, across, 0, -1, down, 0, 0, 1)
+        case _:
+            back = (0, -1, across, 1, 0, 0, 0, 0, 1)
+    if quarters % 2:
+        across, down = down, across
+    return Cut(flat.of, across, down, _times(flat.matrix, back), flat.is_copy)
+
+
+def _cut(shape: Shape, size: tuple[int, int], frame: Frame, place: Rect) -> Cut:
     kept = shown(shape, frame, place)
     width, height = size
     left, across = _whole(
@@ -231,6 +303,16 @@ def _in_ratio(across: int, down: int, asked: float | None) -> tuple[int, int]:
     return max(1, min(across, math.floor(down * asked + 0.5))), down
 
 
+def is_upright(frame: Frame, turn: int) -> bool:
+    """Whether the photo stands upright. ``frame`` is as it is seen after ``turn`` quarters.
+
+    A square lies on its side, and stands once it is turned, as any lying photo does.
+    """
+    camera = frame.camera
+    across, down = frame.width * camera.width, frame.height * camera.height
+    return across < down or (across == down and turn % 2 == 1)
+
+
 def proportion(shape: Shape, frame: Frame) -> float | None:
     """The width of the crop for each pixel of its height, or None where it is free.
 
@@ -242,7 +324,7 @@ def proportion(shape: Shape, frame: Frame) -> float | None:
     if shape.ratio == "free" and shape.crop is not None:
         return None
     asked = _PROPORTIONS.get(shape.ratio, own)
-    if shape.ratio in _PROPORTIONS and own < 1:
+    if shape.ratio in _PROPORTIONS and is_upright(frame, shape.turn):
         asked = 1 / asked
     return 1 / asked if shape.ratio_turned else asked
 

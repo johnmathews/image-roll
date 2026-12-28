@@ -26,6 +26,8 @@ from image_roll.catalogue.models import FileKind, FileRecord, ShotShape
 #: Tenths of a stop, and tenths of a degree.
 MOST_EXPOSURE = 50
 MOST_STRAIGHTEN = 150
+#: Quarter turns: a fourth one leads back to 0.
+MOST_TURN = 3
 RATIOS = ("free", "original", "3:2", "4:3", "1:1", "16:9")
 
 #: A share of the frame has this many decimals at most.
@@ -42,7 +44,7 @@ class UnreadableEditError(CatalogueError):
 
 @dataclass(frozen=True, slots=True)
 class Crop:
-    """What a crop keeps, in shares of the straightened frame."""
+    """What a crop keeps, in shares of the turned and straightened frame."""
 
     left: float
     top: float
@@ -70,6 +72,9 @@ class Edit:
     #: None is the preset's own. 0 switches it off.
     black_point: int | None = None
     white_point: int | None = None
+    #: Quarter turns clockwise. The file is turned first, and the rest of the shape holds for the
+    #: photo as it is seen after that (ADR-0053).
+    turn: int = 0
     #: In tenths of a degree. Positive is clockwise.
     straighten: int = 0
     vertical: int = 0
@@ -93,7 +98,10 @@ class Edit:
 
 
 _SHAPE = frozenset(
-    {"straighten", "vertical", "horizontal", "crop", "ratio", "ratio_turned", "beyond_camera"}
+    {
+        *("turn", "straighten", "vertical", "horizontal"),
+        *("crop", "ratio", "ratio_turned", "beyond_camera"),
+    }
 )
 _NAMES = tuple(field.name for field in fields(Edit))
 _SIDES = tuple(field.name for field in fields(Crop))
@@ -160,6 +168,7 @@ def _edit(values: Mapping[str, object]) -> Edit:
         points=points,
         black_point=end_point("black_point"),
         white_point=end_point("white_point"),
+        turn=whole_number("turn", values["turn"], 0, MOST_TURN),
         straighten=number("straighten", MOST_STRAIGHTEN),
         vertical=number("vertical"),
         horizontal=number("horizontal"),
@@ -220,7 +229,19 @@ def as_text(edit: Edit) -> str:
 
 def version_of(edit: Edit | None) -> str | None:
     """What stands for an edit when a save says what it was made on. ``None`` for no edit."""
-    return None if edit is None else hashlib.sha256(as_text(edit).encode()).hexdigest()[:16]
+    if edit is None:
+        return None
+    return hashlib.sha256(json.dumps(named_by(edit)).encode()).hexdigest()[:16]
+
+
+def named_by(edit: Edit) -> dict[str, object]:
+    """What a hash of an edit is made from: the document, without a field that is later than the
+    first ones and changes nothing in it. So the hash of an edit from before such a field stays,
+    and an edit that is open in a tab while the server is upgraded can still be saved."""
+    document = as_json(edit)
+    if edit.turn == NO_EDIT.turn:
+        del document["turn"]
+    return document
 
 
 @dataclass(frozen=True, slots=True)

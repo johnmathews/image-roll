@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §4.5.1, §4.11 and §4.20 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §4.5.1, §4.20 and §4.24 to §4.26, 2026-12-26 for §4.11 and §4.21 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -143,7 +143,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 1. It answers what is in the queue and exits. With `--watch` it goes on until Ctrl+C. `--seconds` is how long each takes, so the wait can be seen.
 2. A request that nobody answers stays `waiting`. While `image-roll demo-card removable` holds its analysis, the state is `waiting_for_analysis`.
 3. It runs only on a dataset that holds the demo roll alone, so no stand-in ever passes for a real photo.
-4. `--kept` also prepares the kept shots' RAW files that nobody opened, one after another, so the count of §4.23 moves. With `failed` each is given up, and with `program` none is prepared and `held_up_by` is `program`. It needs no free space and works in the quiet hours, unlike the render queue.
+4. `--kept` also prepares the RAW files of the edited shots, and then of the kept ones, that nobody opened, one after another. So quick versions give way to exact ones (§4.5.1), and the count of §4.23 moves. With `failed` each is given up, and with `program` none is prepared and `held_up_by` is `program`. It needs no free space and works in the quiet hours, unlike the render queue.
 
 ### 2.4 The demo's finished photos
 
@@ -239,6 +239,10 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/shots/{id}/raw/picture` | the reduced picture of it, for the Edit view |
 | `PUT /api/shots/{id}/decision` | sets one shot's decision |
 | `PUT /api/shots/{id}/edit` | saves or removes one shot's edit |
+| `POST /api/shots/{id}/edit/turn` | turns the shot's photo a quarter clockwise, on top of its edit |
+| `POST /api/shots/{id}/edit/auto-exposure` | works out an exposure for the shot and saves it in its edit |
+| `GET /api/shots/{id}/auto-exposure` | works it out and saves nothing |
+| `GET /api/rolls/{name}/edited-pictures?shots=1,2,3` | the pictures of those shots with their edits, and when to ask again |
 | `PUT /api/rolls/{name}/decisions` | sets the decision of several shots in one action |
 | `POST /api/rolls/{name}/undo` | undoes the last action: a decision or an edit |
 | `GET /api/tuning` | reads the scoring weights and thresholds |
@@ -434,7 +438,8 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
 "edited_pictures": {
   "thumb_url": "/api/shots/3/preview?size=thumb&edit=9c41d07be2a85f36",
   "preview_url": "/api/shots/3/preview?size=preview&edit=9c41d07be2a85f36",
-  "problem": null
+  "problem": null,
+  "quick": false
 }
 ```
 
@@ -445,7 +450,7 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
 
    | `code` | Means |
    | --- | --- |
-   | `raw_not_ready` | the edit reads the RAW, and its reduced picture is not there. Under review, `POST /api/shots/{id}/raw` prepares it (§4.21). Read the shot again after that |
+   | `raw_not_ready` | the edit has a preset, or there is no preview for a quick version (item 12), and the RAW's reduced picture is not there. Under review, `POST /api/shots/{id}/raw` prepares it (§4.21). Read the shot again after that |
    | `preset_missing` | the edit's preset has no LUT that fits the photo any more |
    | `damaged` | what is in a file that the picture is made from is no good, the LUT for the edit's look or the record beside it among them, or there is no preview to make it from, or the stored edit can't be read. It holds until the file changes, and is noticed then |
    | `not_made` | a disk or the server itself failed while the picture was made: a file that didn't open, a full disk, a link in the cache, LUTs that the disk does not give. With the last one the addresses answer `503 luts_not_read` and not the plain picture: ask again. The log says why. It says nothing about the photo's files, and the server tries again after a minute |
@@ -460,9 +465,10 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
    A save has its picture made at once, so mostly it is there. One that is there took 2 ms longer than a plain one on a Mac.
 7. **An old address** gives the photo as it is now, under the same rules. So a tab that is behind shows no removed edit. When the shot has no edit any more, that is the plain picture, with nothing to mark. An `edit` that is not 16 hexadecimal digits is `422 invalid_request`.
 8. **Where the RAW can't be lined up with the JPG** (`place_reason`, §4.21), the picture is the RAW's own with the whole of it as the frame, as in the Edit view. That is no `problem`.
-9. **After the approval** the picture still follows its preset: a new look of the preset changes the photos of an approved roll here too. After the close an edit that reads the RAW has the problem `raw_not_ready`, because the reduced picture went. One of the shape alone is still shown.
+9. **After the approval** the picture still follows its preset: a new look of the preset changes the photos of an approved roll here too. After the close the reduced picture is gone: an edit with a preset has the problem `raw_not_ready`, and another one that reads the RAW shows its quick version for good. One of the shape alone is still shown.
 10. The cache rules are those of items 1 and 4 above. The server makes the picture from files of the cache alone, and opens no original. How it does is in [edit.md](edit.md) §2.
 11. Search results (§4.14) have the same `edited_pictures`, with the same addresses.
+12. **`quick` is true while the picture is a quick version:** the edit reads the RAW and has no preset, the RAW is not ready, and the picture is made from the preview of the JPG or HEIC, or the RAW's own when it is alone ([edit.md](edit.md) §2.1). `problem` is `null` then. Once the RAW is ready, the next answer has `quick` false and other addresses, and an old address gives the exact picture. The server prepares the RAW by itself ([render.md](render.md) §10.6), and §4.25 says when to look again. A RAW that can't be prepared leaves `quick` true. Opening the photo in Edit asks for it once more and gives the reason (§4.21).
 
 ### 4.6 `PUT /api/shots/{id}/decision` and `PUT /api/rolls/{name}/decisions`
 
@@ -1018,7 +1024,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
     "exposure": 3, "contrast": 0, "shadows": 20, "highlights": 0,
     "darkest": null, "lightest": null, "points": [[72, 74], [180, 190]],
     "black_point": 45, "white_point": null,
-    "straighten": -12, "vertical": 0, "horizontal": 0,
+    "turn": 0, "straighten": -12, "vertical": 0, "horizontal": 0,
     "crop": {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.8},
     "ratio": "original", "ratio_turned": false, "beyond_camera": false
   },
@@ -1037,7 +1043,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 | `version` | stands for the stored edit. `null` when there is none |
 | `document` | every field, with what it takes in [catalogue.md](catalogue.md) §16.2. With no edit stored, a document that changes nothing |
 | `reads` | the `id` of the file in `files` that the edit reads: the RAW with a preset or a change of a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has |
-| `frame` | for a shot with a RAW and a JPG or HEIC: the size of the RAW's picture as it is seen, which the shape is measured in. Only its proportions count ([edit.md](edit.md) §1.2). `null` for a shot with one file, and where nobody knows the size: the picture on show is the frame then |
+| `frame` | for a shot with a RAW and a JPG or HEIC: the size of the RAW's picture as it is seen, which the shape is measured in. Only its proportions count ([edit.md](edit.md) §1.2). It is the size before the edit's own `turn`, so it does not change with the document. `null` for a shot with one file, and where nobody knows the size: the picture on show is the frame then |
 | `presets` | the presets that can be chosen for this photo, by name |
 | `presets_off` | why there are none: `no_raw`, `no_preset_fits` when no preset was fitted to the photo's camera, or `damaged` when the LUTs of its presets are damaged, or one is that can be any preset's (item 5). Known before the RAW is ready. Else `null` |
 | `preset_missing` | true when the edit has a preset that is not in `presets` any more |
@@ -1207,6 +1213,56 @@ What is left to prepare is `of` less `ready` and `given_up`.
 4. **A photo that is being prepared now is left to prepare,** also on its third and last try, or when someone opened one that was given up. It counts in `given_up` only once that try has failed or its command was killed.
 5. **When to ask again.** The count goes up by itself while a photo is left to prepare, one under way included, and both `waits_until` and `held_up_by` are `null`. A photo takes about a minute. In the quiet hours, ask once and then not before `waits_until`, unless the kept shots changed: the save has just woken the disks: each answer reads two small pieces of the dataset for every photo that is ready, and that can keep its disks awake. An answer with nothing left to prepare reads the same, and for each photo that was given up it looks for its original.
 6. **A disk that does not answer** gives `503 dataset_not_ready`, never a count that is too low. So does a folder that the server may not enter. One file that it may not read is a photo that is not ready. A queue that can't be read is `500 operation_failed`.
+
+### 4.24 `POST /api/shots/{id}/edit/auto-exposure` and `GET /api/shots/{id}/auto-exposure`
+
+The server works out an exposure that brings an obviously dark or bright photo to a good one ([edit.md](edit.md) §3). It goes by the photo without its edit, so the same photo always gets the same figure.
+
+`POST`, with the body `{}`, sets `exposure` in the shot's edit as it is stored then, and leaves the rest. It needs no version. The answer is that of a save (§4.20) with two more fields:
+
+```json
+{"roll": "2026-12-11_demo_01", "shot_id": 4, "action": "3f9c1a2b4d5e", "edit": {"…": "§4.20"},
+ "edited_pictures": {"…": "§4.5.1"}, "undoable": 2, "exposure": 13, "changed": true}
+```
+
+`GET` answers `{"exposure": 13}` and saves nothing. It is for a page with changes that are not saved yet.
+
+1. **`exposure`** is in tenths of a stop, from -20 to 30. 0 is a photo that is fine.
+2. **`changed` is false** when the edit had that exposure already, or none for a photo that is fine. Nothing is saved then, and `action` is `null`.
+3. **An exposure that a person set is replaced,** also by 0. The undo (§4.7) gives it back.
+4. **Refused as a save is,** `GET` too: `409 roll_not_reviewable`, `422 no_edit_possible` for a video, `404 unknown_shot`.
+5. **Without a preview** that can be read the answer is `404 no_preview`, and `503 dataset_not_ready` when the disk does not give it.
+
+### 4.25 `GET /api/rolls/{name}/edited-pictures?shots=1,2,3`
+
+For a page that shows quick versions and waits for the exact ones. It reads only.
+
+```json
+{"edited_pictures": {"1": {"…": "§4.5.1"}, "2": null}, "ask_again_after": 15}
+```
+
+1. **`edited_pictures`** has an entry for each shot asked for, by its id as a string: what the contact sheet has for it now.
+2. **`ask_again_after`** is in seconds, or `null`:
+
+   | Value | When |
+   | --- | --- |
+   | 5 | the server is on one of these RAW files, or one just got ready |
+   | 15 | it is on another one or about to start, or someone opened one of these in Edit |
+   | 60 | it starts within 15 minutes, by its timer |
+   | `null` | none of the shots is quick, or nothing changes soon: the quiet hours, the preparing switched off or held up (§4.23), every quick one given up, or a roll past review |
+
+3. **Do not ask again after `null`** until something changed on the page: each question about an edited shot reads the dataset, and can keep its disks awake.
+4. **Ask for the quick ones only,** 1 to 500 ids. Another list is `422 invalid_request`, and so is a shot of another roll. An id that no shot has is `404 unknown_shot`.
+5. 200 quick versions took about 0.1 s on a busy Mac. The question makes no picture: the address does.
+
+### 4.26 `POST /api/shots/{id}/edit/turn`
+
+Turns the photo a quarter clockwise, with its crop and all else of its shape ([edit.md](edit.md) §1.9). The body is `{}`, and the answer is that of a save (§4.20).
+
+1. **It works on the edit that is stored when it runs,** so it needs no version. Two quick requests give two quarters.
+2. **Four give the same document again.** A photo with no other edit has none after the fourth.
+3. **It is an edit like any other:** an undo (§4.7) takes one quarter back, and the shot is not kept by it.
+4. **Refused as a save is:** `409 roll_not_reviewable`, `422 no_edit_possible` for a video, `404 unknown_shot`.
 
 ## 5. How undo works
 

@@ -6,6 +6,7 @@ import {
   type EditFiles,
   NO_EDIT,
   TONE_SLIDERS,
+  quarters,
   sameCurveOf,
   savedShapeWords,
   stops,
@@ -26,6 +27,7 @@ export function editRows(edit: ShotEdit, files: EditFiles): EditRow[] {
   const E = copy.edit
   const shape = savedShapeWords({ ...edit, document }, files)
   return [
+    ...(document.turn === 0 ? [] : [{ name: E.turned, value: quarters(document.turn) }]),
     ...(document.preset === null ? [] : [{ name: E.preset, value: document.preset, words: true }]),
     ...TONE_SLIDERS.filter((name) => document[name] !== 0).map((name) => ({
       name: E.names[name],

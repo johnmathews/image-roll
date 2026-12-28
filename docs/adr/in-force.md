@@ -1,6 +1,6 @@
 # Decisions in force
 
-**Status:** active. **Last updated:** 2026-12-27. **Last verified:** 2026-12-27 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 ([the digest check](../../scripts/check_adr_digest.py)). **Supersedes:** none. **Covers:** `docs/adr/`.
 
 > Purpose
 >
@@ -113,8 +113,10 @@
 
 - A shape is measured in the RAW's frame, or in that of the shot's only file. The camera's JPG or HEIC lies in the middle of it by definition, and what is measured is how the RAW lies beside it. A wrong place is never used. Where none is found, the whole RAW is the frame and the app asks to check the crop. The document keeps the crop as a hand drew it, and the browser and the server both work out its ratio and the nearest crop with no empty corner. No crop means the camera's edge, on both files. A crop shows the same part on both, unless `beyond_camera` says that a hand drew it beyond the JPG on the RAW. Then it has the RAW's room, and the JPG cuts it. Perspective is what aiming a camera of 35 mm elsewhere would have done. ([edit.md](../edit.md) §1.) (0045, which carries out 0043)
 
+- A photo can be turned by quarters, as part of its shape. The file is turned first, and the crop, the ratio, the straightening and the perspective hold for what is seen after that. A press turns the whole picture, crop included, and four give the same document. `frame` and `place` are those before the turn. The server turns the edit that it has stored, so no version is sent. ([edit.md](../edit.md) §1.9, [api.md](../api.md) §4.26.) (0053, which adds to 0045 and 0046)
+
 - darktable, pinned at 5.8.0 with one full, explicit recipe, renders RAW files to a 16-bit TIFF. image-roll's own code applies the LUTs to it, and rawpy stays for previews. An engine upgrade means a refit of the matching LUT. Renders run one at a time and never beside an analysis. On the guest this recipe took about 30 s a photo inside a limit of 2200 MB, and the review app stayed quick, so the memory is enough. A roll's photo gets a LUT in the Edit view and in its finished photo ([edit.md](../edit.md)). `image-roll render` applies none. ([render.md](../render.md).) (0032)
-- The app asks for a render with a small file in `render-queue/` beside the catalogue, and a systemd path unit starts `image-roll render-queue`, which prepares the photo asked for last first. The queue gives way to an analysis after the photo it is on, and the analysis waits for that photo, 15 minutes at most. A render started by hand neither waits nor is waited for. Kept photos are prepared last and without a request, and stop for an analysis, an ingest, a request or a render started by hand ([render.md](../render.md) §10.6). After the render the queue makes the picture the browser edits: 2048 px, 16 bits, before any LUT, as plain numbers. It goes when its roll is closed. ([render.md](../render.md) §10.) (0044)
+- The app asks for a render with a small file in `render-queue/` beside the catalogue, and a systemd path unit starts `image-roll render-queue`, which prepares the photo asked for last first. The queue gives way to an analysis after the photo it is on, and the analysis waits for that photo, 15 minutes at most. A render started by hand neither waits nor is waited for. Edited and then kept photos are prepared last and without a request, and stop for an analysis, an ingest, a request or a render started by hand ([render.md](../render.md) §10.6). After the render the queue makes the picture the browser edits: 2048 px, 16 bits, before any LUT, as plain numbers. It goes when its roll is closed. ([render.md](../render.md) §10.) (0044)
 
 - One recipe renders every camera's RAW files: twelve modules, lens correction among them, with empty parameters where darktable works the settings out from the file. Its automatic presets are off and its resource level is pinned. A render's identity is a hash of the recipe, the options and the engine's version, so any change makes another render and needs a refit of the matching LUT. ([render.md](../render.md) §3.) (0033)
 
@@ -136,6 +138,8 @@
 
 - image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets are on the preset (0041, 0042), and for one photo they belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0048, 0052
+- When a person asks for it, the server works out an exposure from the photo's light and saves it as the edit's own, up or down. At most 8% of the photo turns plain white, and a fine photo is left alone. While the RAW of an edit without a preset is not ready, the app shows a quick version made from the JPG or HEIC, and marks it. Edited photos are prepared before kept ones. ([edit.md](../edit.md) §2 and §3, [render.md](../render.md) §10.6.) (0054, which adds to 0040 and 0043)
+
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0048, 0052, 0053, 0054
 - **In force in part:** 0034
 - **Superseded:** 0024

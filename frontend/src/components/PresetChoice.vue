@@ -15,6 +15,8 @@ const props = defineProps<{
   chosen: string | null
   /** The small pictures: drawn ones, or the address of the camera's own. */
   pictures: ReadonlyMap<string | null, ImageData | string>
+  /** The photo's quarter turns. A drawn picture has them, and the camera's own gets them here. */
+  turn: number
   off: boolean
 }>()
 const emit = defineEmits<{ choose: [preset: string | null] }>()
@@ -45,6 +47,12 @@ const address = (preset: string | null): string | null => {
   const picture = props.pictures.get(preset)
   return typeof picture === 'string' ? picture : null
 }
+
+/** On its side, a picture that fills the 3:2 place has the place's height for its width. */
+const upTurned = computed(() => ({
+  rotate: `${props.turn * 90}deg`,
+  ...(props.turn % 2 === 1 ? { width: `${200 / 3}%`, height: '150%' } : {}),
+}))
 
 function onKeydown(event: KeyboardEvent): void {
   if (props.off) return
@@ -84,7 +92,7 @@ watch(() => props.chosen, show, { flush: 'post' })
       @click="emit('choose', preset)"
     >
       <span
-        class="block aspect-3/2 overflow-hidden rounded-xs"
+        class="grid aspect-3/2 place-items-center overflow-hidden rounded-xs"
         :class="pictures.has(preset) ? '' : 'shadow-[inset_0_0_0_1px_var(--line)]'"
         data-part="preset-photo"
       >
@@ -93,7 +101,8 @@ watch(() => props.chosen, show, { flush: 'post' })
           :src="address(preset)!"
           alt=""
           draggable="false"
-          class="block size-full object-cover"
+          class="block size-full max-w-none object-cover"
+          :style="turn === 0 ? undefined : upTurned"
         />
         <canvas
           v-else-if="drawn(preset)"

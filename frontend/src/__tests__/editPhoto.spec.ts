@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type EffectScope, effectScope, nextTick, ref, shallowRef } from 'vue'
 
-import type { RawFile, ShotFile, ShotFull } from '@/api/types'
+import type { EditDocument, RawFile, ShotFile, ShotFull } from '@/api/types'
 import type { DrawingState, Material, Size, Wanted } from '@/composables/drawing'
 import { useEditPhoto } from '@/composables/editPhoto'
 import { DrawingError } from '@/lib/drawingError'
@@ -136,6 +136,59 @@ describe('where it lies', () => {
     )
     main.size.value = { width: 2048, height: 1365 }
     expect(its.lies.value?.place).toEqual({ left: 0, top: 0, width: 1, height: 1 })
+  })
+})
+
+describe('a photo that was turned', () => {
+  // The camera cut a 16:9 JPG out of the RAW's 3:2.
+  const wide = (some: Partial<EditDocument>) =>
+    photo({
+      files: [sized(JPG, 6000, 3375), sized(DNG, 6000, 4000)],
+      edit: shotEdit({ document: edit(some) }),
+    })
+  const SIZE = { width: 1600, height: 900 }
+
+  it('is drawn on its side, as large as the room allows', async () => {
+    const { its, main } = await drawn(wide({ turn: 1 }), RAW_READY)
+    main.size.value = SIZE
+    const { laid } = main.wanted(SIZE)!
+    expect([laid.width, laid.height]).toEqual([900, 1600])
+    expect(its.placing.value!.box).toEqual({ width: (600 * 9) / 16, height: 600 })
+    // Where the file lies in the shot's frame is told before the turn, for all who ask.
+    expect(its.lies.value!.frame).toMatchObject({ width: 6000, height: 4000 })
+  })
+
+  it('has in crop mode the turned file on the canvas, and the crop as it is seen', async () => {
+    const crop = { left: 0.2, top: 0.1, width: 0.5, height: 0.6 }
+    const { store, its, main } = await drawn(wide({ turn: 1, crop, ratio: 'free' }), RAW_READY)
+    main.size.value = SIZE
+    store.beginCrop()
+    const { laid, width, height } = main.wanted(SIZE)!
+    expect([laid.width, laid.height]).toEqual([900, 1600])
+    expect(width / height).toBeCloseTo(9 / 16, 2)
+    const { frame, crop: at } = its.cropPlacing.value!
+    expect(frame.width / frame.height).toBeCloseTo(4000 / 6000, 6)
+    // The JPG has 84% of the frame's width now, and the box shows that part alone.
+    const missing = (1 - 3375 / 4000) / 2
+    expect(at.left).toBeCloseTo((0.2 - missing) / (1 - 2 * missing), 4)
+    expect(at.top).toBeCloseTo(0.1, 6)
+    expect(at.height).toBeCloseTo(0.6, 6)
+  })
+
+  it('stands on its side under each preset too', async () => {
+    const { store, small } = await drawn(wide({}), RAW_READY)
+    small.size.value = { width: 1500, height: 1000 }
+    shows.presets.value = true
+    await flushPromises()
+    const last = () => small.small.mock.lastCall![0].laid
+    expect(last().width / last().height).toBeCloseTo(3 / 2, 2)
+    const calls = small.small.mock.calls.length
+    store.change({ turn: 1 }, 'press')
+    await flushPromises()
+    expect(small.small.mock.calls.length).toBeGreaterThan(calls)
+    // Still 3:2, for the place on the panel is: a band across the photo as it stands now.
+    expect(last().width / last().height).toBeCloseTo(3 / 2, 2)
+    expect(Math.abs(last().matrix[0])).toBeLessThan(1e-9)
   })
 })
 

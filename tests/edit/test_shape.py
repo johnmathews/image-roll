@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from image_roll.edit.shape import (
     proportion,
     room,
     shown,
+    turned,
     wanted,
 )
 
@@ -211,6 +213,10 @@ def test_a_wall_photographed_askew_comes_out_square(
         Shape(25, 30, -20),
         Shape(crop=Rect(0.3, 0.3, 0.3, 0.4)),
         Shape(-15, crop=Rect(0.3, 0.3, 0.3, 0.4)),
+        Shape(turn=1),
+        Shape(25, 30, -20, Rect(0.3, 0.3, 0.4, 0.3), "3:2", turn=1),
+        Shape(turn=2, ratio="1:1"),
+        Shape(-15, crop=Rect(0.3, 0.3, 0.4, 0.3), ratio="free", turn=3),
     ],
 )
 def test_both_files_show_the_same_part_of_the_scene(shape: Shape, camera: tuple[int, int]) -> None:
@@ -220,6 +226,10 @@ def test_both_files_show_the_same_part_of_the_scene(shape: Shape, camera: tuple[
     scale = frame.camera.width * LYING[0] / camera[0]
     start = np.array([frame.camera.left * LYING[0], frame.camera.top * LYING[1]])
     laid = np.array(on_camera.corners) * scale + start
+    if shape == Shape(turn=1):
+        # The JPG's bottom left comes to the top left.
+        assert on_camera.corners[0] == (0, camera[1])
+        assert (on_camera.width, on_camera.height) == (camera[1], camera[0])
     # Each is rounded inwards by less than a pixel of its own, along two sides.
     assert np.abs(laid - np.array(on_raw.corners)).max() < 1.6 * scale
 
@@ -300,6 +310,134 @@ def test_original_means_the_cameras_edge_on_the_raw() -> None:
     assert proportion(NO_SHAPE, frame) == pytest.approx(7728 / 4344)
 
 
+# ---- Quarter turns ----------------------------------------------------------------------------
+
+
+def drawn_by_hand(count: int, seed: int = 11) -> list[Shape]:
+    """Shapes of all kinds as a document has them, with 6 decimals."""
+    generator = np.random.default_rng(seed)
+    shapes = []
+    for each in range(count):
+        left, top, right, bottom = (int(at) for at in generator.integers(0, 450_000, 4))
+        width, height = 1_000_000 - left - right, 1_000_000 - top - bottom
+        crop = Rect(*(share / 1_000_000 for share in (left, top, width, height)))
+        straighten, vertical, horizontal = (int(at) for at in generator.integers(-100, 101, 3))
+        shapes.append(
+            Shape(
+                straighten if each % 3 else 0,
+                vertical if each % 3 else 0,
+                horizontal if each % 3 else 0,
+                None if each % 5 == 0 else crop,
+                RATIOS[each % len(RATIOS)],
+                bool(each % 2),
+                bool(each % 5 and each % 4 == 0),
+                int(generator.integers(0, 4)),
+            )
+        )
+    return shapes
+
+
+#: A frame, the file in it and where it lies: a file alone, a JPG that the camera cropped, a square
+#: one, and the RAW beside each, which lies a little aside.
+FILES = [
+    (Frame(*size), size, WHOLE) for size in (LYING, UPRIGHT, (1601, 1067), (3000, 3000), (900, 7))
+]
+for beside in ((7728, 4344), (5152, 5152), (2576, 2576)):
+    FILES.append((frame_of(LYING, beside), beside, frame_of(LYING, beside).camera))
+    FILES.append((frame_of(LYING, beside), LYING, Rect(-0.0011, 0.0004, 1.0016, 1.0016)))
+
+
+def test_four_quarters_give_the_same_shape_again() -> None:
+    for shape in drawn_by_hand(2000):
+        steps = [shape]
+        for _ in range(4):
+            steps.append(turned(steps[-1]))
+        assert steps[4] == shape
+        assert [each.turn for each in steps[:4]] == [(shape.turn + n) % 4 for n in range(4)]
+        assert steps[3] == turned(shape, 3) == turned(shape, -1)
+        crop = steps[1].crop
+        if crop is not None:
+            for name in ("left", "top", "width", "height"):
+                share = getattr(crop, name)
+                assert round(share, 6) == share
+            assert crop.left + crop.width <= 1
+            assert crop.top + crop.height <= 1
+
+
+def test_a_quarter_turns_the_crop_and_makes_a_lean_of_one_side_one_of_the_next() -> None:
+    """The top left goes to the top right, and what made the top wider makes the right side
+    taller."""
+    shape = Shape(12, 40, -30, Rect(0.1, 0.2, 0.5, 0.3), "3:2", True, True)
+
+    assert turned(shape) == Shape(12, 30, 40, Rect(0.5, 0.1, 0.3, 0.5), "3:2", True, True, 1)
+    assert turned(NO_SHAPE) == Shape(turn=1)
+
+
+@pytest.mark.parametrize(("frame", "size", "place"), FILES)
+def test_a_turned_shape_has_the_same_pixels_turned(
+    frame: Frame, size: tuple[int, int], place: Rect
+) -> None:
+    for shape in drawn_by_hand(60):
+        before, after = (cut(each, size, frame, place) for each in (shape, turned(shape)))
+
+        assert after.of == size
+        assert (after.width, after.height) == (before.height, before.width)
+        assert after.is_copy == before.is_copy
+        # The bottom left has come to the top left, and the others follow it.
+        last, *others = reversed(before.corners)
+        clockwise = (last, *reversed(others))
+        assert np.abs(np.array(after.corners) - np.array(clockwise)).max() < 1e-6
+
+
+@pytest.mark.parametrize(("frame", "size", "place"), FILES)
+def test_all_of_a_shape_holds_for_the_photo_as_it_is_seen_after_the_turn(
+    frame: Frame, size: tuple[int, int], place: Rect
+) -> None:
+    """What defines the turn (ADR-0053 §2): a file that somebody turned before, with the rest of
+    the shape, shows the same. Only the odd pixel is left out at another side."""
+    for shape in drawn_by_hand(60):
+        ours = cut(shape, size, frame, place)
+        n = shape.turn
+        if frame.width * frame.camera.width == frame.height * frame.camera.height and n % 2:
+            continue  # A square that somebody turned before is a square that lies on its side.
+        seen = size if n % 2 == 0 else (size[1], size[0])
+        there = cut(replace(shape, turn=0), seen, frame.turned(n), place.turned(n))
+
+        assert abs(ours.width - there.width) <= 1
+        assert abs(ours.height - there.height) <= 1
+        # From the file as it was turned to the file itself, a quarter back each time.
+        corners = np.array(there.corners)
+        for width in (seen[0], seen[1], seen[0])[:n]:
+            corners = np.column_stack([corners[:, 1], width - corners[:, 0]])
+        assert np.abs(np.array(ours.corners) - corners).max() < 3.5
+
+
+def test_a_ratio_lies_as_the_turned_photo_does() -> None:
+    for size, upright in ((LYING, False), (UPRIGHT, True), ((3000, 3000), False)):
+        for turn in range(4):
+            for shape, long in (
+                (Shape(ratio="3:2", turn=turn), 3 / 2),
+                (Shape(ratio="4:3", turn=turn), 4 / 3),
+                (Shape(ratio="16:9", turn=turn), 16 / 9),
+            ):
+                kept = cut(shape, size)
+                stands = upright != (turn % 2 == 1)
+                asked = 1 / long if stands else long
+                assert kept.width / kept.height == pytest.approx(asked, rel=0.002)
+                other = cut(replace(shape, ratio_turned=True), size)
+                assert other.width / other.height == pytest.approx(1 / asked, rel=0.002)
+
+
+def test_the_crop_on_the_screen_is_the_one_that_is_cut() -> None:
+    """``shown`` works on the frame as it is seen, and ``cut`` on the file's."""
+    for frame, _, place in FILES:
+        for shape in drawn_by_hand(40):
+            seen = shown(shape, frame.turned(shape.turn), place.turned(shape.turn))
+            flat = shown(turned(shape, -shape.turn), frame, place).turned(shape.turn)
+            for name in ("left", "top", "width", "height"):
+                assert getattr(seen, name) == pytest.approx(getattr(flat, name), abs=1e-7)
+
+
 # ---- Whole pixels --------------------------------------------------------------------------------
 
 
@@ -348,8 +486,8 @@ def test_a_ratio_lies_as_the_photo_does_and_the_other_way_when_turned() -> None:
     assert proportion(Shape(ratio="3:2", ratio_turned=True), upright) == pytest.approx(3 / 2)
     assert proportion(Shape(ratio="free", crop=WHOLE), lying) is None
     for ratio in RATIOS:
-        for turned in (False, True):
-            shape = Shape(ratio=ratio, ratio_turned=turned)
+        for swapped in (False, True):
+            shape = Shape(ratio=ratio, ratio_turned=swapped)
             asked, kept = proportion(shape, lying), wanted(shape, lying)
             assert kept.width * LYING[0] / (kept.height * LYING[1]) == pytest.approx(asked)
             assert max(kept.width, kept.height) == pytest.approx(1)
@@ -358,6 +496,8 @@ def test_a_ratio_lies_as_the_photo_does_and_the_other_way_when_turned() -> None:
 @pytest.mark.parametrize(
     ("asked", "said"),
     [
+        ({"turn": 4}, "turn is 4"),
+        ({"turn": -1}, "turn is -1"),
         ({"straighten": 151}, "straighten is 151"),
         ({"vertical": -101}, "vertical is -101"),
         ({"horizontal": 101}, "horizontal is 101"),

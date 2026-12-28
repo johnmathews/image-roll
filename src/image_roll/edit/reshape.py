@@ -1,8 +1,8 @@
 """A photo cut to its shape: the pixels that :func:`image_roll.edit.shape.cut` asks for.
 
-A crop alone copies pixels. A turn or a perspective puts each pixel of the result between those
-of the photo, and is mixed from them with a Lanczos kernel of three lobes. ``docs/edit.md`` §1.6
-says why, and has what was measured.
+A crop and quarter turns copy pixels. Straightening or a perspective puts each pixel of the result
+between those of the photo, and is mixed from them with a Lanczos kernel of three lobes.
+``docs/edit.md`` §1.6 says why, and has what was measured.
 """
 
 from __future__ import annotations
@@ -49,8 +49,11 @@ def reshaped(photo: Pixels, cut: Cut, *, threads: int = 2) -> Pixels:
             f"and this one has {width} by {height}"
         )
     if cut.is_copy:
-        left, top = int(cut.matrix[2]), int(cut.matrix[5])
-        return photo[top : top + cut.height, left : left + cut.width].copy()
+        across, down = zip(*cut.corners, strict=True)
+        kept = photo[int(min(down)) : int(max(down)), int(min(across)) : int(max(across))]
+        # Where one step to the right in the result leads in the photo says how it was turned.
+        quarters = ((1, 0), (0, -1), (-1, 0), (0, 1)).index((cut.matrix[0], cut.matrix[3]))
+        return np.rot90(kept, -quarters).copy()
 
     # Pixels are read by their number in one row. A turned view has none, and is copied once here
     # instead of for each tile.

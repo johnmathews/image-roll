@@ -8,6 +8,7 @@ import type { EditDocument, PresetEndPoints, ShotEdit, ShotFile } from '@/api/ty
 import {
   type Frame,
   LEAN_RANGE,
+  NO_CROP,
   NO_SHAPE,
   type Ratio,
   type Rect,
@@ -18,6 +19,10 @@ import {
   cut,
   frameOf,
   isStraight,
+  isUpright,
+  turned,
+  turnedFrame,
+  turnedRect,
 } from './shape'
 import { END_POINTS, END_POINT_RANGE, type EndPointName, SLIDER_RANGE, signed } from './tone'
 import type { Range } from './tuning'
@@ -88,6 +93,7 @@ export const NO_EDIT: EditDocument = Object.freeze({
 })
 
 export const shapeOf = (edit: EditDocument): Shape => ({
+  turn: edit.turn,
   straighten: edit.straighten,
   vertical: edit.vertical,
   horizontal: edit.horizontal,
@@ -97,15 +103,18 @@ export const shapeOf = (edit: EditDocument): Shape => ({
   beyond_camera: edit.beyond_camera,
 })
 
-/** Whether the picture shows anything of the shape. "Free" alone, with no crop drawn, is nothing. */
-export const hasShape = (shape: Shape): boolean =>
+/**
+ * Whether the picture shows anything of the shape but its quarter turns, which are no part of a
+ * crop. "Free" alone, with no crop drawn, is nothing.
+ */
+export const hasCrop = (shape: Shape): boolean =>
   !isStraight(shape) ||
   shape.crop !== null ||
   shape.ratio_turned ||
   (shape.ratio !== 'free' && shape.ratio !== 'original')
 
 /**
- * The document with no trace of a shape that does nothing, so a photo is not "edited" by it. A crop
+ * The document with no trace of a crop that does nothing, so a photo is not "edited" by it. A crop
  * dragged out to the whole photo is nothing on a shot with one file. With two files the crop's room
  * can be larger than the camera's picture, so there it is something (`changes_the_photo` in
  * `src/image_roll/finished/freeze.py` has the same rule).
@@ -113,7 +122,7 @@ export const hasShape = (shape: Shape): boolean =>
 export function tidy(edit: EditDocument, oneFile = false): EditDocument {
   const now =
     oneFile && sameCrop(edit.crop, WHOLE) ? { ...edit, crop: null, beyond_camera: false } : edit
-  return hasShape(shapeOf(now)) ? now : { ...now, ...NO_SHAPE }
+  return hasCrop(shapeOf(now)) ? now : { ...now, ...NO_CROP }
 }
 
 const sameCrop = (one: Rect | null, other: Rect | null): boolean =>
@@ -125,15 +134,20 @@ const sameCrop = (one: Rect | null, other: Rect | null): boolean =>
     one.width === other.width &&
     one.height === other.height)
 
-export const sameShape = (one: Shape, other: Shape): boolean =>
-  (!hasShape(one) && !hasShape(other)) ||
-  (one.straighten === other.straighten &&
+/** Whether two shapes keep the same part, whichever way up. */
+const sameButTurned = (from: Shape, other: Shape): boolean => {
+  const one = turned(from, other.turn - from.turn)
+  if (!hasCrop(one) && !hasCrop(other)) return true
+  return (
+    one.straighten === other.straighten &&
     one.vertical === other.vertical &&
     one.horizontal === other.horizontal &&
     one.ratio === other.ratio &&
     one.ratio_turned === other.ratio_turned &&
     one.beyond_camera === other.beyond_camera &&
-    sameCrop(one.crop, other.crop))
+    sameCrop(one.crop, other.crop)
+  )
+}
 
 type PhotoCurve = Pick<EditDocument, 'darkest' | 'lightest' | 'points'>
 
@@ -145,14 +159,16 @@ export const sameCurveOf = (one: PhotoCurve, other: PhotoCurve): boolean =>
 
 /**
  * How many changes lie between two edits, as a person counts them: the preset is one, each slider
- * and each of the two points one, the whole curve one, and the crop with its three sliders one.
+ * and each of the two points one, the whole curve one, the crop with its three sliders one, and
+ * the quarter turns one. A crop that only turned with its photo is no change of its own.
  */
 export const changesBetween = (one: EditDocument, other: EditDocument): number =>
   Number(one.preset !== other.preset) +
   TONE_SLIDERS.filter((name) => one[name] !== other[name]).length +
   END_POINTS.filter((name) => one[name] !== other[name]).length +
   Number(!sameCurveOf(one, other)) +
-  Number(!sameShape(shapeOf(one), shapeOf(other)))
+  Number(one.turn !== other.turn) +
+  Number(!sameButTurned(shapeOf(one), shapeOf(other)))
 
 export const sameEdit = (one: EditDocument, other: EditDocument): boolean =>
   changesBetween(one, other) === 0
@@ -188,11 +204,17 @@ export function sourceOf(edit: EditDocument, files: EditFiles): Source {
 export const formatWord = (file: ShotFile): string =>
   /^hei[cf]$/i.test(file.format) ? 'HEIC' : 'JPG'
 
-/** The shot's frame, and where the file on show lies in it. */
+/** The shot's frame, and where the file on show lies in it, before the edit's quarter turns. */
 export interface Lying {
   frame: Frame
   place: Rect
 }
+
+/** The two as they are seen after so many quarter turns: what a hand on the crop works in. */
+export const turnedLying = ({ frame, place }: Lying, turn: number): Lying => ({
+  frame: turnedFrame(frame, turn),
+  place: turnedRect(place, turn),
+})
 
 /**
  * Where the file on show lies in the frame that a crop is measured in.
@@ -218,7 +240,7 @@ export function lying(
   return { frame, place: frame.camera }
 }
 
-/** The file's own pixels, the way up that it is seen. exiftool gives the sides as they are stored. */
+/** The file's own pixels, upright by its EXIF and before any turn of the edit. exiftool gives the sides as they are stored. */
 export function fullSize(file: ShotFile | null, seen: Size | null): Size | null {
   const { width, height } = file?.metadata ?? { width: null, height: null }
   if (width === null || height === null) return null
@@ -247,13 +269,13 @@ export function ratioWord(ratio: Ratio, turned: boolean, upright: boolean): stri
 
 export const sizeWord = ({ width, height }: Size): string => `${width} × ${height}`
 
-export const isUpright = ({ width, height, camera }: Frame): boolean =>
-  width * camera.width < height * camera.height
+/** Quarter turns, clockwise: "90°". */
+export const quarters = (turn: number): string => `${turn * 90}°`
 
-/** The parts of "4:3 · 5410 × 4057 · +2.6° · vertical +46". Empty for a photo that is not cropped. */
+/** The parts of "4:3 · 5410 × 4057 · +2.6° · vertical +46", as the turned photo is seen. Empty for a photo that is not cropped. */
 export function shapeWords(shape: Shape, lies: Lying | null, full: Size | null): string[] {
-  if (!hasShape(shape)) return []
-  const upright = lies !== null && isUpright(lies.frame)
+  if (!hasCrop(shape)) return []
+  const upright = lies !== null && isUpright(turnedFrame(lies.frame, shape.turn), shape.turn)
   return [
     ratioWord(shape.ratio, shape.ratio_turned, upright),
     ...(lies && full ? [sizeWord(cut(shape, full, lies.frame, lies.place))] : []),

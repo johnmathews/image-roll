@@ -299,6 +299,16 @@ describe('the list of edits in the shot detail', () => {
     ])
   })
 
+  it('has the quarter turns first, and the crop as the turned photo has it', () => {
+    expect(rows({ turn: 1 })).toEqual([['Turned', '90°']])
+    expect(rows({ exposure: 7, ratio: '16:9' }).at(-1)).toEqual(['Crop', '16:9 · 5998 × 3374'])
+    expect(rows({ turn: 3, exposure: 7, ratio: '16:9' })).toEqual([
+      ['Turned', '270°'],
+      ['Exposure', '+0.7 EV'],
+      ['Crop', '9:16 · 3374 × 5998'],
+    ])
+  })
+
   // The app stored such a crop before PR 115, and the document stays as it is (docs/edit.md §1.1).
   it('leaves out a crop of the whole photo with one file, and has it beside a RAW', () => {
     const [jpg, dng] = [FILES.camera!, FILES.raw!]

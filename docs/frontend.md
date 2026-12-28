@@ -655,6 +655,7 @@ One photo over the whole window, with a preset, four sliders, a curve, clipping 
 4. **A crop is of the scene.** `place` from the server's answer says where the RAW lies beside the JPG ([edit.md](edit.md) §1), so the crop stays where it was when the file changes.
 5. **A crop's size in words** comes from the file's own metadata. The size in the server's `frame` can be that of the reduced picture, so only its proportions count. A file with no known size shows none.
 6. **The presets' pictures** are drawn only while the Preset tab is on show. Behind another tab they once made a slider's step wait for 224 ms.
+7. **A turned photo** ([edit.md](edit.md) §1.9) is on the canvas after its quarter turns, in crop mode too, and `cssMatrix` does the rest of the shape there. "No preset" is the camera's small picture, which CSS turns. "Show original" shows the photo as the camera made it, without its turn.
 
 ### 18.4 One photo's curve
 

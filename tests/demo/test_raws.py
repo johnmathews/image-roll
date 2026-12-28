@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from image_roll.catalogue.edit import originals
-from image_roll.catalogue.models import Decision
+from image_roll.catalogue.edit import Edit, originals
+from image_roll.catalogue.models import Decision, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
 from image_roll.demo import cli as demo_cli
@@ -181,6 +181,27 @@ def test_the_kept_photos_get_ready_and_one_that_fails_is_given_up(copy: Settings
     keep_raws(copy, 1)
     assert run(["demo-raws", "failed", "--kept"], copy) == 0
     assert count(copy) == (2, 3, 1, None)
+
+
+def test_an_edited_photo_gets_ready_before_the_kept_ones(copy: Settings) -> None:
+    """As the render queue has it, so that the exact picture can be seen to replace a quick one."""
+    keep_raws(copy, 1)
+    with Catalogue.open(copy.catalogue_db) as catalogue:
+        kept = {each.shot_id for each in catalogue.kept_raws()}
+        shot = next(
+            shot
+            for shot in catalogue.list_shots(catalogue.list_rolls()[0].id)
+            if shot.shape is ShotShape.RAW_RENDERED and shot.id not in kept
+        )
+        catalogue.set_edit(shot.id, Edit(exposure=10), made_on=None, actor="test", action="test")
+        (edited,) = catalogue.edited_raws()
+    picture = reduced_file(copy, edited.roll, edited.sha256)
+
+    assert raws.prepare_demo_kept(copy, "ready") == 2
+    assert picture.is_file()
+    assert count(copy) == (0, 1, 0, None)
+    assert raws.prepare_demo_kept(copy, "ready") == 1
+    assert count(copy) == (1, 1, 0, None)
 
 
 def test_a_missing_program_holds_up_the_kept_photos_until_it_is_there(copy: Settings) -> None:

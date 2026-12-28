@@ -242,6 +242,8 @@ export interface Client {
   ): Promise<DecisionResult>
   /** Keeps the edit of one photo, whole. Fails with `edit_conflict` when another tab saved first (§4.20). */
   saveEdit(id: number, save: EditSave): Promise<EditResult>
+  /** Turns the photo a quarter clockwise, on top of its edit as it is stored then (§4.20). */
+  turnPhoto(id: number): Promise<EditResult>
   /** How far the shot's RAW file is (§4.21). */
   getRaw(id: number, signal?: AbortSignal): Promise<RawFile>
   /** Asks the server to prepare it, also again after a failure. One that is ready stays as it is. */
@@ -674,6 +676,7 @@ export function createClient(
           })
     },
     saveEdit: (id, save) => request<EditResult>('PUT', `/api/shots/${id}/edit`, save),
+    turnPhoto: (id) => request<EditResult>('POST', `/api/shots/${id}/edit/turn`, {}),
     getRaw: (id, signal) =>
       request<RawFile>('GET', `/api/shots/${id}/raw`, undefined, TIMEOUTS_MS.read, signal),
     askRaw: (id, signal) =>

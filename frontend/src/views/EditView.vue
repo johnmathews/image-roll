@@ -33,12 +33,13 @@ import {
   shapeOf,
   sizeWord,
   sliderValue,
+  turnedLying,
   withSlider,
 } from '@/lib/edit'
 import { serverSays } from '@/lib/failures'
 import { CAPS } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
-import { NO_SHAPE, RATIOS, type Shape, cut } from '@/lib/shape'
+import { NO_CROP, RATIOS, type Shape, cut } from '@/lib/shape'
 import { END_POINTS } from '@/lib/tone'
 import { type EditTab, useEditStore } from '@/stores/edit'
 import { useSheetStore } from '@/stores/sheet'
@@ -233,7 +234,8 @@ const setShape = (shape: Partial<Shape>, kind: ChangeKind = 'press'): void => ch
 function nextRatio(): void {
   if (lies.value === null) return
   const next = RATIOS[(RATIOS.indexOf(edit.document.ratio) + 1) % RATIOS.length]!
-  setShape(withRatio(shapeOf(edit.document), lies.value.frame, next))
+  const { frame } = turnedLying(lies.value, edit.document.turn)
+  setShape(withRatio(shapeOf(edit.document), frame, next))
 }
 function back(): void {
   const slider = chosen.value
@@ -479,7 +481,7 @@ useShortcuts({
   v: either(null, () => toSlider('vertical')),
   a: either(null, nextRatio),
   o: either(null, () => setShape(swapped(shapeOf(edit.document)))),
-  Backspace: either(back, () => (chosen.value === null ? setShape(NO_SHAPE) : back())),
+  Backspace: either(back, () => (chosen.value === null ? setShape(NO_CROP) : back())),
   Enter: enter,
   Escape: (event) => {
     event.preventDefault()

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections.abc import Iterator
@@ -24,6 +25,7 @@ from image_roll.catalogue.edit import (
     originals,
     version_of,
 )
+from image_roll.catalogue.edit import stored as read_back
 from image_roll.catalogue.models import Decision, FileKind, RollState, Shot, ShotDraft, ShotShape
 from image_roll.catalogue.store import (
     EDIT_CHANGED,
@@ -49,6 +51,7 @@ NOTHING: dict[str, Any] = {
     "points": [],
     "black_point": None,
     "white_point": None,
+    "turn": 0,
     "straighten": 0,
     "vertical": 0,
     "horizontal": 0,
@@ -69,6 +72,7 @@ FULL: dict[str, Any] = {
     "points": [[72, 74], [180, 190]],
     "black_point": 45,
     "white_point": 0,
+    "turn": 3,
     "straighten": -12,
     "vertical": 5,
     "horizontal": -6,
@@ -103,6 +107,7 @@ BOUNDS = {
     "lightest": (0, 255),
     "black_point": (0, 100),
     "white_point": (0, 100),
+    "turn": (0, 3),
     "straighten": (-150, 150),
     "vertical": (-100, 100),
     "horizontal": (-100, 100),
@@ -239,10 +244,18 @@ def test_a_version_stands_for_a_document() -> None:
     assert len({version, *(version_of(checked(each)) for each in others)}) == 1 + len(FULL)
 
 
+def test_the_version_of_an_edit_from_before_the_turn_is_the_one_it_had() -> None:
+    """Such an edit can be open in a tab while the server is upgraded. Its save names this one."""
+    before = {name: value for name, value in {**FULL, "turn": 0}.items() if name != "turn"}
+    as_it_was = hashlib.sha256(json.dumps(before).encode()).hexdigest()[:16]
+    assert version_of(read_back(before)) == as_it_was
+    assert version_of(checked({**before, "turn": 1})) != as_it_was
+
+
 # --- which file it reads ----------------------------------------------------------------------
 
 SHAPE = (
-    *("straighten", "vertical", "horizontal", "crop", "ratio", "ratio_turned"),
+    *("turn", "straighten", "vertical", "horizontal", "crop", "ratio", "ratio_turned"),
     "beyond_camera",
 )
 

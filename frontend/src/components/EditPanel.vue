@@ -14,7 +14,7 @@ import {
   type EditSlider,
   type Lying,
   TONE_SLIDERS,
-  hasShape,
+  hasCrop,
   shapeOf,
   shapeWords,
   sliderValue,
@@ -85,7 +85,7 @@ const presetWord = computed(() => {
   return edit.document.preset ?? (off === null ? E.none : E.off[off])
 })
 const cropWords = computed(() =>
-  hasShape(shapeOf(edit.document))
+  hasCrop(shapeOf(edit.document))
     ? shapeWords(shapeOf(edit.document), props.lies, props.full).join(' · ')
     : null,
 )
@@ -223,6 +223,7 @@ const PART =
           :presets="presets"
           :chosen="edit.document.preset"
           :pictures="pictures"
+          :turn="edit.document.turn"
           :off="!edit.tonesWork"
           @choose="emit('preset', $event)"
         />

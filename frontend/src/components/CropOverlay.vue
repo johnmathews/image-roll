@@ -11,7 +11,7 @@ import { computed, useTemplateRef } from 'vue'
 import type { CropPlacing } from '@/composables/editPhoto'
 import * as copy from '@/lib/copy'
 import { HANDLES, type Handle, dragged, moved } from '@/lib/crop'
-import type { Lying } from '@/lib/edit'
+import { type Lying, turnedLying } from '@/lib/edit'
 import { type Point, type Shape, isStraight } from '@/lib/shape'
 
 const props = defineProps<{
@@ -96,7 +96,7 @@ function letGo(event: PointerEvent): void {
   emit('rest')
 }
 function asked(from: Shape, handle: Handle | null, by: Point): Shape {
-  const { frame, place } = props.lies
+  const { frame, place } = turnedLying(props.lies, from.turn)
   return handle === null ? moved(from, frame, by, place) : dragged(from, frame, handle, by, place)
 }
 

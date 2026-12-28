@@ -46,6 +46,7 @@ export interface PhotoTones {
 type Toned = Omit<
   EditDocument,
   | 'preset'
+  | 'turn'
   | 'straighten'
   | 'vertical'
   | 'horizontal'

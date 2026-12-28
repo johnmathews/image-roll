@@ -137,6 +137,16 @@ describe('the Edit view', () => {
     expect(store.document.black_point).toBeNull()
   })
 
+  it('leaves the turn of a photo whose crop is reset, and Esc puts the crop back', async () => {
+    const document = edit({ turn: 1, straighten: 12, ratio: '1:1' })
+    const { store } = await view(photo({ edit: shotEdit({ document }) }))
+    await press('r')
+    await press('Backspace')
+    expect(store.document).toEqual(edit({ turn: 1 }))
+    await press('Escape')
+    expect(store.document).toEqual(document)
+  })
+
   it('crops from the keyboard, and Esc takes back the whole visit', async () => {
     const { store } = await view()
     await press('r')

@@ -1274,6 +1274,8 @@ export const edit = {
   unsaved: (n: number): string => (n === 0 ? 'No changes' : `${count(n, 'change')} not saved`),
 
   file: 'File',
+  /** The quarter turns, in the shot view's list. */
+  turned: 'Turned',
   preset: 'Preset',
   none: 'None',
   off: {

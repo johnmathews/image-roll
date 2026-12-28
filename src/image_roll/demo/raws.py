@@ -79,15 +79,16 @@ def prepare_demo_kept(
     seconds: float = 0.0,
     say: Callable[[str], None] = lambda line: None,
 ) -> int:
-    """Prepare one kept photo that nobody opened, as :mod:`image_roll.render.ahead` does: the first
-    that is not ready. Returns how many were left, that one included.
+    """Prepare one edited or kept photo that nobody opened, as :mod:`image_roll.render.ahead` does:
+    the first that is not ready. Returns how many were left, that one included.
 
     Unlike the real work it needs no 100 GB free and goes on in the quiet hours.
     """
     _refuse_other_rolls(settings)
     queue = Queue(settings)
     with Catalogue.open(settings.catalogue_db) as catalogue:
-        left = [kept for kept in catalogue.kept_raws() if _waits(settings, queue, catalogue, kept)]
+        both = dict.fromkeys([*catalogue.edited_raws(), *catalogue.kept_raws()])
+        left = [each for each in both if _waits(settings, queue, catalogue, each)]
     queue.rest(WAKE_AHEAD)
     if not left:
         return 0

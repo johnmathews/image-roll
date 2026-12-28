@@ -215,6 +215,29 @@ test('the JPG and the RAW of a shot show the same part with one shape', async ({
   expect(greens[0]! - greens[1]!).toBeGreaterThan(20)
 })
 
+test('a quarter turn moves each pixel and changes none', async ({ page }) => {
+  const [across, down] = [7, 4]
+  const photo = pictureOf(across, down, (x, y) => [10 + 30 * x, 20 + 50 * y, 128])
+  const drawn = await page.evaluate((all) => {
+    const frame = window.kit.frameOf(all)
+    return [1, 2, 3].map((turn) => window.kit.drawShape(all, { turn }, frame, frame.camera))
+  }, photo)
+  /** The pixel of the photo that comes to `x`, `y`, clockwise. */
+  const from = [
+    (x: number, y: number) => [y, down - 1 - x],
+    (x: number, y: number) => [across - 1 - x, down - 1 - y],
+    (x: number, y: number) => [across - 1 - y, x],
+  ] as const
+  for (const [i, { width, height, pixels }] of drawn.entries()) {
+    expect([width, height]).toEqual(i === 1 ? [across, down] : [down, across])
+    const wanted = Array.from({ length: width * height }, (_, at) => {
+      const [x, y] = from[i]!(at % width, Math.floor(at / width))
+      return [10 + 30 * x!, 20 + 50 * y!, 128, 255]
+    }).flat()
+    expect(pixels, `${i + 1} quarters`).toEqual(wanted)
+  }
+})
+
 test('an edge of the photo fades out, with its colour in step', async ({ page }) => {
   const white = pictureOf(4, 1, () => [255, 255, 255])
   // Each pixel starts half a pixel earlier in the photo, so the first is half outside it.
