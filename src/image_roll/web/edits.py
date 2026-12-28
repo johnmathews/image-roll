@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from image_roll.analysis.preview import ProxySize, cache_path
 from image_roll.catalogue.edit import (
     NO_EDIT,
     Edit,
@@ -26,6 +27,7 @@ from image_roll.catalogue.edit import (
 from image_roll.catalogue.models import FileRecord, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.edit.finish import turned_edit
 from image_roll.finished.freeze import changes_the_photo
 from image_roll.presets.errors import LutsNotReadError
 from image_roll.presets.fitted import Luts, camera_named, look_up
@@ -91,6 +93,20 @@ def _read_reduced(
     stands for both."""
     size, measured = size_of(path), measured_with(path, camera)
     return None if size is None or measured is None else (size, measured)
+
+
+def preview_of(
+    settings: Settings, roll: str, found: Originals
+) -> tuple[Path, tuple[int, int]] | None:
+    """The cached preview that shows the shot, with what stands for its content: that of its JPG or
+    HEIC, or else the RAW's own. ``None`` when neither is there."""
+    for file in (found.rendered, found.raw):
+        if file is not None:
+            path = cache_path(settings, roll, file.sha256, ProxySize.PREVIEW)
+            stamp = stamp_of(path)
+            if stamp is not None:
+                return path, stamp
+    return None
 
 
 def frame_of_shot(
@@ -189,6 +205,17 @@ def save(
         "edit": edit_json(settings, roll.name, shot, files, catalogue.edit_of(shot.id)),
         "undoable": review.undoable(catalogue, roll),
     }
+
+
+def turn(settings: Settings, catalogue: Catalogue, shot: Shot) -> Json:
+    """Turn the shot's photo a quarter clockwise, on top of the edit as it is stored now, and
+    answer as :func:`save` does. The caller holds the review lock, so none of two is lost."""
+    before = catalogue.edit_of(shot.id)
+    edit = turned_edit(before or NO_EDIT)
+    found = originals(shot.shape, catalogue.list_files(shot_id=shot.id))
+    # Turned all the way round, with nothing else, is no edit.
+    is_none = found is not None and not changes_the_photo(edit, found)
+    return save(settings, catalogue, shot, None if is_none else edit, version_of(before))
 
 
 class _NotKnown(Container[str]):

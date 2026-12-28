@@ -7,10 +7,19 @@ import { type ComputedRef, computed, onScopeDispose, ref, shallowRef, watch } fr
 
 import type { EditDocument } from '@/api/types'
 import { lookOf, paintedTones, photoTones } from '@/lib/drawing'
-import { type Lying, NO_EDIT, fullSize, hasTones, lying, shapeOf } from '@/lib/edit'
+import { type Lying, NO_EDIT, fullSize, hasTones, lying, shapeOf, turnedLying } from '@/lib/edit'
 import type { Laid } from '@/lib/drawingEngine'
 import { type Histogram, countPainted } from '@/lib/histogram'
-import { type Rect, type Size, NO_SHAPE, cssMatrix, cut, outlineOf, shown } from '@/lib/shape'
+import {
+  type Rect,
+  type Size,
+  NO_SHAPE,
+  cssMatrix,
+  cut,
+  isUpright,
+  outlineOf,
+  shown,
+} from '@/lib/shape'
 import { WHITE } from '@/lib/tone'
 import { useEditStore } from '@/stores/edit'
 
@@ -84,7 +93,7 @@ export function useEditPhoto(
   const broken = ref<string | null>(null)
   const loaded = shallowRef<{ url: string; size: Size } | null>(null)
 
-  /** Where the file on show lies in the shot's frame. `drawn` is the picture that it is drawn from. */
+  /** Where the file on show lies in the shot's frame, before the edit's turns. `drawn` is the picture that it is drawn from. */
   function liesWith(drawn: Size | null): Lying | null {
     const { raw, camera } = edit.files
     const placed = edit.raw?.drawing?.place ?? null
@@ -135,8 +144,10 @@ export function useEditPhoto(
       const box = fit(into, laid.width / laid.height)
       return { ...box, box, left: 0, top: 0, transform: undefined, laid }
     }
-    const { frame, place: file } = lies
-    const edges = edgesOf(lies)
+    // The canvas has the file after its quarter turns, and CSS does the rest of the shape.
+    const seen = turnedLying(lies, shape.turn)
+    const { frame, place: file } = seen
+    const edges = edgesOf(seen)
     const [across, down] = [edges.right - edges.left, edges.bottom - edges.top]
     const box = fit(into, (across * frame.width) / (down * frame.height))
     const on = { width: box.width / across, height: box.height / down }
@@ -147,11 +158,11 @@ export function useEditPhoto(
       left: -edges.left * on.width,
       top: -edges.top * on.height,
       transform: cssMatrix(shape, frame, file, on),
-      laid: { ...size, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+      laid: cut({ ...NO_SHAPE, turn: shape.turn }, size),
     }
   }
 
-  /** What crop mode shows of the frame: all of the turned photo. */
+  /** What crop mode shows of the frame, as it is seen after the quarter turns: all of the photo. */
   function edgesOf({ frame, place: file }: Lying) {
     const corners = outlineOf(shapeOf(edit.document), frame, file)
     const xs = corners.map(([x]) => x)
@@ -211,8 +222,9 @@ export function useEditPhoto(
   const lies = computed(() => liesWith(drawing.size.value))
   const cropPlacing = computed<CropPlacing | null>(() => {
     if (!whole.value || placing.value === null || lies.value === null) return null
-    const { frame, place: file } = lies.value
-    const { left, right, top, bottom } = edgesOf(lies.value)
+    const seen = turnedLying(lies.value, edit.document.turn)
+    const { frame, place: file } = seen
+    const { left, right, top, bottom } = edgesOf(seen)
     const [across, down] = [right - left, bottom - top]
     const kept = shown(shapeOf(edit.document), frame, file)
     return {
@@ -284,7 +296,7 @@ export function useEditPhoto(
   /** What the pictures were last drawn with, so that a look at another tab draws none again. */
   let drawnWith = ''
   /** Draws them one after another, and stops when the photo or its light is another one. */
-  async function drawSmall(exposure: number, contrast: number): Promise<void> {
+  async function drawSmall(exposure: number, contrast: number, turn: number): Promise<void> {
     round += 1
     const mine = round
     const size = small.size.value
@@ -293,8 +305,8 @@ export function useEditPhoto(
         ? null
         : lying('raw', size, fullSize(edit.files.camera, size), edit.raw?.drawing?.place ?? null)
     if (size === null || lies === null) return
-    const upright = size.height > size.width
-    const shape = { ...NO_SHAPE, ratio: '3:2', ratio_turned: upright } as const
+    const upright = isUpright(turnedLying(lies, turn).frame, turn)
+    const shape = { ...NO_SHAPE, turn, ratio: '3:2', ratio_turned: upright } as const
     const laid = cut(shape, size, lies.frame, lies.place)
     for (const preset of presets.value) {
       if (preset === null && plain.value !== null) continue
@@ -319,13 +331,14 @@ export function useEditPhoto(
       () => (shows.presets() ? edit.document.exposure : null),
       () => (shows.presets() ? edit.document.contrast : null),
       () => plain.value === null,
+      () => edit.document.turn,
     ],
-    ([size, exposure, contrast, withPlain]) => {
+    ([size, exposure, contrast, withPlain, turn]) => {
       if (size === null || exposure === null || contrast === null) return
-      const now = [exposure, contrast, withPlain].join()
+      const now = [exposure, contrast, withPlain, turn].join()
       if (now === drawnWith) return
       drawnWith = now
-      void drawSmall(exposure, contrast)
+      void drawSmall(exposure, contrast, turn)
     },
   )
   watch(

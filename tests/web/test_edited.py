@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Any
@@ -24,26 +25,54 @@ from numpy.typing import NDArray
 from PIL import Image
 
 from image_roll.analysis.preview import ProxySize, cache_path
+from image_roll.catalogue.edit import checked
 from image_roll.catalogue.look import Look
 from image_roll.catalogue.models import FileKind, FileMetadata, FileRecord, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.edit.finish import edited as apply_edit
 from image_roll.lut.matching import Camera, record_path
 from image_roll.presets.fitted import Luts, look_up
 from image_roll.preview_cache import EDITED, drop_files
 from image_roll.promote.promote import promote_roll
+from image_roll.quiet_hours import QuietHours
+from image_roll.render import ahead as ahead_module
+from image_roll.render.ahead import Ahead
+from image_roll.render.errors import Why
+from image_roll.render.queue import WAKE_AHEAD, Queue
 from image_roll.render.reduced import measured_file, reduced_file, write_reduced
 from image_roll.retention.remove import remove_roll
 from image_roll.web import edited, edits
+from image_roll.web import maker as making_all
 from image_roll.web import picture as making
+from image_roll.web.app import create_app
 from image_roll.web.maker import Maker
 from image_roll.web.picture import Wanted
 from tests.ingest.support import finish_roll
 from tests.lut.colours import lut_of
 from tests.presets.luts import leave_lut
 from tests.render.stub import picture, write_tiff
-from tests.web.support import Json, all_shots, error_of, keep_shots, roll_of
-from tests.web.test_edits import CROP, NOTHING, SHAPE, saved, sheet, shot_json, shot_with, undo
+from tests.web.support import (
+    Json,
+    add_plain_roll,
+    all_shots,
+    error_of,
+    keep_shots,
+    logged_in,
+    roll_of,
+    shots_of,
+)
+from tests.web.test_edits import (
+    CROP,
+    NOTHING,
+    SHAPE,
+    fitted,
+    saved,
+    sheet,
+    shot_json,
+    shot_with,
+    undo,
+)
 
 BRIGHT: Json = {**NOTHING, "exposure": 10}
 WARM: Json = {**NOTHING, "preset": "Warm"}
@@ -79,7 +108,8 @@ def raw_ready(
 def told(client: TestClient, shot_id: int) -> Json:
     """The shot's ``edited_pictures``, which is there."""
     pictures: Json = shot_json(client, shot_id)["edited_pictures"]
-    assert set(pictures) == {"thumb_url", "preview_url", "problem"}
+    assert set(pictures) == {"thumb_url", "preview_url", "problem", "quick"}
+    assert not (pictures["quick"] and pictures["problem"])
     return pictures
 
 
@@ -271,6 +301,16 @@ def test_the_picture_is_the_photo_with_its_edit_at_the_plain_sizes(
     assert large.mean() > plain[: height // 2, : width // 2].mean() + 15
 
 
+def test_a_turned_photo_is_shown_turned(client: TestClient, jpg: int) -> None:
+    plain = seen(get(client, f"/api/shots/{jpg}/preview?size=preview"))
+    pictures = client.post(f"/api/shots/{jpg}/edit/turn", json={}).json()["edited_pictures"]
+
+    large = seen(get(client, pictures["preview_url"]))
+
+    assert large.shape == (plain.shape[1], plain.shape[0], 3)
+    assert np.abs(large - np.rot90(plain, -1)).mean() < 3
+
+
 def test_an_edit_with_a_tone_is_made_from_the_raw(
     client: TestClient, dataset: Settings, both: int, tmp_path: Path
 ) -> None:
@@ -334,8 +374,11 @@ def test_an_address_nobody_gave_out_is_refused(client: TestClient, jpg: int, key
 def test_a_raw_that_is_not_ready(
     client: TestClient, dataset: Settings, both: int, tmp_path: Path
 ) -> None:
-    saved(client, both, BRIGHT)
+    """With a preset. Without one there is a quick version."""
+    leave_lut(dataset, "Warm", lut_of(3))
+    saved(client, both, WARM)
     problem = problem_of(client, both, "raw_not_ready")
+    assert told(client, both)["quick"] is False
     assert ".DNG, which is not ready" in problem["message"]
     assert "Open Edit" in problem["hint"]
 
@@ -510,9 +553,9 @@ def test_a_raw_whose_place_can_be_measured_after_all_is_not_ready(
     write_reduced(tmp_path / "render.tif", raw_ready(dataset, both, tmp_path), preview)
     saved(client, both, BRIGHT)
     for _ in range(2):  # The second time from memory.
-        assert told(client, both)["problem"] is None
+        assert told(client, both)["quick"] is False
     preview.write_bytes(whole)
-    problem_of(client, both, "raw_not_ready")
+    assert told(client, both)["quick"] is True
 
 
 def test_an_edit_that_cannot_be_read_is_told_and_the_sheet_opens(
@@ -558,6 +601,268 @@ def test_a_missing_plain_thumbnail_does_not_take_the_edited_one_with_it(
     cache_path(dataset, roll_of(dataset).name, source, ProxySize.THUMBNAIL).unlink()
     pictures = saved(client, jpg, SHAPE)["edited_pictures"]
     assert get(client, pictures["thumb_url"]).status_code == 200
+
+
+# --- the quick version -----------------------------------------------------------------------
+
+
+def preview_of(settings: Settings, shot_id: int, kind: FileKind) -> Path:
+    sha256 = files_of(settings, shot_id)[kind].sha256
+    return cache_path(settings, roll_of(settings).name, sha256, ProxySize.PREVIEW)
+
+
+def test_the_quick_version_is_the_edit_on_the_jpg(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    document = {**BRIGHT, "contrast": 20, "crop": HALF, "ratio": "free"}
+    pictures = saved(client, both, document)["edited_pictures"]
+
+    assert (pictures["quick"], pictures["problem"]) == (True, None)
+    answer = get(client, pictures["preview_url"])
+    assert "x-edit-problem" not in answer.headers
+    with Image.open(preview_of(dataset, both, FileKind.RENDERED)) as image:
+        photo = np.asarray(image.convert("RGB")).astype(np.uint16) * np.uint16(257)
+    height, width = photo.shape[:2]
+    expected = apply_edit(photo, checked(document))[: height // 2, : width // 2] / 257
+    ours = seen(answer)
+    assert ours.shape == expected.shape
+    # A JPEG lies between the two.
+    assert np.abs(ours - expected).mean() < 2
+    assert np.abs(ours - photo[: height // 2, : width // 2] / 257).mean() > 15
+
+
+def test_the_quick_version_of_a_turned_photo_is_that_picture_turned(
+    client: TestClient, both: int
+) -> None:
+    document = {**BRIGHT, "crop": HALF, "ratio": "free"}
+    before = seen(get(client, saved(client, both, document)["edited_pictures"]["preview_url"]))
+
+    body = client.post(f"/api/shots/{both}/edit/turn", json={}).json()
+
+    assert body["edited_pictures"]["quick"] is True
+    after = seen(get(client, body["edited_pictures"]["preview_url"]))
+    assert after.shape == (before.shape[1], before.shape[0], 3)
+    # Two JPEGs of the same pixels.
+    assert np.abs(after - np.rot90(before, -1)).mean() < 2
+
+
+def test_the_exact_version_takes_its_place_once_the_raw_is_ready(
+    client: TestClient, dataset: Settings, both: int, tmp_path: Path
+) -> None:
+    quick = saved(client, both, BRIGHT)["edited_pictures"]
+    first = get(client, quick["preview_url"])
+    assert get(client, quick["thumb_url"]).status_code == 200
+
+    raw_ready(dataset, both, tmp_path)
+
+    exact = told(client, both)
+    assert (exact["quick"], exact["problem"]) == (False, None)
+    assert exact["preview_url"] != quick["preview_url"]
+    # A page that still has the old address, and asks whether its picture is the newest.
+    again = get(client, quick["preview_url"], **{"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 200
+    assert seen(again).shape == (40, 60, 3)
+    assert get(client, exact["preview_url"]).content == again.content
+    until("the quick one to go", lambda: len(pictures_in(dataset)) == 2)
+
+
+def test_a_raw_alone_has_a_quick_version_from_its_own_preview(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    alone = shot_with(dataset, ShotShape.RAW, "dng")
+    preview = preview_of(dataset, alone, FileKind.RAW)
+    shutil.copy(preview_of(dataset, both, FileKind.RENDERED), preview)
+    shutil.copy(preview, preview.with_name(preview.name.replace("preview", "thumb")))
+    with closing(sqlite3.connect(dataset.catalogue_db)) as db, db:
+        db.execute(
+            "UPDATE analysis_shots SET source_file_id = ? WHERE shot_id = ?",
+            (files_of(dataset, alone)[FileKind.RAW].id, alone),
+        )
+    # Of the shape alone too: a RAW alone is what every edit reads.
+    for document in (BRIGHT, {**NOTHING, "ratio": "1:1"}):
+        pictures = saved(client, alone, document)["edited_pictures"]
+        assert (pictures["quick"], pictures["problem"]) == (True, None)
+        assert get(client, pictures["thumb_url"]).status_code == 200
+
+
+def test_without_the_jpgs_preview_the_plain_photo_stays_and_says_why(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    preview_of(dataset, both, FileKind.RENDERED).unlink()
+    pictures = saved(client, both, BRIGHT)["edited_pictures"]
+    assert (pictures["quick"], pictures["problem"]["code"]) == (False, "raw_not_ready")
+
+
+def test_a_photo_with_a_jpg_alone_has_no_quick_version(client: TestClient, jpg: int) -> None:
+    assert saved(client, jpg, BRIGHT)["edited_pictures"]["quick"] is False
+
+
+def test_a_quick_version_is_not_held_up_by_how_long_the_exact_ones_take(
+    client: TestClient, both: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the server an exact one that is turned takes 4 seconds, and a tile that would wait for
+    longer than 2.5 is sent away at once."""
+    monkeypatch.setattr(making_all, "_FIRST_GUESS", 10.0)
+    pictures = saved(client, both, BRIGHT)["edited_pictures"]
+    assert get(client, pictures["thumb_url"]).status_code == 200
+
+
+# --- waiting for the exact ones --------------------------------------------------------------
+
+
+@pytest.fixture
+def awake(dataset: Settings) -> Iterator[TestClient]:
+    """A client on an app without quiet hours, whatever time it is, on a disk with room."""
+    with logged_in(create_app(at_any_hour(dataset), static_dir=None)) as opened:
+        yield opened
+
+
+@pytest.fixture(autouse=True)
+def _any_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ahead_module, "ROOM_FOR_A_CARD", 0)
+    monkeypatch.setattr(ahead_module, "ROOM_BESIDE_THE_CATALOGUE", 0)
+
+
+def at_any_hour(settings: Settings) -> Settings:
+    return replace(settings, quiet_hours=QuietHours.read("none"))
+
+
+def asked_for(client: TestClient, settings: Settings, *shots: int) -> Json:
+    listed = ",".join(str(shot) for shot in shots)
+    answer = client.get(f"/api/rolls/{roll_of(settings).name}/edited-pictures?shots={listed}")
+    assert answer.status_code == 200, answer.text
+    body: Json = answer.json()
+    assert set(body) == {"edited_pictures", "ask_again_after"}
+    return body
+
+
+def test_a_page_asks_how_its_quick_versions_stand(
+    awake: TestClient, dataset: Settings, both: int, jpg: int, tmp_path: Path
+) -> None:
+    plain, video = shot_with(dataset, ShotShape.LIVE_PHOTO), shot_with(dataset, ShotShape.VIDEO)
+    for shot in (both, jpg):
+        saved(awake, shot, BRIGHT)
+
+    body = asked_for(awake, dataset, both, jpg, plain, video)
+
+    assert body["edited_pictures"] == {
+        str(shot): shot_json(awake, shot)["edited_pictures"] for shot in (both, jpg, plain, video)
+    }
+    assert [body["edited_pictures"][str(shot)] for shot in (plain, video)] == [None, None]
+    assert body["edited_pictures"][str(both)]["quick"] is True
+    assert 1 <= body["ask_again_after"] <= 60
+    # Nothing in this question is quick.
+    assert asked_for(awake, dataset, jpg, plain)["ask_again_after"] is None
+
+    raw_ready(dataset, both, tmp_path)
+    body = asked_for(awake, dataset, both, jpg)
+    assert body["edited_pictures"][str(both)]["quick"] is False
+    assert body["ask_again_after"] is None
+
+
+def test_a_page_waits_for_the_raw_of_a_preset_too(
+    awake: TestClient, dataset: Settings, both: int
+) -> None:
+    """There is no quick version of it, and its RAW file is prepared just the same."""
+    fitted(dataset, "Warm")
+    saved(awake, both, WARM)
+    body = asked_for(awake, dataset, both)
+    pictures = body["edited_pictures"][str(both)]
+    assert (pictures["quick"], pictures["problem"]["code"]) == (False, "raw_not_ready")
+    assert 1 <= body["ask_again_after"] <= 60
+
+
+def test_a_page_asks_sooner_while_the_command_is_on_its_photo(
+    awake: TestClient, dataset: Settings, both: int
+) -> None:
+    saved(awake, both, BRIGHT)
+    queue = Queue(dataset)
+    name = f"{files_of(dataset, both)[FileKind.RAW].sha256}.{roll_of(dataset).name}"
+    woken = asked_for(awake, dataset, both)["ask_again_after"]
+    with queue.at_work():
+        assert asked_for(awake, dataset, both)["ask_again_after"] == woken
+        queue.says_it_is_on(name)
+        assert asked_for(awake, dataset, both)["ask_again_after"] < woken
+    queue.rest(WAKE_AHEAD)  # The upload's timer finds it within 15 minutes.
+    assert asked_for(awake, dataset, both)["ask_again_after"] > woken
+
+
+@pytest.mark.parametrize("why", ["quiet hours", "switched off", "given up", "held up", "approved"])
+def test_a_page_does_not_ask_again_when_nothing_will_change_soon(
+    dataset: Settings, both: int, why: str
+) -> None:
+    settings, queue = at_any_hour(dataset), Queue(dataset)
+    if why == "quiet hours":
+        now = datetime.now(UTC)
+        hours = f"{now - timedelta(hours=1):%H:%M}-{now + timedelta(hours=1):%H:%M}"
+        settings = replace(settings, quiet_hours=QuietHours.read(hours, "UTC"))
+    elif why == "switched off":
+        settings = replace(settings, prepare_ahead=False)
+    raw = files_of(dataset, both)[FileKind.RAW]
+    with logged_in(create_app(settings, static_dir=None)) as client:
+        saved(client, both, BRIGHT)
+        if why == "given up":
+            with Catalogue.open(dataset.catalogue_db) as catalogue:
+                (mine,) = catalogue.edited_raws()
+                at_work = Ahead(settings, queue)
+                at_work.start(mine)
+                at_work.failed(RuntimeError(), Why.NO_PICTURE)
+        elif why == "held up":
+            queue.pause(Why.PROGRAM)
+        elif why == "approved":
+            keep_shots(client, dataset, [both])
+            with Catalogue.open(dataset.catalogue_db) as catalogue:
+                promote_roll(catalogue, dataset, roll_of(dataset).name)
+        body = asked_for(client, dataset, both)
+        assert body["edited_pictures"][str(both)]["quick"] is True
+        assert body["ask_again_after"] is None
+        if why != "approved":
+            # Somebody opened it in Edit, and that goes on at any hour.
+            queue.ask(roll_of(dataset).name, raw.sha256)
+            assert asked_for(client, dataset, both)["ask_again_after"] is not None
+
+
+@pytest.mark.parametrize(
+    ("shots", "status", "code"),
+    [
+        ("", 422, "invalid_request"),
+        ("1,x", 422, "invalid_request"),
+        ("0", 422, "invalid_request"),
+        (",".join(["1"] * 501), 422, "invalid_request"),
+        ("999999", 404, "unknown_shot"),
+    ],
+)
+def test_a_question_that_makes_no_sense_is_refused(
+    client: TestClient, dataset: Settings, shots: str, status: int, code: str
+) -> None:
+    name = roll_of(dataset).name
+    answer = client.get(f"/api/rolls/{name}/edited-pictures", params={"shots": shots})
+    error_of(answer, status, code)
+
+
+def test_a_question_is_about_the_shots_of_one_roll(client: TestClient, dataset: Settings) -> None:
+    other = add_plain_roll(dataset)
+    shot = shots_of(dataset, other)[0].id
+    path = f"/api/rolls/{roll_of(dataset).name}/edited-pictures"
+    assert (
+        other.name
+        in error_of(get(client, f"{path}?shots={shot}"), 422, "invalid_request")["message"]
+    )
+    error_of(get(client, "/api/rolls/none/edited-pictures?shots=1"), 404, "unknown_roll")
+
+
+def test_a_question_reads_nothing_on_the_disk_for_a_shot_without_an_edit(
+    client: TestClient, dataset: Settings
+) -> None:
+    global _opened
+    shots = [shot.id for shot in shots_of(dataset)]
+    _opened = []
+    try:
+        asked_for(client, dataset, *shots)
+        opened = _opened
+    finally:
+        _opened = None
+    assert not [path for path in opened if path.startswith(str(dataset.previews))]
 
 
 # --- waiting ---------------------------------------------------------------------------------
@@ -769,18 +1074,22 @@ def test_a_closed_roll_shows_what_can_still_be_made(
     client: TestClient, dataset: Settings, both: int, tmp_path: Path
 ) -> None:
     """The reduced RAW went with the review. A shape alone is made from the preview, which stays."""
-    toned, shaped, left = [
+    preset, toned, shaped, left = [
         shot["id"]
         for shot in all_shots(sheet(client, dataset))
         if shot["shape"] == "raw+rendered" and shot["thumb_url"] is not None
-    ][:3]
-    raw_ready(dataset, toned, tmp_path)
-    saved(client, toned, BRIGHT)
+    ][:4]
+    leave_lut(dataset, "Warm", lut_of(3))
+    for shot, document in ((preset, WARM), (toned, BRIGHT)):
+        raw_ready(dataset, shot, tmp_path)
+        assert saved(client, shot, document)["edited_pictures"]["quick"] is False
     saved(client, shaped, SHAPE)
     old = saved(client, left, SHAPE)["edited_pictures"]["thumb_url"]
     finish_roll(dataset, roll_of(dataset).name, not_kept=[shot_json(client, left)["key"]])
 
-    assert problem_of(client, toned, "raw_not_ready")["hint"].endswith("under review.")
+    assert problem_of(client, preset, "raw_not_ready")["hint"].endswith("under review.")
+    assert told(client, toned)["quick"] is True
+    assert "x-edit-problem" not in get(client, told(client, toned)["thumb_url"]).headers
     assert "x-edit-problem" not in get(client, told(client, shaped)["thumb_url"]).headers
     assert shot_json(client, left)["edited_pictures"] is None
     error_of(get(client, old), 404, "no_preview")
@@ -789,8 +1098,9 @@ def test_a_closed_roll_shows_what_can_still_be_made(
 def test_an_approved_roll_still_shows_its_edits(
     client: TestClient, dataset: Settings, both: int, tmp_path: Path
 ) -> None:
+    leave_lut(dataset, "Warm", lut_of(3))
     raw_ready(dataset, both, tmp_path)
-    before = saved(client, both, BRIGHT)["edited_pictures"]
+    before = saved(client, both, WARM)["edited_pictures"]
     keep_shots(client, dataset, [both])
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         promote_roll(catalogue, dataset, roll_of(dataset).name)

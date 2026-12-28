@@ -5,13 +5,14 @@
  * view, never the browser's full screen.
  *
  * The contact sheet and the shot detail view mount it, and keep their keys: L, H, P, U, X, Z, E,
- * ⇧E, 1 to 5 and 0 act on the store whichever of the three shows. J and K, like ↓ and ↑, do nothing here.
+ * ⇧E, R, A, 1 to 5 and 0 act on the store whichever of the three shows. J and K, like ↓ and ↑, do
+ * nothing here. The bar has a button for each but 0, which clears the stars (mockup 261228, 1B).
  * Esc is the view's own: Reka UI's dialog closes it, and the screen under it leaves Esc alone
  * while the view is open.
  *
  * It takes z-10, over the sheet's own z-10 pieces because it comes later in the page. The app's own
- * windows (the palette, the search panel, the shortcut sheet) open over it and take z-20: on
- * every screen but the first one opened, this view comes after them in the page.
+ * windows (the palette, the search panel, the shortcut sheet) open over it and take z-20: this view
+ * comes after them in the page once a screen was built anew, as it is after going to a shot and back.
  *
  * A modal dialog named by the shot's file name. The shot's words in the bar are the dialog's
  * live description, so a move reads the next shot's name.
@@ -26,7 +27,7 @@
 import { DialogContent, DialogDescription, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 
-import { useOpenEdit } from '@/composables/openEdit'
+import { useOpenEdit, useQuickEdits } from '@/composables/openEdit'
 import { dropHeldEnter } from '@/composables/shortcuts'
 import { useShotPicture } from '@/composables/shotPicture'
 import * as copy from '@/lib/copy'
@@ -43,6 +44,7 @@ import InlineError from './InlineError.vue'
 import KeyCap from './KeyCap.vue'
 import RatingControl from './RatingControl.vue'
 import RefusedDecisions from './RefusedDecisions.vue'
+import ShotImage from './ShotImage.vue'
 import ShotStars from './ShotStars.vue'
 import StateGlyph from './StateGlyph.vue'
 import { toastHome } from './UndoToast.vue'
@@ -95,8 +97,7 @@ watch(
   },
 )
 
-function photoLoaded(event: Event): void {
-  const image = event.target as HTMLImageElement
+function photoLoaded(image: HTMLImageElement): void {
   photoAspect.value = image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null
 }
 
@@ -109,12 +110,14 @@ const overlay = computed(() =>
 /** The photo with its edits. The overlay lies on the plain one, so that shows while a layer is on. */
 const picture = useShotPicture(() => shot.value, 'preview_url', {
   plain: () => overlay.value !== null && overlays.layer !== null,
+  turns: () => shot.value && { id: shot.value.id, ...sheet.turnsOf(shot.value) },
 })
-const pictureSrc = picture.src
+const { drawn } = picture
 function pictureMissed(): void {
   if (!picture.missed()) previewFailed.value = true
 }
 const { canEdit, openEdit } = useOpenEdit()
+const { turnPhoto, autoExposure } = useQuickEdits()
 const reasons = computed(() => (shot.value ? reasonsOf(shot.value) : []))
 watch(
   () => (open.value && shot.value?.preview_url && !video.value ? shot.value.id : null),
@@ -223,16 +226,14 @@ const KEY =
             data-part="large-photo"
             @click="sheet.closeLarge()"
           >
-            <img
+            <ShotImage
               v-if="shot.preview_url"
               :key="`${shot.id}-${previewAttempt}`"
-              :src="pictureSrc ?? undefined"
+              :picture="drawn"
               :alt="shot.name"
-              decoding="async"
-              draggable="false"
               class="absolute inset-0 block size-full rounded-xs object-contain"
-              @load="photoLoaded"
-              @error="pictureMissed"
+              @loaded="photoLoaded"
+              @missed="pictureMissed"
             />
             <CompositionOverlay
               v-if="overlay && overlays.layer"
@@ -369,14 +370,25 @@ const KEY =
                   @rate="sheet.rateAndMove($event)"
                 />
               </span>
+            </template>
+            <template v-if="canEdit">
               <button
-                id="large-clear-stars"
+                id="large-turn"
                 @keydown="dropHeldEnter"
                 type="button"
-                :class="[KEY, 'caption max-sm:hidden']"
-                @click="sheet.rateAndMove(0)"
+                :class="[KEY, 'caption']"
+                @click="turnPhoto"
               >
-                <KeyCap :k="CAPS.zero.k" />{{ copy.keys.clearStars }}
+                <KeyCap :k="CAPS.r.k" />{{ copy.keys.turn }}
+              </button>
+              <button
+                id="large-auto-exposure"
+                @keydown="dropHeldEnter"
+                type="button"
+                :class="[KEY, 'caption']"
+                @click="autoExposure"
+              >
+                <KeyCap :k="CAPS.a.k" />{{ copy.keys.autoExposure }}
               </button>
             </template>
             <button

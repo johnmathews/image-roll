@@ -21,6 +21,9 @@
  *    roll cannot be approved while it does.
  * 7. A rating is a keep of one shot with its stars (mockup 261216-star-ratings): it goes through
  *    the same queue, draws its stars as a decision draws its state, and is undone with it.
+ * 8. R turns the photo and A sets its exposure (mockup 261228-turn-and-auto): each is an edit that is
+ *    saved at once, through the same queue. A turn shows at the press, `PhotoTurns` says by how much,
+ *    and a picture is drawn turned for it until the server's own has come (`shotPicture.ts`).
  */
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowReactive, watch } from 'vue'
@@ -30,6 +33,8 @@ import type {
   CannotBeFinished,
   Counts,
   Decision,
+  EditDocument,
+  EditResult,
   EditedPictures,
   Group,
   RollDetail,
@@ -46,6 +51,7 @@ import {
   type RefusedKind,
   approveFigures,
 } from '@/lib/copy'
+import { isEdited, stops } from '@/lib/edit'
 import { serverSays } from '@/lib/failures'
 import { isVideo, readingOrder, step } from '@/lib/navigation'
 import { type Section, buildSections, onlyShots } from '@/lib/sections'
@@ -77,13 +83,37 @@ export interface Problem {
  */
 export interface Refusal {
   id: number
-  decision: Decision
-  /** What it was about: the decision, or the stars of a rating. */
+  /** What it was about: the decision, the stars of a rating, a turn or an exposure. */
   kind: RefusedKind
   /** The shots it was for, which still show what the server last confirmed. */
   shotIds: readonly number[]
   copy: ErrorCopy
-  retryLabel: string
+  /** Null where a second try could do it twice: a turn that got no answer. */
+  retryLabel: string | null
+}
+
+/**
+ * What was refused. A refused turn counts the presses that failed one after another, and its Retry
+ * sends as many.
+ */
+type Refused =
+  | {
+      kind: 'decision'
+      decision: Decision
+      /** The stars it was to set, for a rating; absent for a decision. */
+      rating?: number | null
+    }
+  | { kind: 'turn'; times: number }
+  | { kind: 'exposure' }
+
+/** The quarter turns of a shot's photo, for whoever draws it (`shotPicture.ts`). */
+export interface PhotoTurns {
+  /** The quarters that R has drawn so far. One that fails is taken off again. */
+  drawn: number
+  /** Those among them that the server's picture has not yet. */
+  waiting: number
+  /** How far the picture of the edit is turned from the photo as it was taken. Null: not known. */
+  picture: number | null
 }
 
 /** What a shot's tile says beyond its decision. */
@@ -110,9 +140,16 @@ interface Write {
    * rating, absent to leave them as they are. An undo and an approval draw nothing.
    */
   sets: Sets | null
+  /** The shot whose edit it changes: a turn or an exposure. */
+  edits?: number
   /** False once a write of the same roll that was waiting ahead of it has failed. */
   clean: boolean
+  /** True when the write right ahead of it was answered and had changed nothing. */
+  afterNothing?: boolean
 }
+
+/** What became of a write: it worked or failed, or it worked and there was nothing to change. */
+type Outcome = boolean | 'nothing'
 
 /** What a decision or a rating sets. `rating` absent leaves a keeper's stars as they are. */
 interface Sets {
@@ -204,15 +241,7 @@ export const useSheetStore = defineStore('sheet', () => {
   const problem = ref<Problem | null>(null)
   /** The decisions the server refused, the newest first. */
   const refused = ref<
-    {
-      id: number
-      decision: Decision
-      /** The stars it was to set, for a rating; absent for a decision. */
-      rating?: number | null
-      shotIds: number[]
-      unknown: boolean
-      says: string | null
-    }[]
+    { id: number; what: Refused; shotIds: number[]; unknown: boolean; says: string | null }[]
   >([])
   const approval = reactive({
     step: 'idle' as ApprovalStep,
@@ -247,6 +276,10 @@ export const useSheetStore = defineStore('sheet', () => {
       .sort((one, other) => one - other)
       .join(),
   )
+  /** The turns pressed on a shot, by its id. */
+  const turns = shallowReactive(new Map<number, { drawn: number; waiting: number }>())
+  /** How far an edited picture is turned, by its address, as far as an answer said so. */
+  const turnOf = new Map<string, number>()
   /** The presets of the edits that can't be finished, as far as they were asked for. */
   const presetOf = ref<ReadonlyMap<number, string | null>>(new Map())
 
@@ -303,16 +336,16 @@ export const useSheetStore = defineStore('sheet', () => {
     refused.value.map((each) => {
       const names = each.shotIds.map((id) => byId.value.get(id)?.name ?? String(id))
       const one = each.shotIds.length === 1 ? byId.value.get(each.shotIds[0]!) : undefined
-      const kind = kindOf(each)
+      const kind = kindOf(each.what)
+      const times = each.what.kind === 'turn' ? each.what.times : 1
       return {
         id: each.id,
-        decision: each.decision,
         kind,
         shotIds: each.shotIds,
         copy: each.unknown
-          ? copy.errors.refusedUnknown(kind, names)
-          : copy.errors.refusedDecision(kind, names, one?.decision ?? null, each.says),
-        retryLabel: copy.errors.retryRefused(kind),
+          ? copy.errors.refusedUnknown(kind, names, times)
+          : copy.errors.refusedDecision(kind, names, one?.decision ?? null, each.says, times),
+        retryLabel: each.unknown && kind === 'turn' ? null : copy.errors.retryRefused(kind),
       }
     }),
   )
@@ -330,7 +363,7 @@ export const useSheetStore = defineStore('sheet', () => {
     const found = new Map<number, ShotNote>()
     // Oldest first, so the newest refusal of a shot is the one its tile names.
     for (const each of [...refused.value].reverse()) {
-      for (const id of each.shotIds) found.set(id, { refused: kindOf(each) })
+      for (const id of each.shotIds) found.set(id, { refused: kindOf(each.what) })
     }
     // What became of a shot's files is the API's to say (`outcome`), never guessed here.
     for (const shot of all.value) {
@@ -343,8 +376,8 @@ export const useSheetStore = defineStore('sheet', () => {
   const shot = (id: number): Shot | null => byId.value.get(id) ?? null
 
   /** A refusal names the stars when it was a rating, else its decision. */
-  const kindOf = (each: { decision: Decision; rating?: number | null }): RefusedKind =>
-    each.rating !== undefined ? 'stars' : each.decision
+  const kindOf = (what: Refused): RefusedKind =>
+    what.kind !== 'decision' ? what.kind : what.rating !== undefined ? 'stars' : what.decision
 
   /** A shot's stars as the screen holds them: none unless it is marked keep. */
   const ratingOf = (each: Shot): number | null =>
@@ -366,8 +399,14 @@ export const useSheetStore = defineStore('sheet', () => {
   function takeEdit(
     id: number,
     edited: boolean,
-    answer: { roll: string; undoable: number; edited_pictures?: EditedPictures | null },
+    answer: {
+      roll: string
+      undoable: number
+      edited_pictures?: EditedPictures | null
+      edit?: { document: Pick<EditDocument, 'turn'> }
+    },
   ): void {
+    if (answer.edited_pictures && answer.edit) knowTurn(answer.edited_pictures, answer.edit)
     if (answer.roll !== name.value) return
     if (roll.value !== null) roll.value.undoable = answer.undoable
     drawEdit(id, edited, answer.edited_pictures)
@@ -377,6 +416,8 @@ export const useSheetStore = defineStore('sheet', () => {
    * open, and then its photo can be shown with its edit after all.
    */
   function takePictures(read: Pick<ShotFull, 'id' | 'edited' | 'edited_pictures'>): void {
+    // It can have a turn that is on its way, which would then be drawn twice.
+    if (editing(read.id)) return
     const drawn = byId.value.get(read.id)
     if (drawn?.edited && read.edited) drawn.edited_pictures = read.edited_pictures ?? null
   }
@@ -389,17 +430,85 @@ export const useSheetStore = defineStore('sheet', () => {
     editsChanged.value += 1
   }
 
+  /** True while a turn or an exposure of the shot has no answer yet. */
+  const editing = (id: number): boolean => waiting.some((write) => write.edits === id)
+  /** Settles once what R and A changed on the shot is with the server, for who opens its edit. */
+  const editSettled = (id: number): Promise<void> | null => (editing(id) ? lastWrite : null)
+
+  function knowTurn(
+    pictures: EditedPictures,
+    edit: { document: Pick<EditDocument, 'turn'> },
+  ): void {
+    turnOf.set(pictures.thumb_url, edit.document.turn)
+    turnOf.set(pictures.preview_url, edit.document.turn)
+  }
+  /** How a picture of the shot has to be turned. */
+  function turnsOf({ id, edited_pictures }: Pick<Shot, 'id' | 'edited_pictures'>): PhotoTurns {
+    const { drawn, waiting: left } = turns.get(id) ?? { drawn: 0, waiting: 0 }
+    // Without an edit, or with a problem, it is the photo as it was taken.
+    const plain = !edited_pictures || edited_pictures.problem !== null
+    const picture = plain ? 0 : (turnOf.get(edited_pictures.preview_url) ?? null)
+    return { drawn, waiting: left, picture }
+  }
+
+  /**
+   * What the server said of the pictures that wait for a RAW file (`quickPictures.ts`). `asked` is the
+   * address that each shot had as the question was sent: a shot whose edit changed since keeps its own.
+   */
+  function takeEditedPictures(
+    asked: ReadonlyMap<number, string>,
+    now: Readonly<Record<string, EditedPictures | null>>,
+  ): void {
+    for (const [id, address] of asked) {
+      const drawn = byId.value.get(id)
+      const pictures = now[id]
+      if (drawn?.edited_pictures?.preview_url !== address || pictures === undefined) continue
+      if (editing(id)) continue
+      // The edit was taken off elsewhere.
+      if (pictures === null) {
+        drawEdit(id, false, null)
+        continue
+      }
+      if (pictures.preview_url === address) continue
+      // The same edit, so it has the same turn.
+      const turn = turnOf.get(address)
+      if (turn !== undefined) knowTurn(pictures, { document: { turn } })
+      drawn.edited_pictures = pictures
+    }
+  }
+
   /** Clears the toast. With an id, only if that toast is still the one showing. */
   function dismissToast(id?: number): void {
     if (id === undefined || toast.value?.id === id) toast.value = null
   }
 
-  /** Takes shots out of the refused decisions. A refusal left with no shot goes. */
-  function resolveRefusals(ids: readonly number[]): void {
+  /**
+   * Takes shots out of the refusals of one kind: a decision that is saved settles no turn. With
+   * `upTo`, a refusal that is newer stays. One left with no shot goes.
+   */
+  function resolveRefusals(
+    ids: readonly number[],
+    kind: Refused['kind'] = 'decision',
+    upTo = Infinity,
+  ): void {
     if (refused.value.length === 0) return
     refused.value = refused.value
-      .map((each) => ({ ...each, shotIds: each.shotIds.filter((id) => !ids.includes(id)) }))
+      .map((each) =>
+        each.what.kind !== kind || each.id > upTo
+          ? each
+          : { ...each, shotIds: each.shotIds.filter((id) => !ids.includes(id)) },
+      )
       .filter((each) => each.shotIds.length > 0)
+  }
+  function refuse(what: Refused, shotIds: readonly number[], error: ApiError): void {
+    refusalId += 1
+    refused.value.unshift({
+      id: refusalId,
+      what,
+      shotIds: [...shotIds],
+      unknown: isTimeout(error),
+      says: serverSays(error),
+    })
   }
 
   /**
@@ -500,18 +609,20 @@ export const useSheetStore = defineStore('sheet', () => {
    * all of those worked, and answers whether this one did. When the last write has been
    * answered and the screen may differ from the server, the roll is read again.
    */
-  function inTurn(write: Write, send: (clean: boolean) => Promise<boolean>): Promise<void> {
+  function inTurn(write: Write, send: (clean: boolean) => Promise<Outcome>): Promise<void> {
     waiting.push(write)
     unanswered.value = waiting.length
     writesMade += 1
     if (write.sets) draw(write.sets.ids)
 
     const run = async (): Promise<void> => {
-      let worked = false
+      let worked: Outcome = false
       try {
         worked = await send(write.clean)
       } finally {
         waiting = waiting.filter((each) => each !== write)
+        const next = waiting.find((each) => each.roll === write.roll)
+        if (next !== undefined) next.afterNothing = worked === 'nothing'
         if (!worked) {
           for (const later of waiting) if (later.roll === write.roll) later.clean = false
         }
@@ -716,7 +827,7 @@ export const useSheetStore = defineStore('sheet', () => {
         // The shots now hold a decision the reviewer made after any refusal for them.
         resolveRefusals(targetIds)
         readForEdits(targetIds)
-        return true
+        return result.action === null ? 'nothing' : true
       } catch (failure) {
         if (name.value !== rollName) return false
         const error = asApiError(failure)
@@ -733,15 +844,8 @@ export const useSheetStore = defineStore('sheet', () => {
         } else {
           // The newest refusal of a shot is the one that stands for it.
           resolveRefusals(targetIds)
-          refusalId += 1
-          refused.value.unshift({
-            id: refusalId,
-            decision: sets.decision,
-            ...(sets.rating !== undefined ? { rating: sets.rating } : {}),
-            shotIds: [...targetIds],
-            unknown: isTimeout(error),
-            says: serverSays(error),
-          })
+          const rating = sets.rating !== undefined ? { rating: sets.rating } : {}
+          refuse({ kind: 'decision', decision: sets.decision, ...rating }, targetIds, error)
         }
         return false
       }
@@ -771,6 +875,121 @@ export const useSheetStore = defineStore('sheet', () => {
     move(1)
   }
 
+  /** The shot that R or A is for, or null: then a toast says why, where there is something to say. */
+  function toEdit(id: number | null): Shot | null {
+    const target = byId.value.get(id ?? -1)
+    if (target === undefined || !canDecide()) return null
+    if (!isVideo(target)) return target
+    show(copy.edit.noVideos, false)
+    return null
+  }
+  /** One of the turns pressed on a shot has its answer. One that failed is drawn no more. */
+  function turnAnswered(id: number, saved: boolean): void {
+    const { drawn, waiting: left } = turns.get(id)!
+    turns.set(id, { drawn: saved ? drawn : drawn - 1, waiting: left - 1 })
+  }
+
+  /**
+   * R: turns the photo a quarter clockwise and saves it. It shows at once, and the shot stays. Every
+   * press is a turn of its own, sent in its place in the queue, for the server turns the photo as it
+   * is saved then.
+   */
+  async function turnPhoto(id: number | null = focusedId.value): Promise<void> {
+    const target = toEdit(id)
+    if (target === null) return
+    const { drawn, waiting: left } = turns.get(target.id) ?? { drawn: 0, waiting: 0 }
+    turns.set(target.id, { drawn: drawn + 1, waiting: left + 1 })
+    const shown = show(copy.edit.toast.turned(target.name), true)
+    const refusedBefore = refusalId
+    await sendEdit(target, 'turn', shown, async (mine) => {
+      let answer: EditResult
+      try {
+        answer = await api.turnPhoto(target.id)
+      } catch (failure) {
+        turnAnswered(target.id, false)
+        throw failure
+      }
+      // First the count and then the picture, for a picture that is there already shows at once.
+      turnAnswered(target.id, true)
+      if (!mine()) return answer
+      takeEdit(target.id, isEdited(answer.edit.document), answer)
+      resolveRefusals([target.id], 'turn', refusedBefore)
+      readForEdits([target.id], true)
+      return answer
+    })
+  }
+
+  /**
+   * A: the exposure that the server works out for the photo, saved. Only its answer has the figure,
+   * so the toast waits for it, and is not shown over that of a later change: its Undo would take back
+   * that one.
+   */
+  async function autoExposure(id: number | null = focusedId.value): Promise<void> {
+    const target = toEdit(id)
+    if (target === null) return
+    await sendEdit(target, 'exposure', null, async (mine, made) => {
+      const answer = await api.setAutoExposure(target.id)
+      if (!mine()) return answer
+      resolveRefusals([target.id], 'exposure')
+      const { toast: T } = copy.edit
+      const last = writesMade === made
+      if (!answer.changed) {
+        const words = answer.held_back ? T.exposedNot : T.exposedAlready
+        if (last) show(words(target.name), false)
+        return answer
+      }
+      takeEdit(target.id, isEdited(answer.edit.document), answer)
+      readForEdits([target.id], true)
+      if (last) show(T.exposed(target.name, stops(answer.exposure)), true)
+      return answer
+    })
+  }
+
+  /** Sends R or A in its turn. One that fails says so until it is dealt with, as a decision does. */
+  async function sendEdit(
+    target: Shot,
+    kind: 'turn' | 'exposure',
+    shown: number | null,
+    run: (mine: () => boolean, made: number) => Promise<EditResult>,
+  ): Promise<void> {
+    const rollName = name.value
+    if (rollName === null) return
+    const mine = (): boolean => name.value === rollName
+    const made = writesMade + 1
+    await inTurn({ roll: rollName, sets: null, edits: target.id, clean: true }, async () => {
+      try {
+        const { action } = await run(mine, made)
+        return action === null ? 'nothing' : true
+      } catch (failure) {
+        if (!mine()) return false
+        const error = asApiError(failure)
+        stale = true
+        if (shown !== null) dismissToast(shown)
+        if (error.code === 'roll_not_reviewable') {
+          const words = copy.errors.editOnApprovedRoll
+          problem.value = { copy: words, retryLabel: null, retry: null }
+          return false
+        }
+        refuseEdit(target.id, kind, error)
+        return false
+      }
+    })
+  }
+  /** A turn that fails after another one adds to its message, so that Retry makes up for both. */
+  function refuseEdit(id: number, kind: 'turn' | 'exposure', error: ApiError): void {
+    if (kind === 'exposure') {
+      resolveRefusals([id], 'exposure')
+      return refuse({ kind }, [id], error)
+    }
+    const before = refused.value.find(
+      ({ what, shotIds, unknown }) =>
+        what.kind === 'turn' && shotIds[0] === id && unknown === isTimeout(error),
+    )
+    if (before !== undefined) dismissRefusal(before.id)
+    const times = before?.what.kind === 'turn' ? before.what.times + 1 : 1
+    refuse({ kind, times }, [id], error)
+  }
+
   /** E: the large view of the focused shot. */
   function openLarge(): void {
     if (status.value === 'ready' && focused.value !== null) large.value = true
@@ -789,15 +1008,23 @@ export const useSheetStore = defineStore('sheet', () => {
     const refusal = refused.value.find((each) => each.id === id)
     if (refusal === undefined) return
     if (approval.step !== 'idle') return sayConfirming()
+    const { what } = refusal
+    if (what.kind === 'turn') {
+      const [of] = refusal.shotIds
+      dismissRefusal(id)
+      await Promise.all(Array.from({ length: what.times }, () => turnPhoto(of)))
+      return
+    }
+    if (what.kind === 'exposure') return autoExposure(refusal.shotIds[0])
     const holds = (each: number): boolean => {
       const now = byId.value.get(each)
-      if (now?.decision !== refusal.decision) return false
-      return refusal.rating === undefined || ratingOf(now) === refusal.rating
+      if (now?.decision !== what.decision) return false
+      return what.rating === undefined || ratingOf(now) === what.rating
     }
     const left = refusal.shotIds.filter((each) => !holds(each))
     if (left.length === 0) return dismissRefusal(id)
-    if (refusal.rating !== undefined) await rate(refusal.rating ?? 0, left[0])
-    else await decide(refusal.decision, left)
+    if (what.rating !== undefined) await rate(what.rating ?? 0, left[0])
+    else await decide(what.decision, left)
     // A shot that got the decision some other way meanwhile has nothing left to retry.
     if (left.length < refusal.shotIds.length) {
       resolveRefusals(refusal.shotIds.filter((each) => !left.includes(each)))
@@ -835,13 +1062,19 @@ export const useSheetStore = defineStore('sheet', () => {
     if (approval.step === 'approving') return
     if (approval.step !== 'idle') return sayConfirming()
 
-    await inTurn({ roll: rollName, sets: null, clean: true }, async (clean) => {
+    const write: Write = { roll: rollName, sets: null, clean: true }
+    await inTurn(write, async (clean) => {
       if (name.value !== rollName || roll.value === null) return false
       if (!clean) {
         // The undo was pressed to follow a change that was never saved. Sending it would
         // take back an older action.
         show(copy.toast.undoDropped, false)
         return false
+      }
+      if (write.afterNothing) {
+        // The same for a change that turned out to be none, which has no action to take back.
+        show(copy.toast.undoNeedless, false)
+        return 'nothing'
       }
       if (roll.value.undoable === 0) {
         show(copy.toast.nothingToUndo, false)
@@ -1124,7 +1357,13 @@ export const useSheetStore = defineStore('sheet', () => {
     large,
     toast,
     editsChanged,
+    turnsOf,
+    editing,
+    editSettled,
+    turnPhoto,
+    autoExposure,
     takePictures,
+    takeEditedPictures,
     say,
     takeEdit,
     takeProgress,

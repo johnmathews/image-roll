@@ -31,8 +31,12 @@ export interface CommandSection {
 /** The Edit view's own actions, as its buttons and keys do them. */
 export interface EditCommands {
   save: () => void
-  /** Null while it can't be done: crop mode is on already, no change was made, or no edit is set. */
+  /** Null while it can't be done: no RAW file yet for a tone, crop mode is on already, no change was
+   * made, or no edit is set. */
+  auto: (() => void) | null
   crop: (() => void) | null
+  /** Null outside crop mode. */
+  turn: (() => void) | null
   original: () => void
   clipping: () => void
   undo: (() => void) | null
@@ -79,6 +83,9 @@ export interface CommandContext {
     /** 1 to 5: the focused shot's stars, which keep it too. 0 clears them and keeps it. */
     rate: (stars: number) => void
     edit: () => void
+    /** R and A: saved at once, and the shot stays. */
+    turn: () => void
+    autoExposure: () => void
     open: () => void
     next: () => void
     previous: () => void
@@ -166,6 +173,19 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       keys: keyOf('edit'),
       run: actions.edit,
     })
+    shot.push({
+      id: 'turn',
+      label: copy.actions.turnPhoto,
+      keys: keyOf('turn'),
+      words: copy.palette.turnWords,
+      run: actions.turn,
+    })
+    shot.push({
+      id: 'auto-exposure',
+      label: copy.actions.autoExposure,
+      keys: keyOf('autoExposure'),
+      run: actions.autoExposure,
+    })
   }
   if (hasShot && screen === 'sheet' && !large) {
     shot.push({ id: 'open', label: copy.actions.openShot, keys: keyOf('open'), run: actions.open })
@@ -201,10 +221,23 @@ export function buildCommands(context: CommandContext): CommandSection[] {
 
   const edit: Command[] = []
   if (context.editing !== null) {
-    const { save, crop, original, clipping, undo, reset, cancel } = context.editing
+    const { save, auto, crop, turn, original, clipping, undo, reset, cancel } = context.editing
     edit.push({ id: 'edit-save', label: copy.edit.save, keys: keyOf('editSave'), run: save })
+    if (auto !== null) {
+      const label = copy.actions.autoExposure
+      edit.push({ id: 'edit-auto', label, keys: keyOf('editAuto'), run: auto })
+    }
     if (crop !== null) {
       edit.push({ id: 'edit-crop', label: copy.edit.cropPhoto, keys: keyOf('editCrop'), run: crop })
+    }
+    if (turn !== null) {
+      edit.push({
+        id: 'edit-turn',
+        label: copy.actions.turnPhoto,
+        keys: keyOf('cropTurn'),
+        words: copy.palette.turnWords,
+        run: turn,
+      })
     }
     edit.push(
       {

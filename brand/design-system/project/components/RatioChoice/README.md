@@ -7,7 +7,7 @@ The shape of a crop: free, the photo's own, or one of four.
 - They stand three in a row, `space-1` apart, each 28px tall with `radius-sm` corners and a 1px `control-border`. The chosen one has a `tile` fill and an `ink` border.
 - **Under 640px** all six are in one row, 36px tall and 44px wide at least, and each takes a press over 44px of height.
 - A press gives the crop that shape at once. The crop stays about as large as it was, and its middle stays where it was.
-- **Turned:** "Swap to portrait" turns the shape, and then each ratio reads the other way round: "2:3", "3:4", "9:16". "Swap to landscape" turns it back. The button is absent on "1:1".
+- **Turned:** "Swap to portrait" turns the shape and never the photo ("Turn photo" does that), and then each ratio reads the other way round: "2:3", "3:4", "9:16". "Swap to landscape" turns it back. The button is absent on "1:1".
 
 ## States
 

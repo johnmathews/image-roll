@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 
 import { DEMO_ROLL, REPO } from './support/demo.ts'
 import {
+  PHONE_EDITS,
   apiRoll,
   day,
   errorBanners,
@@ -626,12 +627,19 @@ test.describe('the phone’s bar at 390px', () => {
         while (height < 60 && takes(middle - height / 2 - 1) && takes(middle + height / 2)) {
           height += 2
         }
-        return { width: box.width, height, cut: button.scrollWidth > button.clientWidth }
+        return {
+          top: box.top,
+          width: box.width,
+          height,
+          cut: button.scrollWidth > button.clientWidth,
+        }
       }),
     )
     expect(boxes).toHaveLength(howMany)
     for (const box of boxes) {
-      expect(Math.abs(box.width - boxes[0]!.width)).toBeLessThanOrEqual(1)
+      // Even among those of its own row.
+      const first = boxes.find((other) => other.top === box.top)!
+      expect(Math.abs(box.width - first.width)).toBeLessThanOrEqual(1)
       expect(box.height).toBeGreaterThanOrEqual(44)
       expect(box.cut).toBe(false)
     }
@@ -647,30 +655,30 @@ test.describe('the phone’s bar at 390px', () => {
     const order = readingOrder(await apiRoll(freshDemo))
     await openSheet(page, freshDemo)
     const buttons = page.locator('[data-part="phone-bar"]').getByRole('button')
-    await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
-    await evenAndLarge(page, 3)
+    await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/, ...PHONE_EDITS])
+    await evenAndLarge(page, 3 + PHONE_EDITS.length)
 
     // Keep shot keeps the shot and moves focus to the next, as P does.
     await buttons.first().tap()
     await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Kept')
     await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[1]!.id))
-    await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+    await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/, ...PHONE_EDITS])
     await tile(page, order[0]!.id).tap()
-    await expect(buttons).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
-    await evenAndLarge(page, 3)
+    await expect(buttons).toHaveText(['Clear keep', 'Open shot', /^Edit shot/, ...PHONE_EDITS])
+    await evenAndLarge(page, 3 + PHONE_EDITS.length)
     await tile(page, order[1]!.id).tap()
-    await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+    await expect(buttons).toHaveText(['Keep shot', 'Open shot', /^Edit shot/, ...PHONE_EDITS])
     await tile(page, order[0]!.id).tap()
-    await expect(buttons).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
+    await expect(buttons).toHaveText(['Clear keep', 'Open shot', /^Edit shot/, ...PHONE_EDITS])
     await tile(page, order[0]!.id).tap()
     // A second tap on the focused shot opens it: the shot view's bar has no Open shot.
-    await expect(buttons).toHaveText(['Clear keep', /^Edit shot/])
-    await evenAndLarge(page, 2)
+    await expect(buttons).toHaveText(['Clear keep', /^Edit shot/, ...PHONE_EDITS])
+    await evenAndLarge(page, 2 + PHONE_EDITS.length)
     // Clear keep clears it and loads the next shot, which is undecided.
     await buttons.first().tap()
     await expect(page.getByRole('heading', { level: 1 })).toContainText(order[1]!.name)
     await expect(page.locator('[data-part="detail"] [data-part="state"]')).toHaveText('Undecided')
-    await expect(buttons).toHaveText(['Keep shot', /^Edit shot/])
+    await expect(buttons).toHaveText(['Keep shot', /^Edit shot/, ...PHONE_EDITS])
     await expect
       .poll(async () => shotOf(await apiRoll(freshDemo), order[0]!.id).decision)
       .toBe('undecided')

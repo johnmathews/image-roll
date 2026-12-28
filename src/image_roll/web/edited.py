@@ -6,7 +6,8 @@ picture is made when it is first needed, by one thread (:mod:`image_roll.web.mak
 the preview cache. A request for one that is not there waits without holding a worker thread, so
 a hundred of them keep no save and no other picture waiting.
 
-Where the picture can't be made, the plain one is given with the reason, never without.
+An edit that reads a RAW file that is not ready is shown on the JPG meanwhile: its quick version
+(ADR-0054). Where the picture can't be made, the plain one is given with the reason, never without.
 """
 
 from __future__ import annotations
@@ -43,13 +44,15 @@ from image_roll.catalogue.models import (
     Shot,
     Stage,
 )
-from image_roll.catalogue.store import Catalogue, UnknownShotError
+from image_roll.catalogue.store import Catalogue, KeptRaw, UnknownShotError
 from image_roll.config import Settings
 from image_roll.finished.freeze import changes_the_photo
 from image_roll.presets.errors import LutsNotReadError
 from image_roll.presets.fitted import Luts
 from image_roll.preview_cache import through_a_link
-from image_roll.web.edits import fits, frame_of_shot, is_edited, reduced_of
+from image_roll.render.ahead import Ahead
+from image_roll.render.queue import Queue
+from image_roll.web.edits import fits, frame_of_shot, is_edited, preview_of, reduced_of
 from image_roll.web.errors import ApiError
 from image_roll.web.maker import Hurry, Maker
 from image_roll.web.picture import (
@@ -195,6 +198,33 @@ class EditedPictures:
         edit = edits[found.owner.sha256]
         return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
 
+    def of_question(self, catalogue: Catalogue, roll: Roll, shots: Sequence[Shot]) -> Json:
+        """``edited_pictures`` of these shots of a roll, and in how many seconds a page that waits
+        for the RAW file of one of them may ask again. ``None`` for that when nothing changes soon.
+
+        Nothing is read from the disk for a shot without an edit.
+        """
+        edits = catalogue.edits_of_shots(shot.id for shot in shots)
+        reads = _Reads(self._settings, catalogue)
+        told: dict[str, Json | None] = {}
+        waiting: list[KeptRaw] = []
+        for shot in shots:
+            found = None
+            if shot.id in edits:
+                found = _told(shot, partial(self._current, catalogue, roll, shot, reads))
+            told[str(shot.id)] = None if found is None else _json(shot, found)
+            if isinstance(found, Wanted) and found.quick:
+                waiting.append(KeptRaw(roll.name, shot.id, found.owner))
+            elif isinstance(found, Problem) and found.code is Code.RAW_NOT_READY:
+                edited = originals(shot.shape, catalogue.list_files(shot_id=shot.id))
+                assert edited is not None  # It has an edit.
+                waiting.append(KeptRaw(roll.name, shot.id, edited.owner.sha256))
+        again = None
+        if waiting and roll.state in REVIEWABLE_ROLL_STATES:
+            ahead = Ahead(self._settings, Queue(self._settings))
+            again = ahead.look_again_in(catalogue, waiting)
+        return {"edited_pictures": told, "ask_again_after": again}
+
     def of_shot(self, catalogue: Catalogue, shot: Shot) -> Json | None:
         """The shot's ``edited_pictures``, or ``None`` without an edit or without a picture."""
         roll = catalogue.get_roll_by_id(shot.roll_id)
@@ -283,7 +313,9 @@ class EditedPictures:
 
     # --- which picture -----------------------------------------------------------------------
 
-    def _current(self, catalogue: Catalogue, roll: Roll, shot: Shot) -> Wanted | Problem | None:
+    def _current(
+        self, catalogue: Catalogue, roll: Roll, shot: Shot, reads: _Reads | None = None
+    ) -> Wanted | Problem | None:
         """What the shot has now. ``None`` without an edit that changes the photo, and without any
         picture to show.
 
@@ -296,13 +328,14 @@ class EditedPictures:
         analysis = catalogue.get_shot_analysis(shot.id)
         if analysis is None or not analysis.has_preview:
             return None
+        reads = reads or _Reads(self._settings, catalogue)
         try:
             edit = catalogue.edit_of(shot.id)
         except UnreadableEditError:
-            return self._find(_Reads(self._settings, catalogue), roll, shot, found, None)
+            return self._find(reads, roll, shot, found, None)
         if edit is None or not changes_the_photo(edit, found):
             return None
-        return self._find(_Reads(self._settings, catalogue), roll, shot, found, edit)
+        return self._find(reads, roll, shot, found, edit)
 
     def _find(
         self, reads: _Reads, roll: Roll, shot: Shot, found: Originals, edit: Edit | None
@@ -337,9 +370,12 @@ class EditedPictures:
             )
 
         source: FromRaw | FromPreview
-        if read == found.raw:
-            reduced = reduced_of(self._settings, roll.name, shot, found)
-            if reduced is None:
+        reads_raw = read == found.raw
+        reduced = reduced_of(self._settings, roll.name, shot, found) if reads_raw else None
+        if reads_raw and reduced is None:
+            # A preset's colours are made for the RAW, so it has no quick version.
+            jpg = preview_of(self._settings, roll.name, found) if edit.preset is None else None
+            if jpg is None:
                 return Problem(
                     Code.RAW_NOT_READY,
                     f"{shown}: the edit needs the RAW file {read.rel_path.name}, which is not "
@@ -349,6 +385,9 @@ class EditedPictures:
                     else f"{_KEPT} A RAW file is prepared only while its roll is under review.",
                     version,
                 )
+            frame = frame_of_shot(self._settings, roll.name, shot, found)
+            source = FromPreview(*jpg, frame, quick=True)
+        elif reduced is not None:
             luts = reads.luts(shot, read)
             damaged = luts.problem(edit.preset)
             if damaged is not None:
@@ -402,7 +441,7 @@ class EditedPictures:
 
     def _ask(self, shot_id: int, wanted: Wanted, hurry: Hurry) -> Future[None]:
         work = partial(self._make, shot_id, wanted)
-        return self._maker.ask(_photo(wanted), wanted.key, work, hurry)
+        return self._maker.ask(_photo(wanted), wanted.key, work, hurry, quick=wanted.quick)
 
     def _make(self, shot_id: int, wanted: Wanted) -> None:
         lut = wanted.lut_stamp
@@ -476,6 +515,7 @@ def _json(shot: Shot, found: Wanted | Problem) -> Json:
         "thumb_url": url(ProxySize.THUMBNAIL),
         "preview_url": url(ProxySize.PREVIEW),
         "problem": problem,
+        "quick": isinstance(found, Wanted) and found.quick,
     }
 
 

@@ -157,6 +157,9 @@ export const lines = (block: Locator): Locator =>
 
 export const tile = (page: Page, id: number) => page.locator(`[data-shot-id="${id}"]`)
 
+/** The second row of a phone's bar, wherever a shot can be edited (docs/frontend.md §5.1). */
+export const PHONE_EDITS: readonly string[] = ['Turn photo', 'Auto exposure']
+
 /** The roll as the API has it now. */
 export interface ApiShot {
   id: number

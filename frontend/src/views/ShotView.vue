@@ -7,7 +7,8 @@
  *
  * The shot on screen is the sheet's focused shot, so Esc goes back with the same shot focused,
  * and L and H walk the roll in the sheet's own order. P and U decide and load the next shot,
- * and so do 1 to 5 and 0, which rate it (mockup 261216-star-ratings). E, or from 640px up a
+ * and so do 1 to 5 and 0, which rate it (mockup 261216-star-ratings). R turns the photo and A sets
+ * its exposure, and the shot stays (mockup 261228-turn-and-auto). E, or from 640px up a
  * click on the photo, shows the shot in the large view over this screen.
  *
  * O, S and D show a layer of the composition overlay over the photo, one at a time
@@ -32,11 +33,13 @@ import PhotoTag from '@/components/PhotoTag.vue'
 import RatingControl from '@/components/RatingControl.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
+import ShotImage from '@/components/ShotImage.vue'
 import ShotStars from '@/components/ShotStars.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
 import UndoToast from '@/components/UndoToast.vue'
 import { useEditShortcut } from '@/composables/openEdit'
+import { useQuickPictures } from '@/composables/quickPictures'
 import { paletteKeycap, starKeys, useShortcuts } from '@/composables/shortcuts'
 import { useShotPicture } from '@/composables/shotPicture'
 import * as copy from '@/lib/copy'
@@ -114,8 +117,7 @@ const previewAttempt = ref(0)
 /** The photo's width over its height once it has loaded: the overlay lies on it exactly. */
 const photoAspect = ref<number | null>(null)
 
-function photoLoaded(event: Event): void {
-  const image = event.target as HTMLImageElement
+function photoLoaded(image: HTMLImageElement): void {
   photoAspect.value = image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null
 }
 
@@ -186,8 +188,9 @@ const reasonLayer = (reason: string): LayerId | null => (overlay.value ? layerOf
 /** The photo with its edits. The overlay lies on the plain one, so that shows while a layer is on. */
 const picture = useShotPicture(() => shot.value, 'preview_url', {
   plain: () => overlay.value !== null && overlays.layer !== null,
+  turns: () => shot.value && { id: shot.value.id, ...sheet.turnsOf(shot.value) },
 })
-const pictureSrc = picture.src
+const { drawn } = picture
 function pictureMissed(): void {
   if (!picture.missed()) previewFailed.value = true
 }
@@ -266,7 +269,8 @@ function back(): void {
   void backToSheet(router, props.name)
 }
 
-const { canEdit, openEdit } = useEditShortcut()
+const { canEdit, openEdit, turnPhoto, autoExposure } = useEditShortcut()
+useQuickPictures()
 const key = paletteKeycap()
 /** The keys come from the keyboard map (lib/keymap.ts), in the ShortcutBar's order. */
 const hints = computed<KeyHint[]>(() => [
@@ -400,16 +404,14 @@ onBeforeUnmount(() => {
           @click="viewLarge"
         >
           <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
-            <img
+            <ShotImage
               v-if="shot.preview_url"
               :key="`${shot.id}-${previewAttempt}`"
-              :src="pictureSrc ?? undefined"
-              :alt="`${shot.name}`"
-              decoding="async"
-              draggable="false"
+              :picture="drawn"
+              :alt="shot.name"
               class="block size-full object-contain"
-              @load="photoLoaded"
-              @error="pictureMissed"
+              @loaded="photoLoaded"
+              @missed="pictureMissed"
             />
             <CompositionOverlay
               v-if="overlay && overlays.layer"
@@ -458,8 +460,8 @@ onBeforeUnmount(() => {
           </div>
           <span class="absolute bottom-2 left-2 flex gap-1">
             <PhotoTag>{{ shot.format_label }}</PhotoTag>
-            <PhotoTag v-if="editTagOf(shot, previewFailed)" data-tag="edited">{{
-              editTagOf(shot, previewFailed)
+            <PhotoTag v-if="editTagOf(shot, { missing: previewFailed })" data-tag="edited">{{
+              editTagOf(shot, { missing: previewFailed })
             }}</PhotoTag>
           </span>
           <span
@@ -669,6 +671,15 @@ onBeforeUnmount(() => {
           <AppButton v-if="canEdit" id="detail-edit" class="justify-between!" @click="openEdit">
             {{ copy.edit.shot }}<KeyCap :k="copy.edit.keycap.k" :name="copy.edit.keycap.name" />
           </AppButton>
+          <!-- Both save at once, and the shot stays. -->
+          <template v-if="canEdit">
+            <AppButton id="detail-turn" class="justify-between!" @click="turnPhoto">
+              {{ copy.actions.turnPhoto }}<KeyCap :k="CAPS.r.k" />
+            </AppButton>
+            <AppButton id="detail-auto-exposure" class="justify-between!" @click="autoExposure">
+              {{ copy.actions.autoExposure }}<KeyCap :k="CAPS.a.k" />
+            </AppButton>
+          </template>
         </div>
       </aside>
     </div>
@@ -679,13 +690,16 @@ onBeforeUnmount(() => {
 
   <!-- While the large view is open this one toast moves into it, above its bar. -->
   <!-- One toast at a time: a save of an edit that failed comes first, in SlidersToast. -->
-  <UndoToast
-    v-if="!edit.notSaved"
-    :toast="sheet.toast"
-    @undo="sheet.undo()"
-    @dismiss="sheet.dismissToast($event)"
-  />
-  <SlidersToast />
+  <!-- At the left of the side panel (280px): its buttons may be the next press. -->
+  <div class="contents md:[--toast-in:280px]">
+    <UndoToast
+      v-if="!edit.notSaved"
+      :toast="sheet.toast"
+      @undo="sheet.undo()"
+      @dismiss="sheet.dismissToast($event)"
+    />
+    <SlidersToast />
+  </div>
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <LargeView @closed="title?.focus({ preventScroll: true })" />
   <PhoneActionBar
@@ -700,5 +714,7 @@ onBeforeUnmount(() => {
     @clear="sheet.decideAndMove('undecided')"
     @rate="rate"
     @edit="openEdit"
+    @turn="turnPhoto"
+    @auto="autoExposure"
   />
 </template>

@@ -307,7 +307,7 @@ def test_a_shot_with_an_edit_has_the_pictures_it_has_on_the_sheet(
         for shot in all_shots(client.get(f"/api/rolls/{roll_of(dataset).name}").json())
     }
     assert on_the_sheet[ready]["problem"] is None
-    assert on_the_sheet[waits]["problem"]["code"] == "raw_not_ready"
+    assert on_the_sheet[waits]["quick"] is True
 
     rows = {shot["id"]: shot for shot in found(client, "undecided")["shots"]}
 

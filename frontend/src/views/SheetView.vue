@@ -4,7 +4,8 @@
  * keys, the toast and, on a phone, the action bar. A click or a tap on the focused shot opens
  * it, as ⏎ and the bar's "Open shot" do. E shows the focused shot in the large view, over this
  * screen; the keys here keep working there. 1 to 5 rate the focused shot and 0 clears its
- * stars, then focus moves on, as P does (mockup 261216-star-ratings).
+ * stars, then focus moves on, as P does (mockup 261216-star-ratings). R turns the focused photo and A
+ * sets its exposure, and focus stays (mockup 261228-turn-and-auto).
  *
  * "Weights" in the header shows the scoring weights' panel (mockup 261217-weight-sliders, A):
  * beside the sheet at 1000px and wider, above it below that. While a slider is moved the sheet
@@ -30,6 +31,7 @@ import UndoToast from '@/components/UndoToast.vue'
 import WeightsPanel from '@/components/WeightsPanel.vue'
 import { useFinishedPhotos } from '@/composables/finishedPhotos'
 import { useEditShortcut } from '@/composables/openEdit'
+import { useQuickPictures } from '@/composables/quickPictures'
 import { useReadyToEdit } from '@/composables/readyToEdit'
 import {
   approveByKey,
@@ -179,7 +181,8 @@ function open(id: number | null = sheet.focusedId): void {
   void router.push({ name: 'shot', params: { name: props.name, id } })
 }
 
-const { canEdit, openEdit } = useEditShortcut()
+const { canEdit, openEdit, turnPhoto, autoExposure } = useEditShortcut()
+useQuickPictures()
 const key = paletteKeycap()
 /** True while P, U and Z act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
@@ -517,5 +520,7 @@ watch(
     @clear="sheet.decideAndMove('undecided')"
     @open="open()"
     @edit="openEdit"
+    @turn="turnPhoto"
+    @auto="autoExposure"
   />
 </template>

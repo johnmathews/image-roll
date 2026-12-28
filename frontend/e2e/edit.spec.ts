@@ -124,6 +124,42 @@ const painted = (page: Page): Promise<unknown> =>
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   )
 
+/**
+ * How far what an element shows is from the server's picture of the photo, in tones, for each way up
+ * that the picture can have: as it is, and turned on by one, two and three quarters. The element has
+ * the picture whole, or the middle of it.
+ */
+async function offFrom(page: Page, of: Locator, url: string): Promise<number[]> {
+  const shot = await of.screenshot()
+  return page.evaluate(
+    async ([shown, picture]) => {
+      const load = async (from: string) => createImageBitmap(await (await fetch(from)).blob())
+      const [ours, theirs] = [await load(shown), await load(picture)]
+      const SIDE = 12
+      const small = (draw: (on: OffscreenCanvasRenderingContext2D) => void): Uint8ClampedArray => {
+        const on = new OffscreenCanvas(SIDE, SIDE).getContext('2d')!
+        on.imageSmoothingQuality = 'high'
+        draw(on)
+        return on.getImageData(0, 0, SIDE, SIDE).data
+      }
+      const seen = small((on) => on.drawImage(ours, 0, 0, SIDE, SIDE))
+      return [0, 1, 2, 3].map((quarters) => {
+        const wanted = small((on) => {
+          const [w, h] = quarters % 2 ? [ours.height, ours.width] : [ours.width, ours.height]
+          const scale = Math.min(theirs.width / w, theirs.height / h)
+          const [across, down] = [w * scale, h * scale]
+          on.translate(SIDE / 2, SIDE / 2)
+          on.rotate((quarters * Math.PI) / 2)
+          const [x, y] = [(theirs.width - across) / 2, (theirs.height - down) / 2]
+          on.drawImage(theirs, x, y, across, down, -SIDE / 2, -SIDE / 2, SIDE, SIDE)
+        })
+        return seen.reduce((sum, tone, i) => sum + Math.abs(tone - wanted[i]!), 0) / seen.length
+      })
+    },
+    [`data:image/png;base64,${shot.toString('base64')}`, url] as const,
+  )
+}
+
 test.describe('at 1280px', () => {
   test.use({ viewport: { width: 1280, height: 720 } })
 
@@ -677,6 +713,62 @@ test.describe('at 1280px', () => {
     await expect(unsaved(page)).toHaveText('1 change not saved')
     await press(page, 'Enter')
     await expect(toast(page)).toContainText('Saved the edits on DEMO0009.')
+  })
+
+  test('a photo that was turned is drawn as the server draws it, in crop mode too', async ({
+    page,
+    freshDemo,
+    prepare,
+  }) => {
+    prepare(freshDemo)
+    await signIn(page.context(), freshDemo)
+    /** What the server shows of the photo after one more quarter. */
+    const turned = async (id: number): Promise<string> => {
+      const url = `${freshDemo.url}/api/shots/${id}/edit/turn`
+      const answer = await page.request.post(url, { data: {} })
+      expect(answer.status()).toBe(200)
+      return (await answer.json()).edited_pictures.preview_url
+    }
+    const isAs = async (shown: Locator, picture: string): Promise<void> => {
+      await expect
+        .poll(
+          async () => {
+            // The server makes one picture at a time, and this one again once the RAW is ready. It
+            // answers 503 for one that takes long.
+            const there = await page.request.get(freshDemo.url + picture)
+            if (!there.ok()) return `${there.status()}`
+            const [right, ...wrong] = await offFrom(page, shown, picture)
+            return right! < 6 && Math.min(...wrong) > 2 * right! ? 'the same' : 'another'
+          },
+          { timeout: 15_000 },
+        )
+        .toBe('the same')
+    }
+
+    const jpg = await turned(JPG)
+    await openEdit(page, freshDemo, JPG)
+    const lying = async (): Promise<number> => {
+      const { width, height } = (await canvas(page).boundingBox())!
+      return width / height
+    }
+    expect(await lying()).toBeLessThan(1)
+    await isAs(canvas(page), jpg)
+    await expect(unsaved(page)).toHaveText('No changes')
+    await press(page, 'r')
+    expect(await lying()).toBeLessThan(1)
+    await isAs(canvas(page), jpg)
+    // Its ratio lies as the turned photo does, and the way there and back is no change.
+    await press(page, 'a', 'Backspace', 'Enter')
+    await expect(unsaved(page)).toHaveText('No changes')
+
+    await turned(PAIR)
+    await turned(PAIR)
+    const pair = await turned(PAIR)
+    await openEdit(page, freshDemo, PAIR)
+    await rawReady(page)
+    await isAs(canvas(page), pair)
+    // "No preset" is the camera's own small picture, which the browser turns.
+    await isAs(page.locator('[data-preset=""] [data-part="preset-photo"]'), pair)
   })
 
   test('the original keeps its proportions when they are not the RAW file’s', async ({

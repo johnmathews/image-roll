@@ -1011,15 +1011,18 @@ export const STATE_WORDS: Record<Decision, string> = {
 }
 
 /**
- * What a refused write was about: a decision, or a shot's stars (mockup 261216-star-ratings). A
- * rating is a keep too, but its message names the stars, which is what the reviewer pressed.
+ * What a refused write was about: a decision, a shot's stars (mockup 261216-star-ratings), or R and A
+ * (mockup 261228-turn-and-auto). A rating is a keep too, but its message names the stars, which is
+ * what the reviewer pressed.
  */
-export type RefusedKind = Decision | 'stars'
+export type RefusedKind = Decision | 'stars' | 'turn' | 'exposure'
 
 const REFUSED: Record<RefusedKind, string> = {
   keep: 'Keep wasn’t saved',
   undecided: 'Change wasn’t saved',
   stars: 'Stars weren’t saved',
+  turn: 'Turn wasn’t saved',
+  exposure: 'Exposure wasn’t set',
 }
 
 /**
@@ -1067,11 +1070,12 @@ export const keys = {
   clear: 'Clear',
   /** 1 to 5: the stars, which keep the shot too. */
   rate: 'Rate',
-  /** 0: the stars go, the keep stays. */
-  clearStars: 'Clear stars',
   open: 'Open',
   /** E: the large view (mockup 261213-keyboard-review-flow, 2A). */
   fullScreen: 'Full screen',
+  /** R and A, in the large view's bar (mockup 261228-turn-and-auto, 1B). */
+  turn: 'Turn',
+  autoExposure: 'Auto exposure',
   back: 'Back',
   commands: 'Commands',
   run: 'Run',
@@ -1103,6 +1107,9 @@ export const actions = {
   openShot: 'Open shot',
   nextShot: 'Next shot',
   previousShot: 'Previous shot',
+  /** R and A: saved at once, and the shot stays. */
+  turnPhoto: 'Turn photo',
+  autoExposure: 'Auto exposure',
   undoLast: 'Undo last decision',
   keepPicks: 'Keep picks',
   backToSheet: 'Back to contact sheet',
@@ -1155,6 +1162,7 @@ export const shortcuts = {
     clearStars: 'The shot stays kept. Then moves to the next shot',
     clearKeep: 'Its stars go too. Then moves to the next shot',
     approve: '⏎ approves, Esc cancels',
+    turn: 'A quarter clockwise',
     leaveLarge: 'E or Esc to leave',
     /** Back to contact sheet: Esc in the shot view, G there and in full screen (call 88). */
     backToSheet: 'Shot view and full screen. G also starts Going to',
@@ -1232,6 +1240,8 @@ export const toast = {
   nothingToUndo: 'Nothing to undo.',
   /** Z pressed after a decision or an undo that then failed: the undo was meant to follow it. */
   undoDropped: 'Nothing was undone, because the change before it wasn’t saved.',
+  /** Z pressed before the answer to an A, say, that then had nothing to change. */
+  undoNeedless: 'Nothing was undone, because the press before it changed nothing.',
   readOnly: 'Decisions on this roll can no longer change.',
   /** P, U or Z between the two presses of Approve roll. The confirm line stays as it was read. */
   confirming: 'Approve roll is waiting for its second press. Cancel it to change a decision.',
@@ -1253,6 +1263,9 @@ export const edit = {
   noVideos: 'Videos aren’t edited.',
   /** The tag on a photo that is drawn with its edits, and the word in a tile's name. */
   tag: 'Edited',
+  /** In its place while the picture is made from the JPG: on a tile, and on a large photo. */
+  quickTile: 'Quick version',
+  quick: 'Edited, quick version',
   /** In its place, and on a search row, while the plain photo stands in for a reason. */
   notShown: 'Edit not shown',
   /** The panel, its tabs and the palette's heading. */
@@ -1274,6 +1287,8 @@ export const edit = {
   unsaved: (n: number): string => (n === 0 ? 'No changes' : `${count(n, 'change')} not saved`),
 
   file: 'File',
+  /** The quarter turns, in the shot view's list. */
+  turned: 'Turned',
   preset: 'Preset',
   none: 'None',
   off: {
@@ -1296,6 +1311,11 @@ export const edit = {
   },
   /** Before the first change of a tone, while the photo is on its JPG. */
   firstChange: 'The first change switches to the RAW file, and the camera’s look goes.',
+
+  /** The button beside the name "Exposure". Its name for a screen reader is that of A. */
+  auto: 'Auto',
+  /** What it is for, heard after it: beside the slider the eye has the word already. */
+  autoOf: 'exposure',
 
   names: {
     exposure: 'Exposure',
@@ -1324,6 +1344,9 @@ export const edit = {
   applyCrop: 'Apply crop',
   /** The crop's own name: "Crop, 5410 × 4057". */
   cropBox: (size: string | null): string => (size === null ? 'Crop' : `Crop, ${size}`),
+  /** Heard after a turn in crop mode: how the photo lies now, by the degrees of the shot view's list. */
+  heardTurn: (degrees: string | null): string =>
+    degrees === null ? 'Not turned.' : `Turned ${degrees} clockwise.`,
   handles: {
     nw: 'Top left corner of the crop',
     n: 'Top edge of the crop',
@@ -1433,6 +1456,11 @@ export const edit = {
         : {}),
       ...(why === 'elsewhere' ? { closing: 'Save again to put yours in their place.' } : {}),
     }),
+    /** A, when no figure came. `silent`: no answer came. */
+    notExposed: (name: string, silent: boolean): ListCopy => ({
+      heading: `The exposure of ${name} wasn’t set.`,
+      items: [...(silent ? [SERVER_SILENT] : []), 'The slider is where it was.'],
+    }),
   },
 
   /** The browser could not draw the photo. */
@@ -1457,6 +1485,14 @@ export const edit = {
       `${name} already had ${edited ? 'these' : 'no'} edits.`,
     undone: (name: string, edited: boolean): string =>
       `Undone. ${name} has ${edited ? 'its earlier edits' : 'no edits'} again.`,
+    /** R and A. They name the shot, though it stays on screen. */
+    turned: (name: string): string => `Turned ${name} a quarter clockwise.`,
+    exposed: (name: string, stops: string): string => `Set the exposure of ${name} to ${stops}.`,
+    /** Nothing was saved, so there is no Undo. */
+    exposedAlready: (name: string): string => `The exposure of ${name} needed no change.`,
+    /** The photo is dark, and has to stay so (call 169). */
+    exposedNot: (name: string): string =>
+      `${name} stays as it is: a lighter exposure would turn too much of it white.`,
     discarded: (n: number, name: string): string => `Discarded ${count(n, 'change')} on ${name}.`,
     /** A save that failed after its view was left. `why` is a whole sentence. */
     notSaved: (name: string, why: string): string => `The edits on ${name} weren’t saved. ${why}`,
@@ -1487,6 +1523,8 @@ export const edit = {
     move: 'Move',
     further: 'Move further',
     sliders: 'Straighten, Vertical, Horizontal',
+    turn: 'Turn',
+    autoExposure: 'Auto exposure',
     ratio: 'Ratio',
     swap: 'Swap',
     resetCrop: 'Reset crop',
@@ -1674,6 +1712,8 @@ export const palette = {
   },
   /** More words that find the Help row besides its name. */
   helpWords: 'keys help',
+  /** More words that find "Turn photo" besides its name. */
+  turnWords: 'rotate',
   /** More words that find the rating rows besides their names. */
   rateWords: 'rating',
   none: (query: string): string => `No command or roll matches “${query}”.`,
@@ -1788,12 +1828,24 @@ const REFUSED_NOUN: Record<RefusedKind, string> = {
   keep: 'keep',
   undecided: 'change',
   stars: 'stars',
+  turn: 'turn',
+  exposure: 'auto exposure',
 }
 const lowerFirst = (text: string): string => text.slice(0, 1).toLowerCase() + text.slice(1)
 
-/** "The keep for DSCF4129", "The change to 3 shots", "The stars for DSCF4128". */
-function refusedWhat(decision: RefusedKind, names: readonly string[]): string {
+/** Whether what was refused is one thing: "wasn’t", or "weren’t" for stars and for several turns. */
+const isMany = (kind: RefusedKind, times: number): boolean => kind === 'stars' || times > 1
+/** What the server does with it: an exposure is set, and all else is saved. */
+const doneWith = (kind: RefusedKind): string => (kind === 'exposure' ? 'set' : 'saved')
+
+/**
+ * "The keep for DSCF4129", "The change to 3 shots", "The stars for DSCF4128", "The turn of
+ * DSCF4133", "2 turns of DSCF4133".
+ */
+function refusedWhat(decision: RefusedKind, names: readonly string[], times = 1): string {
   const whom = names.length === 1 ? names[0] : shots(names.length)
+  if (decision === 'turn') return times === 1 ? `The turn of ${whom}` : `${times} turns of ${whom}`
+  if (decision === 'exposure') return `The exposure of ${whom}`
   return decision === 'undecided'
     ? `The change to ${whom}`
     : `The ${REFUSED_NOUN[decision]} for ${whom}`
@@ -1865,32 +1917,41 @@ export const errors = {
     names: readonly string[],
     now: Decision | null,
     serverSays: string | null,
+    times = 1,
   ): ErrorCopy {
     const one = names.length === 1 && now !== null
-    const still = one
-      ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
-      : `The ${shots(names.length)} are as the server has them.`
+    const still =
+      decision === 'turn' || decision === 'exposure'
+        ? // Other turns of the photo may be saved, and so may a turn when its exposure is not.
+          `${names[0]} shows only the changes that were saved.`
+        : one
+          ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
+          : `The ${shots(names.length)} are as the server has them.`
     return {
-      failed: `${refusedWhat(decision, names)} ${decision === 'stars' ? 'weren’t' : 'wasn’t'} saved.`,
+      failed: `${refusedWhat(decision, names, times)} ${isMany(decision, times) ? 'weren’t' : 'wasn’t'} ${doneWith(decision)}.`,
       ...(serverSays === null
         ? { items: [still, SERVER_SILENT], closing: 'Check that it is running, then retry.' }
         : { items: [still], reason: serverSays }),
     }
   },
   /** A decision the server did not answer in time. It may have saved it all the same. */
-  refusedUnknown: (decision: RefusedKind, names: readonly string[]): ErrorCopy => ({
-    failed: `It isn’t known whether ${lowerFirst(refusedWhat(decision, names))} ${decision === 'stars' ? 'were' : 'was'} saved.`,
+  refusedUnknown: (decision: RefusedKind, names: readonly string[], times = 1): ErrorCopy => ({
+    failed: `It isn’t known whether ${lowerFirst(refusedWhat(decision, names, times))} ${isMany(decision, times) ? 'were' : 'was'} ${doneWith(decision)}.`,
     ...(names.length === 1
       ? {
           items: [SERVER_LATE, `${names[0]} shows what the server last confirmed.`],
-          closing: 'Check it, then retry or dismiss this message.',
+          closing:
+            // It has no Retry, for a turn that was saved after all would be made twice.
+            decision === 'turn'
+              ? 'Check it, then turn it again or dismiss this message.'
+              : 'Check it, then retry or dismiss this message.',
         }
       : {
           items: [SERVER_LATE, `The ${shots(names.length)} show what the server last confirmed.`],
           closing: 'Check them, then retry or dismiss this message.',
         }),
   }),
-  /** "Retry keep", "Retry change", "Retry stars". */
+  /** "Retry keep", "Retry change", "Retry stars", "Retry turn", "Retry auto exposure". */
   retryRefused: (decision: RefusedKind): string => `Retry ${REFUSED_NOUN[decision]}`,
   showShot: 'Show shot',
   dismiss: 'Dismiss message',
@@ -1899,6 +1960,11 @@ export const errors = {
   decisionOnApprovedRoll: {
     failed: 'The decision wasn’t saved.',
     items: ['This roll has been approved, and its decisions can no longer change.'],
+  } satisfies ErrorCopy,
+  /** R or A on a roll that was approved from another window meanwhile. */
+  editOnApprovedRoll: {
+    failed: 'The edit wasn’t saved.',
+    items: ['This roll has been approved, and its photos can no longer be edited.'],
   } satisfies ErrorCopy,
   undo: (serverSays: string | null): ErrorCopy =>
     serverSays === null
@@ -2205,6 +2271,8 @@ export function shotLabel(parts: {
   edited?: boolean
   /** Why its photo lacks the edit, in the server's own sentence, which is said last. */
   editProblem?: string | null
+  /** True while its picture is a quick version. */
+  quick?: boolean
   score: number | null
   rank: string | null
   suggestion: string | null
@@ -2218,7 +2286,9 @@ export function shotLabel(parts: {
     parts.video ? 'video' : null,
     parts.state.toLowerCase(),
     parts.stars == null ? null : stars.count(parts.stars),
-    parts.edited ? (parts.editProblem ? edit.notShown : edit.tag).toLowerCase() : null,
+    parts.edited
+      ? (parts.editProblem ? edit.notShown : parts.quick ? edit.quick : edit.tag).toLowerCase()
+      : null,
     parts.score === null ? 'not scored' : `score ${parts.score}`,
     parts.rank === null ? null : `${parts.rank} in its group`,
     parts.suggestion?.toLowerCase() ?? null,

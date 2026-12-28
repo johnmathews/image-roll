@@ -94,6 +94,8 @@ function input(event: Event): void {
         ><label class="body" :for="id">{{ label }}</label
         ><KeyCap v-if="keycap" class="ml-1.5 max-sm:hidden" :k="keycap"
       /></span>
+      <!-- What moves the slider by itself. Outside the label, so it is no part of the name. -->
+      <slot name="beside-name"></slot>
       <span class="wslider-value" data-part="weight-value"
         >{{ says }}<span v-if="moved" class="wslider-was ml-1">{{ was }}</span
         ><span v-if="beside" class="wslider-was"

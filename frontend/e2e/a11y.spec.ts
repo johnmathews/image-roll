@@ -645,21 +645,18 @@ test.describe('touch targets at 390px', () => {
     }
   })
 
-  test('the phone’s own buttons take a press over the 52px of their row', async ({
+  test('the phone’s own buttons take a press over 48px in the bar’s two rows, and over 52px alone', async ({
     page,
     demo,
   }) => {
     await openSheet(page, demo)
-    expect(await smallTargets(page, '[data-part="phone-bar"] button', 52)).toEqual([])
+    expect(await smallTargets(page, '[data-part="phone-bar"] button', 48)).toEqual([])
     await page.keyboard.press('Enter')
     await expect(page.getByRole('button', { name: 'Next shot' })).toBeVisible()
     expect(
-      await smallTargets(
-        page,
-        '[data-part="phone-bar"] button:not([role="radio"]), [data-part="shot-nav"] button',
-        52,
-      ),
+      await smallTargets(page, '[data-part="phone-bar"] button:not([role="radio"])', 48),
     ).toEqual([])
+    expect(await smallTargets(page, '[data-part="shot-nav"] button', 52)).toEqual([])
     // The star row above them: five 44px targets (mockup 261216-star-ratings, P2).
     await expect(page.locator('#phone-stars [role="radio"]')).toHaveCount(5)
     expect(await smallTargets(page, '#phone-stars [role="radio"]', 44)).toEqual([])
@@ -673,12 +670,11 @@ test.describe('touch targets at 390px', () => {
     // A phone has no E: the palette is its way into the large view.
     await page.getByRole('button', { name: 'Commands' }).click()
     await page.getByRole('option', { name: 'View full screen' }).click()
-    // The stars and Clear stars are hidden below 640px: a phone rates under the shot detail.
+    // The stars are hidden below 640px: a phone rates under the shot detail.
     await expect(page.locator('#large-stars')).toBeHidden()
-    await expect(page.locator('#large-clear-stars')).toBeHidden()
     const keys = page.locator('[data-part="large-bar"] button:visible')
-    // Next, Previous, Keep, Clear, Edit and Back.
-    await expect(keys).toHaveCount(6)
+    // Next, Previous, Keep, Clear, Turn, Auto exposure, Edit and Back.
+    await expect(keys).toHaveCount(8)
     await settled(page)
     expect(await smallTargets(page, '[data-part="large-bar"] button')).toEqual([])
     // A press 21px above or below a key's middle still lands on that key.

@@ -1,10 +1,10 @@
-"""Which kept photos are prepared before anyone opens them in Edit, and which not again.
+"""Which photos are prepared before anyone opens them in Edit, and which not again.
 
 ``image-roll render-queue`` does this last, when nobody waits for a RAW file and no finished photo
 is due (:mod:`image_roll.render.worker`). What there is to do is read from the catalogue and the
-cache each time: the shots marked keep, with a RAW, on a roll under review, whose reduced picture
-is not there. So a keep that is taken back is skipped, and nothing is left of a roll that goes.
-``docs/render.md`` §10.6.
+cache each time: the shots of a roll under review with a saved edit that reads the RAW, and then
+those marked keep, whose reduced picture is not there. So a keep or an edit that is taken back is
+skipped, and nothing is left of a roll that goes. ``docs/render.md`` §10.6.
 
 The one thing that neither of the two knows is what was tried. A note of its own in the queue's
 folder holds it, from before a photo is started until it is ready. It is about one original and
@@ -19,7 +19,7 @@ import logging
 import os
 import shutil
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum, auto
@@ -43,7 +43,7 @@ from image_roll.render.errors import (
     Why,
     why_the_disk,
 )
-from image_roll.render.queue import STARTS_AT_MOST, WAKE_AHEAD, Queue
+from image_roll.render.queue import STARTS_AT_MOST, WAKE_AHEAD, Queue, Standing
 from image_roll.render.recipe import RECIPE
 from image_roll.render.reduced import ready_picture
 from image_roll.render.run import AHEAD
@@ -58,6 +58,11 @@ ROOM_BESIDE_THE_CATALOGUE = 2 * 1000**3
 _WITHOUT_RAW = frozenset({ShotShape.RENDERED, ShotShape.VIDEO, ShotShape.OTHER})
 #: What would have stopped any other photo too, so it is no try of this one.
 _NOT_THE_PHOTO = frozenset({Why.NO_ROOM, Why.PROGRAM})
+
+#: In how many seconds a page may look again for a RAW file. One takes the server about a minute:
+#: while the command is on it, while the command is on another or about to start, and while only the
+#: upload's timer starts it, within 15 minutes.
+_ON_IT, _SOON, _BY_THE_TIMER = 5, 15, 60
 
 _LATER = "This work goes on later."
 
@@ -76,23 +81,41 @@ def wake_for(settings: Settings, catalogue: Catalogue, shot_ids: Iterable[int]) 
     For the app, once the keep is saved. It costs one look at a file while the command is at work,
     and it never raises: the next run of the upload's timer wakes the command too.
     """
+
+    def any_raw(_: Queue) -> bool:
+        return any(catalogue.get_shot(each).shape not in _WITHOUT_RAW for each in shot_ids)
+
+    _wake(settings, any_raw)
+
+
+def wake_for_edit(settings: Settings, catalogue: Catalogue, shot_id: int) -> None:
+    """The same once an edit of this shot was saved or put back. It starts nothing for an edit that
+    reads no RAW, or one that is ready, as it is when the edit was made in the Edit view."""
+
+    def its_raw(queue: Queue) -> bool:
+        return Ahead(settings, queue).takes(catalogue, shot_id)
+
+    _wake(settings, its_raw)
+
+
+def _wake(settings: Settings, needed: Callable[[Queue], bool]) -> None:
     if not settings.prepare_ahead or settings.quiet_hours.until() is not None:
         return
     queue = Queue(settings)
     try:
         # The command takes the file away before it looks for the last time. So with the file
-        # there it has yet to look, and finds this keep. While the work is paused, the upload's
+        # there it has yet to look, and finds this shot. While the work is paused, the upload's
         # timer looks whether it can go on: a run for each keep would find what the last one did.
         if queue.is_woken(WAKE_AHEAD) or queue.is_paused():
             return
-        if any(catalogue.get_shot(shot_id).shape not in _WITHOUT_RAW for shot_id in shot_ids):
+        if needed(queue):
             queue.wake(WAKE_AHEAD)
     except (ImageRollError, OSError) as error:
-        _logger.warning("The kept photos are not prepared yet: %s", error)
+        _logger.warning("The photos are not prepared yet: %s", error)
 
 
 def wake_if_due(settings: Settings) -> bool:
-    """Start the render queue's unit when a kept photo is to be prepared. For the upload's service,
+    """Start the render queue's unit when a photo is to be prepared. For the upload's service,
     whose timer runs outside the quiet hours: it picks up what a night, a full disk or a lost wake
     left."""
     queue = Queue(settings)
@@ -110,7 +133,7 @@ def wake_if_due(settings: Settings) -> bool:
 
 
 class _Stands(Enum):
-    """How a kept photo stands."""
+    """How a photo stands."""
 
     READY = auto()
     #: Never started, or with another file or recipe than now.
@@ -187,7 +210,7 @@ def ingest_is_on(settings: Settings) -> bool:
 
 
 class Ahead:
-    """The kept photos that one run of the command prepares, one after another."""
+    """The photos that one run of the command prepares, one after another."""
 
     def __init__(self, settings: Settings, queue: Queue) -> None:
         self._settings, self._queue = settings, queue
@@ -198,8 +221,9 @@ class Ahead:
         self._started: _Started | None = None
 
     def next(self) -> KeptRaw | None:
-        """The photo to prepare now, in the order of the sheet. ``None`` in the quiet hours,
-        whatever waits: the dataset is not looked at then.
+        """The photo to prepare now: the edited ones first, for a page shows their quick version
+        meanwhile, the newest edit before the others. Then the kept ones in the order of the sheet.
+        ``None`` in the quiet hours, whatever waits: the dataset is not looked at then.
 
         One that was started before and is not ready goes last, so that it holds up no other.
         """
@@ -214,7 +238,9 @@ class Ahead:
         notes = self._queue.notes()
         last: tuple[float, KeptRaw] | None = None
         with Catalogue.open(settings.catalogue_db) as catalogue:
-            for kept in catalogue.kept_raws():
+            # One that is both comes in its first place.
+            waiting = dict.fromkeys([*catalogue.edited_raws(), *catalogue.kept_raws()])
+            for kept in waiting:
                 name = _name(kept)
                 if name in self._settled:
                     continue
@@ -234,6 +260,54 @@ class Ahead:
                     self._queue.note(name, None)  # Of a run that was killed at its very end.
                 self._settled.add(name)
         return None if last is None else last[1]
+
+    def takes(self, catalogue: Catalogue, shot_id: int) -> bool:
+        """Whether the saved edit of this shot has its RAW file prepared by this work."""
+        for edited in catalogue.edited_raws():
+            if edited.shot_id == shot_id:
+                stands = self._stands(catalogue, edited, self._queue.notes().get(_name(edited)))
+                return stands in (_Stands.NOT_STARTED, _Stands.STARTED)
+        return False
+
+    def look_again_in(self, catalogue: Catalogue, waiting: Sequence[KeptRaw]) -> int | None:
+        """In how many seconds one of these RAW files may be ready, for a page that waits for them.
+        ``None`` when none of them gets ready by itself soon.
+
+        Each is of an edited shot under review, and was not ready a moment ago. It reads the dataset
+        until it finds the first that is still to come.
+        """
+        settings, queue = self._settings, self._queue
+        on = queue.working_on()
+        if any(on == _name(each) for each in waiting):
+            return _ON_IT
+        if any(self._is_opened(each) for each in waiting):
+            return _SOON  # A person waits for it in Edit, so it comes at any hour.
+        notes = queue.notes()
+        for each in waiting:
+            try:
+                stands = self._stands(catalogue, each, notes.get(_name(each)))
+            except UnknownShotError:
+                continue
+            if stands is _Stands.READY:
+                return _ON_IT  # Since the page's own look.
+            if stands is not _Stands.GIVEN_UP:
+                break
+        else:
+            return None
+        if (
+            not settings.prepare_ahead
+            or settings.quiet_hours.until(datetime.now(UTC)) is not None
+            or self._held_up_by() is not None
+        ):
+            return None
+        return _SOON if on is not None or queue.is_woken(WAKE_AHEAD) else _BY_THE_TIMER
+
+    def _is_opened(self, raw: KeptRaw) -> bool:
+        """Whether a person asked for this RAW file, and somebody works that off."""
+        if not self._queue.is_asked_for(_name(raw)):
+            return False
+        entry = self._queue.look(raw.roll, raw.sha256)
+        return entry is not None and entry.standing is not Standing.FAILED
 
     def count(self, catalogue: Catalogue, roll: str) -> Count | None:
         """How the kept photos of a roll stand, for the app. ``None`` when none has a RAW file, for

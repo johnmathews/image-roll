@@ -316,6 +316,9 @@ describe('the API client', () => {
       'GET /api/shots/{shot_id}/overlay',
       'PUT /api/shots/{shot_id}/decision',
       'PUT /api/shots/{shot_id}/edit',
+      'POST /api/shots/{shot_id}/edit/turn',
+      'POST /api/shots/{shot_id}/edit/auto-exposure',
+      'GET /api/shots/{shot_id}/auto-exposure',
       'GET /api/shots/{shot_id}/raw',
       'POST /api/shots/{shot_id}/raw',
       'PUT /api/rolls/{name}/decisions',
@@ -323,6 +326,7 @@ describe('the API client', () => {
       'POST /api/rolls/{name}/approve',
       'POST /api/rolls/{name}/finished-photos/retry',
       'GET /api/rolls/{name}/ready-to-edit',
+      'GET /api/rolls/{name}/edited-pictures',
       'GET /api/session',
       'POST /api/session',
       'DELETE /api/session',
@@ -669,12 +673,20 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
     const fetcher = vi.fn<Fetcher>(async () => answer(200, { state: 'waiting' }))
     const client = createClient(fetcher)
     await client.saveEdit(4, { version: 'a1', document: null })
+    await client.turnPhoto(4)
+    await client.setAutoExposure(4)
+    await client.getAutoExposure(4)
+    await client.getEditedPictures('a roll', [3, 4])
     await client.askRaw(4)
     await client.getRaw(4)
     expect(
       fetcher.mock.calls.map(([path, init]) => [init?.method, path, init?.body ?? null]),
     ).toEqual([
       ['PUT', '/api/shots/4/edit', '{"version":"a1","document":null}'],
+      ['POST', '/api/shots/4/edit/turn', '{}'],
+      ['POST', '/api/shots/4/edit/auto-exposure', '{}'],
+      ['GET', '/api/shots/4/auto-exposure', null],
+      ['GET', '/api/rolls/a%20roll/edited-pictures?shots=3,4', null],
       ['POST', '/api/shots/4/raw', '{}'],
       ['GET', '/api/shots/4/raw', null],
     ])

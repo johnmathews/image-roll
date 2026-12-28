@@ -421,6 +421,7 @@ def test_the_key_changes_with_all_that_the_picture_depends_on(settings: Settings
         replace(wanted, source=replace(source, camera=Path("x"), camera_stamp=(2, 1))),
         replace(wanted, source=FromPreview(source.picture, (1, 1), None)),
         replace(wanted, source=FromPreview(source.picture, (1, 1), (3, 2))),
+        replace(wanted, source=FromPreview(source.picture, (1, 1), (3, 2), quick=True)),
     ]
     assert len({wanted.key, *(each.key for each in others)}) == len(others) + 1
     assert from_raw(settings, pixels, Edit(preset="Warm")).key == wanted.key

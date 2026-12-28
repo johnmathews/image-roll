@@ -888,9 +888,39 @@ describe('the sentences the design system gives', () => {
     expect(copy.stars.heading).toBe('Stars')
     expect(copy.keys.rate).toBe('Rate')
     expect(copy.keys.to).toBe('to')
-    expect(copy.keys.clearStars).toBe('Clear stars')
     expect(copy.actions.rateShot).toBe('Rate shot')
     expect(copy.actions.clearStars).toBe('Clear stars')
+  })
+
+  it('names a refused turn and exposure, and offers no second turn when no answer came', () => {
+    expect(copy.tile.refused('turn')).toBe('Turn wasn’t saved')
+    expect(copy.tile.refused('exposure')).toBe('Exposure wasn’t set')
+    expect(copy.errors.retryRefused('turn')).toBe('Retry turn')
+    expect(copy.errors.retryRefused('exposure')).toBe('Retry auto exposure')
+    expect(copy.errors.refusedDecision('turn', ['DSCF4133'], 'keep', 'Busy.')).toEqual({
+      failed: 'The turn of DSCF4133 wasn’t saved.',
+      items: ['DSCF4133 shows only the changes that were saved.'],
+      reason: 'Busy.',
+    })
+    expect(copy.errors.refusedDecision('turn', ['DSCF4133'], 'keep', null, 2).failed).toBe(
+      '2 turns of DSCF4133 weren’t saved.',
+    )
+    expect(copy.errors.refusedDecision('exposure', ['DSCF4133'], 'keep', null)).toEqual({
+      failed: 'The exposure of DSCF4133 wasn’t set.',
+      items: ['DSCF4133 shows only the changes that were saved.', 'The server didn’t answer.'],
+      closing: 'Check that it is running, then retry.',
+    })
+    expect(copy.errors.refusedUnknown('turn', ['DSCF4133'])).toEqual({
+      failed: 'It isn’t known whether the turn of DSCF4133 was saved.',
+      items: [
+        'The server didn’t answer in time.',
+        'DSCF4133 shows what the server last confirmed.',
+      ],
+      closing: 'Check it, then turn it again or dismiss this message.',
+    })
+    expect(copy.errors.refusedUnknown('exposure', ['DSCF4133']).failed).toBe(
+      'It isn’t known whether the exposure of DSCF4133 was set.',
+    )
   })
 
   it('names a refused rating, the shot as it stands, and its retry', () => {

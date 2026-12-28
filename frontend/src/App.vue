@@ -22,7 +22,7 @@ import SearchPanel from '@/components/SearchPanel.vue'
 import ShortcutSheet from '@/components/ShortcutSheet.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
 import { useCloseQuestion } from '@/composables/closeQuestion'
-import { editCommands, useOpenEdit } from '@/composables/openEdit'
+import { editCommands, useOpenEdit, useQuickEdits } from '@/composables/openEdit'
 import {
   approveByKey,
   onPaletteKey,
@@ -245,6 +245,7 @@ const logoutFailure = computed(() =>
 )
 
 const { canEdit, openEdit } = useOpenEdit(router)
+const { turnPhoto, autoExposure } = useQuickEdits()
 useCloseQuestion()
 
 const sections = computed(() =>
@@ -274,6 +275,8 @@ const sections = computed(() =>
       // As 1 to 5 and 0: rate, then focus the next shot (mockup 261216-star-ratings).
       rate: (stars) => sheet.rateAndMove(stars),
       edit: openEdit,
+      turn: turnPhoto,
+      autoExposure,
       open: () => {
         if (sheet.name !== null && sheet.focusedId !== null) {
           void router.push({ name: 'shot', params: { name: sheet.name, id: sheet.focusedId } })

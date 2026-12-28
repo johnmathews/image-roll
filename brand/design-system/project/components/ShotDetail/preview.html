@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=2520 subtitle="One shot, large: its files, its signals and reasons, keep, clear and its stars" -->
+<!-- @dsCard group="Shot" height=2900 subtitle="One shot, large: its files, its signals and reasons, keep, clear and its stars" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -114,6 +114,7 @@
     .detail { border: 0; border-radius: 0; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; }
     .detail-actions, .detail-stars { display: none; }
     .detail .touch { display: flex; border-top: 0; }
+    .detail .touch.is-more { padding-top: 0; }
     .detail .touch-stars { display: block; }
     .shot-nav { display: flex; }
   }
@@ -122,6 +123,8 @@
   .edited-photo { position: relative; width: min(420px, 100vw - 32px); aspect-ratio: 3 / 2; }
   .edited .detail-side { width: 280px; }
   .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); display: flex; gap: var(--space-1); }
+  /* A quick version, made from the JPG: its colours differ from the exact picture's. */
+  .look-quick { filter: saturate(0.85) contrast(1.12); }
   .look-warm { filter: sepia(0.28) saturate(0.95) contrast(0.86) brightness(1.04); }
 </style>
 </head>
@@ -179,11 +182,14 @@
 <button class="btn btn-secondary label" type="button" disabled>Clear keep<kbd>U</kbd></button>
 <button class="btn btn-secondary label" type="button" disabled>Clear stars<kbd>0</kbd></button>
 <button class="btn btn-secondary label" type="button">Edit shot<kbd>⇧E</kbd></button>
+<button class="btn btn-secondary label" type="button">Turn photo<kbd>R</kbd></button>
+<button class="btn btn-secondary label" type="button">Auto exposure<kbd>A</kbd></button>
 </div>
 </aside>
 </div>
 <div class="touch-stars"><span class="rate" role="radiogroup" aria-label="Stars for DSCF4133"><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="1 star"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="2 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="3 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="4 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button><button class="rate-star" type="button" role="radio" aria-checked="false" aria-label="5 stars"><svg class="star is-empty" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg></button></span></div>
 <div class="touch"><button class="btn btn-secondary label" type="button">Keep shot</button><button class="btn btn-secondary label" type="button">Edit shot</button></div>
+<div class="touch is-more"><button class="btn btn-secondary label" type="button">Turn photo</button><button class="btn btn-secondary label" type="button">Auto exposure</button></div>
 </div>
 <div class="eg-block"><p class="eg caption">The side panel of a keeper with 3 stars</p>
 <aside class="detail-side is-alone" aria-label="About this shot, kept with 3 stars">
@@ -200,6 +206,8 @@
 <button class="btn btn-secondary label" type="button">Clear keep<kbd>U</kbd></button>
 <button class="btn btn-secondary label" type="button">Clear stars<kbd>0</kbd></button>
 <button class="btn btn-secondary label" type="button">Edit shot<kbd>⇧E</kbd></button>
+<button class="btn btn-secondary label" type="button">Turn photo<kbd>R</kbd></button>
+<button class="btn btn-secondary label" type="button">Auto exposure<kbd>A</kbd></button>
 </div>
 </aside>
 </div>
@@ -230,6 +238,22 @@
 <div><dt>Curve</dt><dd class="code">2 points</dd></div>
 <div><dt>Black point</dt><dd class="code">45</dd></div>
 <div><dt>Crop</dt><dd class="code">3:2 · 5873 × 3916</dd></div>
+</dl>
+</section>
+</aside></div>
+</div>
+<div class="eg-block"><p class="eg caption">After R and A: a quick version, until the exact picture is there</p>
+<div class="edited"><figure class="edited-photo"><div class="photo"><svg class="look-quick" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><svg x="83.33" y="0" width="133.33" height="200" viewBox="38 0 133.33 200"><use href="#ph-c1" width="300" height="200"/></svg></svg></div><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited, quick version</span></span></figure>
+<aside class="detail-side is-alone" aria-label="About this shot, a quick version">
+<div class="detail-title">
+<h1 class="title-1"><span class="shot-no">28</span>DSCF4133</h1>
+<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span></div>
+</div>
+<section>
+<h2 class="detail-h caption">Edits</h2>
+<dl class="facts">
+<div><dt>Turned</dt><dd class="code">90°</dd></div>
+<div><dt>Exposure</dt><dd class="code">+1.3 EV</dd></div>
 </dl>
 </section>
 </aside></div>

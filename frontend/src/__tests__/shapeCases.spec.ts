@@ -162,6 +162,45 @@ const CASES: Case[] = [
     rect(-0.0011, 0.0004, 1.0016, 1.0016),
   ],
   ['the same with a crop alone', LYING, {}, LYING, rect(-0.0011, 0.0004, 1.0016, 1.0016)],
+  // Quarter turns (ADR-0053).
+  ['a quarter', LYING, { turn: 1 }],
+  ['two quarters, odd sides', ODD, { turn: 2 }],
+  ['three quarters of an upright photo', UPRIGHT, { turn: 3 }],
+  ['a quarter and a crop, odd sides', ODD, { turn: 1, crop: ASIDE, ratio: 'free' }],
+  ['a quarter and 16:9', LYING, { turn: 1, ratio: '16:9' }],
+  ['three quarters and 4:3, turned', PHONE, { turn: 3, ratio: '4:3', ratio_turned: true }],
+  ['a quarter of a square photo in 3:2', size(3000, 3000), { turn: 1, ratio: '3:2' }],
+  ['a quarter and a vertical', LYING, { turn: 1, vertical: 46 }],
+  [
+    'two quarters, all three and a crop',
+    ODD,
+    { turn: 2, straighten: -26, vertical: 46, horizontal: 12, crop: ASIDE },
+  ],
+  [
+    'three quarters and the furthest of everything',
+    UPRIGHT,
+    { turn: 3, straighten: -150, vertical: -100, horizontal: 100, ratio: '16:9' },
+  ],
+  [
+    'a 16:9 JPG and a quarter',
+    LYING,
+    { turn: 1, straighten: 17, vertical: 30, crop: ASIDE, ratio: '4:3' },
+    size(7728, 4344),
+    'jpg',
+  ],
+  [
+    'its RAW and a quarter',
+    LYING,
+    { turn: 1, straighten: 17, vertical: 30, crop: ASIDE, ratio: '4:3' },
+    size(7728, 4344),
+  ],
+  [
+    'a RAW that lies a little aside, three quarters',
+    LYING,
+    { turn: 3, straighten: -8, crop: ASIDE },
+    size(4416, 2944),
+    rect(-0.0011, 0.0004, 1.0016, 1.0016),
+  ],
 ]
 
 const rounded = (value: number): number => Number(value.toFixed(4)) + 0

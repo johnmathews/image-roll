@@ -22,18 +22,20 @@ const EDITED: EditedPictures = {
 const PLAIN = '/api/shots/3/preview?size=thumb'
 
 /** The pictures that the page asks for beside itself, and how each ends. */
-const asked: { src: string; onload: () => void; onerror: () => void }[] = []
-class FakeImage {
-  onload: () => void = () => {}
-  onerror: () => void = () => {}
-  #src = ''
-  get src(): string {
-    return this.#src
-  }
-  set src(to: string) {
-    this.#src = to
-    if (to !== '') asked.push(this)
-  }
+const asked: HTMLImageElement[] = []
+/** A picture that the test lets come or fail. It is a real element, for the page puts it in. */
+function FakeImage(): HTMLImageElement {
+  const image = document.createElement('img')
+  let src = ''
+  Object.defineProperty(image, 'src', {
+    get: () => src,
+    set: (to: string) => {
+      src = to
+      image.setAttribute('src', to)
+      if (to !== '') asked.push(image)
+    },
+  })
+  return image
 }
 
 const tile = (its = {}) =>
@@ -67,7 +69,7 @@ describe('a tile of a photo with an edit', () => {
     expect(wrapper.get('article').attributes('aria-label')).toMatch(/, edited/)
     // One that is there comes at once, so no plain photo flashes before it.
     expect(src(wrapper)).toBeUndefined()
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     await wrapper.vm.$nextTick()
     expect(src(wrapper)).toBe(pictures.thumb_url)
     // Drawn anew, it asks no more.
@@ -94,20 +96,20 @@ describe('a tile of a photo with an edit', () => {
 
     for (const wait of [...WAITS_MS, WAITS_MS.at(-1)!, WAITS_MS.at(-1)!]) {
       const before = asked.length
-      asked.at(-1)!.onerror()
+      asked.at(-1)!.dispatchEvent(new Event('error'))
       vi.advanceTimersByTime(wait - 1)
       expect(asked).toHaveLength(before)
       vi.advanceTimersByTime(1)
       expect(asked).toHaveLength(before + 1)
     }
-    asked.at(-1)!.onload()
+    asked.at(-1)!.dispatchEvent(new Event('load'))
     await wrapper.vm.$nextTick()
     expect(src(wrapper)).toBe(pictures.thumb_url)
   })
 
   it('starts afresh with another edit', async () => {
     const wrapper = tile({ edited: true, edited_pictures: edited() })
-    asked[0]!.onerror()
+    asked[0]!.dispatchEvent(new Event('error'))
     const other = edited()
     await wrapper.setProps({ shot: shot(3, { edited: true, edited_pictures: other }) })
     expect(asked.at(-1)!.src).toBe(other.thumb_url)
@@ -118,16 +120,16 @@ describe('a tile of a photo with an edit', () => {
   it('asks for two at a time, so the other requests have their connections', () => {
     const tiles = [1, 2, 3, 4].map(() => tile({ edited: true, edited_pictures: edited() }))
     expect(asked).toHaveLength(2)
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     expect(asked).toHaveLength(3)
-    asked[1]!.onerror()
+    asked[1]!.dispatchEvent(new Event('error'))
     expect(asked).toHaveLength(4)
     for (const each of tiles) each.unmount()
   })
 
   it('asks no more once it is gone', () => {
     const wrapper = tile({ edited: true, edited_pictures: edited() })
-    asked[0]!.onerror()
+    asked[0]!.dispatchEvent(new Event('error'))
     wrapper.unmount()
     vi.advanceTimersByTime(60_000)
     expect(asked).toHaveLength(1)
@@ -149,7 +151,7 @@ describe('a tile of a photo with an edit', () => {
     expect(asked).toHaveLength(0)
     see(true)
     expect(asked).toHaveLength(1)
-    asked[0]!.onerror()
+    asked[0]!.dispatchEvent(new Event('error'))
     see(false)
     vi.advanceTimersByTime(60_000)
     expect(asked).toHaveLength(1)
@@ -168,7 +170,7 @@ describe('the photo of a search row', () => {
   it('has its edit, and one that the sheet has shown is there at once', async () => {
     const pictures = edited('sheet')
     tile({ edited: true, edited_pictures: pictures })
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     expect(shown(row(pictures))).toBe(pictures.thumb_url)
     expect(asked).toHaveLength(1)
 
@@ -177,7 +179,7 @@ describe('the photo of a search row', () => {
     // Behind the sheet's own on the server. What is shown then is the sheet's address.
     expect(asked.at(-1)!.src).toBe(`${other.thumb_url}&behind=true`)
     expect(shown(wrapper)).toBeUndefined()
-    asked.at(-1)!.onload()
+    asked.at(-1)!.dispatchEvent(new Event('load'))
     await wrapper.vm.$nextTick()
     expect(shown(wrapper)).toBe(other.thumb_url)
     // The next search finds it again, and the sheet has it too. Neither asks for it.
@@ -211,10 +213,10 @@ describe('the photo of a search row', () => {
     vi.advanceTimersByTime(PATIENCE_MS)
     await wrapper.vm.$nextTick()
     expect(shown(wrapper)).toBe(PLAIN)
-    asked[0]!.onerror()
+    asked[0]!.dispatchEvent(new Event('error'))
     vi.advanceTimersByTime(WAITS_MS[0]!)
     expect(asked).toHaveLength(2)
-    asked[1]!.onload()
+    asked[1]!.dispatchEvent(new Event('load'))
     await wrapper.vm.$nextTick()
     expect(shown(wrapper)).toBe(pictures.thumb_url)
   })
@@ -234,11 +236,11 @@ describe('the photo of a search row', () => {
   it('is the new shot’s when its row is used for another one', async () => {
     const [first, second] = [edited('one'), edited('two')]
     const wrapper = row(first)
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     await wrapper.vm.$nextTick()
     await wrapper.setProps({ shot: { thumb_url: PLAIN, edited_pictures: second } })
     expect(shown(wrapper)).toBeUndefined()
-    asked[1]!.onload()
+    asked[1]!.dispatchEvent(new Event('load'))
     await wrapper.vm.$nextTick()
     expect(shown(wrapper)).toBe(second.thumb_url)
     await wrapper.setProps({ shot: { thumb_url: `${PLAIN}&x`, edited_pictures: null } })
@@ -247,7 +249,7 @@ describe('the photo of a search row', () => {
 
   it('is the plain one when the edited one does not load after all', async () => {
     const wrapper = row(edited('lost'))
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     await wrapper.vm.$nextTick()
     await wrapper.get('img').trigger('error')
     expect(shown(wrapper)).toBe(PLAIN)
@@ -296,6 +298,16 @@ describe('the list of edits in the shot detail', () => {
       ['Curve', '2 points'],
       ['Black point', '45'],
       ['Crop', '3:2 · 3000 × 2000'],
+    ])
+  })
+
+  it('has the quarter turns first, and the crop as the turned photo has it', () => {
+    expect(rows({ turn: 1 })).toEqual([['Turned', '90°']])
+    expect(rows({ exposure: 7, ratio: '16:9' }).at(-1)).toEqual(['Crop', '16:9 · 5998 × 3374'])
+    expect(rows({ turn: 3, exposure: 7, ratio: '16:9' })).toEqual([
+      ['Turned', '270°'],
+      ['Exposure', '+0.7 EV'],
+      ['Crop', '9:16 · 3374 × 5998'],
     ])
   })
 

@@ -1,16 +1,20 @@
 /**
- * Which part of a photo is kept, and how it lies: crop, straightening and perspective. The server
- * has the same maths (`src/image_roll/edit/shape.py`), and one file of cases holds the two
- * together (`__tests__/shapeCases.spec.ts`): change both or neither. docs/edit.md §1 says what
- * each step is for. `lib/crop.ts` has what a hand does to a crop.
+ * Which part of a photo is kept, and how it lies: quarter turns, crop, straightening and
+ * perspective. The server has the same maths (`src/image_roll/edit/shape.py`), and one file of
+ * cases holds the two together (`__tests__/shapeCases.spec.ts`): change both or neither.
+ * docs/edit.md §1 says what each step is for. `lib/crop.ts` has what a hand does to a crop.
  *
- * Four systems of coordinates occur, all of the photo as it is seen, upright, with y down:
+ * Four systems of coordinates occur, all with y down:
  *
- * - file pixels: a point of the file, from 0 to its width and height
+ * - file pixels: a point of the file, upright by its EXIF, from 0 to its width and height
  * - shares: 0 to 1 across and down the frame. The crop is kept in them
  * - the plane: the frame's centre at 0 and its corners at a distance of 1. The turn and the
  *   perspective act here, so that they are the same for each size and proportion
  * - result pixels
+ *
+ * The file's quarter turns come first, and the other three are of the photo as it is seen after
+ * them. `frameOf`, `cut` and a `Lying` have the frame and the place of the file before them. All
+ * else here and in `lib/crop.ts` takes the two after them: `turnedFrame`, `turnedRect` (ADR-0053).
  */
 
 /** A rectangle in shares of a frame. */
@@ -26,6 +30,8 @@ export type Ratio = (typeof RATIOS)[number]
 
 /** The part of an edit that says where, and nothing of tones. The fields are the document's. */
 export interface Shape {
+  /** Quarter turns clockwise, 0 to 3. The file is turned first, and all else holds after that. */
+  turn: number
   /** Tenths of a degree, clockwise. */
   straighten: number
   vertical: number
@@ -37,7 +43,8 @@ export interface Shape {
   beyond_camera: boolean
 }
 
-export const NO_SHAPE: Shape = Object.freeze({
+/** The photo as it stands, with nothing cropped. */
+export const NO_CROP: Omit<Shape, 'turn'> = Object.freeze({
   straighten: 0,
   vertical: 0,
   horizontal: 0,
@@ -46,6 +53,7 @@ export const NO_SHAPE: Shape = Object.freeze({
   ratio_turned: false,
   beyond_camera: false,
 })
+export const NO_SHAPE: Shape = Object.freeze({ turn: 0, ...NO_CROP })
 
 export const STRAIGHTEN_RANGE = { min: -150, max: 150, step: 1 } as const
 export const LEAN_RANGE = { min: -100, max: 100, step: 1 } as const
@@ -107,13 +115,54 @@ export const frameOf = (raw: Size, camera: Size = raw): Frame => {
   }
 }
 
+/** What `quarters` comes to between 0 and 3, for a turn back too. */
+const within4 = (quarters: number): number => ((quarters % 4) + 4) % 4
+
+/** Where a rectangle lies once its frame is turned clockwise by so many quarters. */
+export function turnedRect(rect: Rect, quarters = 1): Rect {
+  let { left, top, width, height } = rect
+  for (let n = within4(quarters); n > 0; n -= 1)
+    [left, top, width, height] = [1 - top - height, left, height, width]
+  return { left, top, width, height }
+}
+
+/** The frame of the photo turned clockwise by so many quarters. */
+export function turnedFrame({ width, height, camera }: Frame, quarters: number): Frame {
+  const sides = within4(quarters) % 2 === 1 ? { width: height, height: width } : { width, height }
+  return { ...sides, camera: turnedRect(camera, quarters) }
+}
+
+/**
+ * The shape whose picture is that of `shape`, turned clockwise by so many quarters. The crop turns
+ * with the photo, and what was a lean of one side is one of the next. It is exact: four quarters
+ * give the same shape again.
+ */
+export function turned(shape: Shape, quarters = 1): Shape {
+  let now = shape
+  for (let n = within4(quarters); n > 0; n -= 1) {
+    const crop = now.crop === null ? null : turnedRect(now.crop)
+    now = {
+      ...now,
+      turn: (now.turn + 1) % 4,
+      // A crop is kept with 6 decimals. `+ 0` and `0 -` make the 0 that comes out as -0 a plain one.
+      crop: crop && { ...crop, left: Math.round(crop.left * 1e6) / 1e6 + 0 },
+      vertical: 0 - now.horizontal,
+      horizontal: now.vertical,
+    }
+  }
+  return now
+}
+
 /** Half the frame's sides in the plane. */
 export const halfOf = ({ width, height }: Size): Point => {
   const diagonal = Math.sqrt(width * width + height * height)
   return [width / diagonal, height / diagonal]
 }
 
-/** True where the photo is neither turned nor leaned, so its pixels stay as they are. */
+/**
+ * True where the photo is neither straightened nor leaned, so its pixels stay as they are. Quarter
+ * turns only change their order.
+ */
 export const isStraight = ({ straighten, vertical, horizontal }: Shape): boolean =>
   straighten === 0 && vertical === 0 && horizontal === 0
 
@@ -128,7 +177,8 @@ export interface Cut extends Size {
 /**
  * What a shape makes of a file with `size`. `place` is where the file lies in the shot's frame:
  * `frame.camera` for the JPG of a shot with a RAW, and what the server measured for the RAW. The
- * size is whole pixels, no larger than the crop, and the nearest to its ratio.
+ * size is whole pixels, no larger than the crop, and the nearest to its ratio. All three are those
+ * of the file before the shape's quarter turns.
  */
 export function cut(shape: Shape, size: Size): Cut
 export function cut(shape: Shape, size: Size, frame: Frame, place: Rect): Cut
@@ -138,6 +188,34 @@ export function cut(
   frame: Frame = frameOf(size),
   place: Rect = WHOLE,
 ): Cut {
+  // The picture is that of the same shape before the quarter turns, turned. Worked out so, both
+  // have the same pixels: the maths is the same for a turned photo, but not how it rounds.
+  const flat = flatCut(turned(shape, -shape.turn), size, frame, place)
+  const matrix = times(flat.matrix, turnBack(flat, shape.turn))
+  const { width, height } = shape.turn % 2 === 1 ? { width: flat.height, height: flat.width } : flat
+  return {
+    width,
+    height,
+    matrix,
+    corners: [
+      put(matrix, [0, 0]),
+      put(matrix, [width, 0]),
+      put(matrix, [width, height]),
+      put(matrix, [0, height]),
+    ],
+  }
+}
+
+/** From pixels of a picture turned by so many quarters to those of the picture before that. */
+function turnBack({ width, height }: Size, quarters: number): Matrix {
+  if (quarters === 1) return [0, 1, 0, -1, 0, height, 0, 0, 1]
+  if (quarters === 2) return [-1, 0, width, 0, -1, height, 0, 0, 1]
+  if (quarters === 3) return [0, -1, width, 1, 0, 0, 0, 0, 1]
+  return [1, 0, 0, 0, 1, 0, 0, 0, 1]
+}
+
+/** `cut` for a shape without quarter turns. */
+function flatCut(shape: Shape, size: Size, frame: Frame, place: Rect): Size & { matrix: Matrix } {
   const kept = shown(shape, frame, place)
   const [left, across] = whole(
     ((kept.left - place.left) / place.width) * size.width,
@@ -156,17 +234,7 @@ export function cut(
     const plane = planeOf(size, frame, place)
     matrix = times(times(inverse(plane), times(inverse(bend(shape, halfOf(frame))), plane)), start)
   }
-  return {
-    width,
-    height,
-    matrix,
-    corners: [
-      put(matrix, [0, 0]),
-      put(matrix, [width, 0]),
-      put(matrix, [width, height]),
-      put(matrix, [0, height]),
-    ],
-  }
+  return { width, height, matrix }
 }
 
 /**
@@ -206,7 +274,7 @@ function planeOf(size: Size, frame: Frame, place: Rect): Matrix {
 
 /**
  * The CSS transform that lays the whole file on a frame drawn `on` pixels large, before the crop.
- * The element is the file's picture at its size in that frame (`place.width * on.width` and so
+ * The element is the file's picture after its quarter turns, at its size in that frame (`place.width * on.width` and so
  * on), with its top left at the frame's and `transform-origin: 0 0`.
  */
 export function cssMatrix(shape: Shape, frame: Frame, place: Rect, on: Size): string {
@@ -220,15 +288,25 @@ export function cssMatrix(shape: Shape, frame: Frame, place: Rect, on: Size): st
 }
 
 /**
+ * Whether the photo stands upright, as the camera made it. `frame` is as it is seen after `turn`
+ * quarters. A square lies on its side, and stands once it is turned, as any lying photo does.
+ */
+export function isUpright({ width, height, camera }: Frame, turn: number): boolean {
+  const [across, down] = [width * camera.width, height * camera.height]
+  return across < down || (across === down && turn % 2 === 1)
+}
+
+/**
  * The width of the crop for each pixel of its height, or null where it is free. A ratio lies as
  * the photo does, on its side or upright, and the other way when turned. A free crop that nobody
  * has drawn yet has the photo's own.
  */
-export function proportion({ ratio, ratio_turned, crop }: Shape, frame: Frame): number | null {
+export function proportion(shape: Shape, frame: Frame): number | null {
+  const { ratio, ratio_turned, crop, turn } = shape
   if (ratio === 'free' && crop !== null) return null
   const own = (frame.width * frame.camera.width) / (frame.height * frame.camera.height)
   const named = PROPORTIONS[ratio]
-  const asked = named === undefined ? own : own < 1 ? 1 / named : named
+  const asked = named === undefined ? own : isUpright(frame, turn) ? 1 / named : named
   return ratio_turned ? 1 / asked : asked
 }
 

@@ -214,6 +214,12 @@ CASES: list[tuple[str, str, Entry | None, Edit]] = [
             ratio="3:2",
         ),
     ),
+    (
+        "tones, on a photo that is turned and cropped",
+        "colours",
+        FILM,
+        Edit(exposure=3, turn=3, crop=Crop(0.1, 0.25, 0.8, 0.5), ratio="free"),
+    ),
     # A JPG or a HEIC has no LUT, no change of its own and no preset.
     ("a JPG", "jpg", None, NO_EDIT),
     (

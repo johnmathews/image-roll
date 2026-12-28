@@ -6,9 +6,19 @@ from dataclasses import replace
 
 import numpy as np
 
-from image_roll.catalogue.edit import Edit
+from image_roll.catalogue.edit import Crop, Edit
 from image_roll.catalogue.look import FURTHEST, NO_LOOK, Look
-from image_roll.edit.shape import RATIOS, WHOLE, Cut, Frame, Rect, Shape, cut, frame_of
+from image_roll.edit.shape import (
+    RATIOS,
+    WHOLE,
+    Cut,
+    Frame,
+    Rect,
+    Shape,
+    cut,
+    frame_of,
+    turned,
+)
 from image_roll.edit.tones import (
     Curve,
     Ends,
@@ -106,11 +116,26 @@ def shape_of(edit: Edit) -> Shape:
         ratio=ratio,
         ratio_turned=edit.ratio_turned,
         beyond_camera=edit.beyond_camera,
+        turn=edit.turn,
+    )
+
+
+def turned_edit(edit: Edit) -> Edit:
+    """The edit whose picture is that of ``edit``, turned a quarter clockwise (ADR-0053)."""
+    shape = turned(shape_of(edit))
+    crop = shape.crop
+    return replace(
+        edit,
+        turn=shape.turn,
+        vertical=shape.vertical,
+        horizontal=shape.horizontal,
+        crop=None if crop is None else Crop(crop.left, crop.top, crop.width, crop.height),
     )
 
 
 def cut_of_raw(shape: Shape, size: Size, camera: Size | None, place: Rect | None) -> Cut:
-    """What a shape makes of a RAW's picture of this size.
+    """What a shape makes of a RAW's picture of this size. All sizes, and the place, are those
+    before the shape's quarter turns.
 
     ``camera`` is the size of the JPG or HEIC beside it, and ``place`` where the RAW was found to
     lie. **Where that can't be told the whole RAW is the frame,** and the Edit view asks to check

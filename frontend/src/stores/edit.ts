@@ -103,6 +103,8 @@ export const useEditStore = defineStore('edit', () => {
   const typed = shallowRef<Typed>(NO_TYPED)
 
   const past = shallowRef<readonly Step[]>([])
+  /** A figure for A is on its way. */
+  let exposing = false
   let last: { kind: ChangeKind | 'preset'; at: number } | null = null
   /** What a change did, said in the view. */
   const toast = shallowRef<Toast | null>(null)
@@ -114,6 +116,8 @@ export const useEditStore = defineStore('edit', () => {
   const saving = computed(() => id.value !== null && sends.value.has(id.value))
   /** Why the last save of the photo on screen failed. */
   const saveError = shallowRef<ApiError | null>(null)
+  /** Why the last press of A gave no exposure, until the next change. */
+  const autoError = shallowRef<ApiError | null>(null)
   const waiting = shallowRef<ReadonlyMap<number, Waiting>>(new Map())
   /** The saves that failed after their view was left, for a toast on whatever page the reader is. */
   const failures = shallowRef<readonly (Toast & { shot: number })[]>([])
@@ -187,6 +191,7 @@ export const useEditStore = defineStore('edit', () => {
     else keepEdit(id.value, { document: document.value, from: saved.value, version })
   }
   watch([document, saved], keep, { flush: 'sync' })
+  watch(document, () => (autoError.value = null), { flush: 'sync' })
 
   // ---- The photo ------------------------------------------------------------------------------
 
@@ -206,12 +211,16 @@ export const useEditStore = defineStore('edit', () => {
     raw.value = null
     rawError.value = null
     saveError.value = null
+    autoError.value = null
     beforeCrop.value = null
     forgetSteps()
     // Its Undo would open what is open.
     if (offered?.shot === shotId) withdraw()
     const going = sends.value.get(shotId)
     if (going !== undefined) await going.ended
+    // R or A just before ⇧E: the edit that opens has it, and the next save is made on that one.
+    const pressed = sheet.editSettled(shotId)
+    if (pressed !== null) await pressed
     if (mine !== visit) return
     let found: ShotFull
     try {
@@ -320,6 +329,7 @@ export const useEditStore = defineStore('edit', () => {
   // ---- Changes --------------------------------------------------------------------------------
 
   function forgetSteps(): void {
+    exposing = false
     past.value = []
     last = null
     toast.value = null
@@ -379,6 +389,37 @@ export const useEditStore = defineStore('edit', () => {
     if (wants.value === 'raw') say(copy.edit.toast.usesRaw(name.value), true)
     else say(copy.edit.toast.usesCamera(name.value, formatWord(camera)), false)
   }
+  /**
+   * A: the slider goes to the exposure that the server works out for the photo. It is a change like
+   * any other. One that was made while the figure was on its way is newer, and stands. Answers the
+   * exposure, or null when nothing was moved.
+   */
+  async function autoExposure(): Promise<number | null> {
+    const shotId = id.value
+    if (shotId === null || !takesTones() || exposing) return null
+    const mine = visit
+    const before = document.value.exposure
+    exposing = true
+    autoError.value = null
+    try {
+      const { exposure, held_back } = await api.getAutoExposure(shotId)
+      if (mine !== visit || !takesTones() || document.value.exposure !== before) return null
+      if (exposure === before) {
+        const { exposedNot, exposedAlready } = copy.edit.toast
+        say((held_back ? exposedNot : exposedAlready)(name.value), false)
+        return null
+      }
+      change({ exposure }, 'press')
+      return exposure
+    } catch (failure) {
+      if (mine === visit) autoError.value = asApiError(failure)
+      return null
+    } finally {
+      if (mine === visit) exposing = false
+    }
+  }
+  const takesTones = (): boolean =>
+    status.value === 'ready' && tonesWork.value && !cropping.value && !saving.value
   /** The hand let go: the next move is a step of its own. */
   function rest(): void {
     last = null
@@ -619,6 +660,7 @@ export const useEditStore = defineStore('edit', () => {
     hidden,
     saving,
     saveError,
+    autoError,
     unsaved,
     toast,
     notSaved,
@@ -627,6 +669,7 @@ export const useEditStore = defineStore('edit', () => {
     open,
     askForRaw,
     change,
+    autoExposure,
     rest,
     takeAway,
     reset,

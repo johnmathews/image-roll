@@ -1,12 +1,15 @@
 // #8: a video's tag reads its container and its resolution class, "MOV 4K", as the VideoTile
 // spec draws it, and its tile shows the poster with the play disc over it.
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import ShotTile from '@/components/ShotTile.vue'
 import { formatTagOf, resolutionClass } from '@/lib/shot'
 
 import { shot, video } from './fixtures'
+
+beforeEach(() => setActivePinia(createPinia()))
 
 describe('resolutionClass', () => {
   it.each([

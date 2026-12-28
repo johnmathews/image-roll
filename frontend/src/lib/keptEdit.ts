@@ -35,6 +35,10 @@ const isCrop = (value: unknown): boolean => {
 const isPoint = (value: unknown): boolean =>
   Array.isArray(value) && value.length === 2 && value.every((tone) => isWhole(tone, 255, 0))
 
+/** A document of an older version of the app, which had no turn: nobody had turned that photo. */
+const withTurn = (value: unknown): unknown =>
+  typeof value === 'object' && value !== null ? { turn: 0, ...value } : value
+
 /** Whether this is a whole document as this release writes one. The server has the finer rules. */
 function isDocument(value: unknown): value is EditDocument {
   if (typeof value !== 'object' || value === null) return false
@@ -46,6 +50,7 @@ function isDocument(value: unknown): value is EditDocument {
     ['contrast', 'shadows', 'highlights', 'vertical', 'horizontal'].every((name) =>
       isWhole(found[name], 100),
     ) &&
+    isWhole(found.turn, 3, 0) &&
     isWhole(found.straighten, 150) &&
     orNull(found.darkest, 255) &&
     orNull(found.lightest, 255) &&
@@ -76,8 +81,9 @@ export function keptEdit(shot: number): KeptEdit | null {
     const found = JSON.parse(
       sessionStorage.getItem(KEY + shot) ?? 'null',
     ) as Partial<KeptEdit> | null
-    if (!isDocument(found?.document) || !isDocument(found.from)) return null
-    const { document, from, version } = found
+    const [document, from] = [withTurn(found?.document), withTurn(found?.from)]
+    if (!isDocument(document) || !isDocument(from)) return null
+    const version = found?.version
     return version === null || typeof version === 'string' ? { document, from, version } : null
   } catch {
     return null

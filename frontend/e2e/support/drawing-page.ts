@@ -47,6 +47,7 @@ export const PLAIN: EditDocument = {
   points: [],
   black_point: null,
   white_point: null,
+  turn: 0,
   straighten: 0,
   vertical: 0,
   horizontal: 0,

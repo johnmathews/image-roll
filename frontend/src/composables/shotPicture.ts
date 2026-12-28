@@ -7,10 +7,16 @@
  * photos asks for two at a time: a decision then never waits behind its pictures. The plain photo
  * stands in after a moment. A picture that is not made yet answers 503, which an `<img>` gives as an
  * error, and is asked for again for as long as the photo is in view, with longer waits between.
+ *
+ * When the picture of a shot becomes another one, the picture on screen stays until the next one has
+ * loaded, so nothing flashes. R turns the photo at the press: the picture on screen is drawn turned by
+ * what it lacks, and gives way to the server's turned one in the same frame as that turn ends
+ * (`ShotImage.vue`).
  */
-import { type ComputedRef, computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { type ComputedRef, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
 import type { Shot } from '@/api/types'
+import type { PhotoTurns } from '@/stores/sheet'
 
 /** How long to wait before the server is asked again. The last one repeats. */
 export const WAITS_MS: readonly number[] = [3000, 6000, 10_000, 15_000]
@@ -33,7 +39,11 @@ function next(): void {
 }
 
 /** Asks beside the page, once it is this one's turn. The answer is a way to give it up. */
-function fetchPicture(address: string, hurry: boolean, ended: (came: boolean) => void): () => void {
+function fetchPicture(
+  address: string,
+  hurry: boolean,
+  ended: (came: boolean, picture: HTMLImageElement) => void,
+): () => void {
   const picture = new Image()
   let on = false
   const over = (): void => {
@@ -48,11 +58,11 @@ function fetchPicture(address: string, hurry: boolean, ended: (came: boolean) =>
     on = true
     picture.onload = () => {
       over()
-      ended(true)
+      ended(true, picture)
     }
     picture.onerror = () => {
       over()
-      ended(false)
+      ended(false, picture)
     }
     picture.src = address
   }
@@ -70,6 +80,38 @@ function fetchPicture(address: string, hurry: boolean, ended: (came: boolean) =>
   }
 }
 
+const within4 = (quarters: number): number => ((quarters % 4) + 4) % 4
+
+/**
+ * A picture turned by so many quarters in its box of 3:2. Lying on its side it gets a box of 2:3 that
+ * is as wide as the first is high, so it is fitted whole as the server's own turned picture will be.
+ */
+function turnedStyle(quarters: number): string {
+  if (quarters === 0) return ''
+  const [width, height] = quarters % 2 === 1 ? [`${200 / 3}%`, '150%'] : ['100%', '100%']
+  const turn = `translate(-50%, -50%) rotate(${quarters * 90}deg)`
+  return `position: absolute; inset: 50% auto auto 50%; width: ${width}; height: ${height}; max-width: none; transform: ${turn}`
+}
+
+/** What `ShotImage` puts on the page. */
+export interface DrawnPicture {
+  address: string | null
+  /** The picture itself, where it was fetched beside the page. It is loaded. */
+  element: HTMLImageElement | null
+  /** The quarters that the picture lacks, 0 to 3, and the style that turns it by them. */
+  turned: number
+  style: string
+}
+
+export interface ShotPicture {
+  /** Null for a moment, while the first picture of a shot is fetched. */
+  src: ComputedRef<string | null>
+  /** The same with the turn that the picture lacks, for `ShotImage`. */
+  drawn: ComputedRef<DrawnPicture>
+  /** The picture did not load. True when that was the edited one, and the plain one takes over. */
+  missed: () => boolean
+}
+
 export function useShotPicture(
   shot: () => Pictured | null,
   which: 'thumb_url' | 'preview_url',
@@ -80,26 +122,56 @@ export function useShotPicture(
     among?: () => HTMLElement | null
     /** The server makes its picture after those of the contact sheet: a search row's. */
     behind?: boolean
+    /**
+     * Which shot it is and how its photo is turned. The picture on screen then stays, turned as it
+     * should be, until the next one of the same shot is there. Without it nothing stays.
+     */
+    turns?: () => ({ id: number } & PhotoTurns) | null
   } = {},
-): {
-  /** Null for a moment, while an edited picture that is mostly there is fetched. */
-  src: ComputedRef<string | null>
-  /** The picture did not load. True when that was the edited one, and the plain one takes over. */
-  missed: () => boolean
-} {
-  const edited = computed(() =>
-    shows.plain?.() ? null : (shot()?.edited_pictures?.[which] ?? null),
-  )
-  /** The edited picture that can be shown, and the one that the plain photo stands in for. */
-  const came = ref<string | null>(null)
-  const late = ref<string | null>(null)
+): ShotPicture {
+  const taken = computed(() => shot()?.[which] ?? null)
+  const plain = computed(() => shows.plain?.() ?? false)
+  const edited = computed(() => (plain.value ? null : (shot()?.edited_pictures?.[which] ?? null)))
+  const wanted = computed(() => edited.value ?? taken.value)
+  const of = computed(() => shows.turns?.()?.id ?? null)
+
+  /**
+   * The picture on screen, and the quarters it is turned by at no press of R. Each press is one more,
+   * so it follows every press by itself.
+   */
+  const shown = shallowRef<{
+    address: string
+    from: number
+    element: HTMLImageElement | null
+  } | null>(null)
   const inView = ref(shows.among === undefined)
 
-  const src = computed(() => {
-    const address = edited.value
-    if (address !== null && came.value === address) return address
-    return address === null || late.value === address ? (shot()?.[which] ?? null) : null
-  })
+  const quarters = computed(() =>
+    shown.value === null || plain.value
+      ? 0
+      : within4(shown.value.from + (shows.turns?.()?.drawn ?? 0)),
+  )
+  const src = computed(() => shown.value?.address ?? null)
+  const drawn = computed<DrawnPicture>(() => ({
+    address: src.value,
+    element: shown.value?.element ?? null,
+    turned: quarters.value,
+    style: turnedStyle(quarters.value),
+  }))
+
+  /** Shows the picture that the server has now: it lacks only the turns that are on their way. */
+  function show(address: string, element: HTMLImageElement | null = null): void {
+    const { drawn = 0, waiting = 0 } = shows.turns?.() ?? {}
+    const same = shown.value?.address === address ? shown.value.element : null
+    shown.value = { address, from: waiting - drawn, element: element ?? same }
+  }
+  /** The photo as it was taken stands in for the edited one, turned as far as that is known. */
+  function standIn(): void {
+    const address = taken.value
+    const { drawn = 0, waiting = 0, picture = null } = shows.turns?.() ?? {}
+    shown.value =
+      address === null ? null : { address, from: (picture ?? 0) + waiting - drawn, element: null }
+  }
 
   let giveUp = (): void => {}
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -112,38 +184,51 @@ export function useShotPicture(
   }
   function ask(address: string, tries: number): void {
     const asked = shows.behind ? `${address}&behind=true` : address
-    giveUp = fetchPicture(asked, shows.among === undefined, (itCame) => {
+    giveUp = fetchPicture(asked, shows.among === undefined, (came, picture) => {
       clearTimeout(patience)
-      if (itCame) {
+      if (came) {
         there.add(address)
-        came.value = address
-        return
+        return show(address, picture)
       }
-      late.value = address
+      // One of the photo as it was taken: the `<img>` tries it itself, and says so when it fails.
+      if (edited.value === null) return show(address)
+      if (shown.value === null) standIn()
       timer = setTimeout(() => ask(address, tries + 1), WAITS_MS[tries] ?? WAITS_MS.at(-1)!)
     })
   }
   function begin(): void {
     stop()
-    const address = edited.value
-    if (address === null || came.value === address) return
-    if (there.has(address)) {
-      came.value = address
+    const address = wanted.value
+    if (address === null) {
+      shown.value = null
       return
     }
+    // The first picture of a photo without edits needs no fetching beside the page.
+    if (edited.value === null && (shown.value === null || plain.value)) return show(address)
+    if (shown.value?.address === address) return show(address)
+    if (there.has(address) && shown.value === null) return show(address)
     if (!inView.value) return
-    if (late.value !== address) patience = setTimeout(() => (late.value = address), PATIENCE_MS)
+    if (shown.value === null) patience = setTimeout(standIn, PATIENCE_MS)
     ask(address, 0)
   }
-  watch([edited, inView], begin, { immediate: true, flush: 'sync' })
+  watch(
+    [wanted, of, plain, inView],
+    (_, [, before, wasPlain]) => {
+      // Another shot's picture never stays, and neither does one that lay under the overlay.
+      if (of.value === null || of.value !== before || wasPlain) {
+        shown.value = null
+      }
+      begin()
+    },
+    { immediate: true, flush: 'sync' },
+  )
 
   function missed(): boolean {
-    const address = came.value
-    if (address === null || address !== edited.value) return false
+    const now = shown.value
+    if (now === null || now.address === taken.value) return false
     // It was there before, and is not in the browser's own store any more.
-    there.delete(address)
-    came.value = null
-    late.value = address
+    there.delete(now.address)
+    standIn()
     begin()
     return true
   }
@@ -169,5 +254,5 @@ export function useShotPicture(
     stop()
   })
 
-  return { src, missed }
+  return { src, drawn, missed }
 }

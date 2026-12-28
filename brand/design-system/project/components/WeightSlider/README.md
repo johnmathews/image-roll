@@ -64,6 +64,7 @@ On the EditView (mockup `261226-edit-raw-and-presets`, options 3A, 4A and 5A).
 - A long preset name is cut with an ellipsis, so its number is always whole.
 - **⌫** puts the chosen slider back: to 0, or to the preset's point.
 - **A key** stands after the name in a Keycap where the slider has one: "Straighten" S.
+- **A Button after the name** is only on Exposure: "Auto" with A, `space-2` after it, 26px tall, and 36px without a key on a phone. It stands outside the `<label>` and is off when the slider is.
 - **The hint** is in sight in crop mode and for the two points, and for screen readers only on the Light tab, where the four names say enough.
 
 | Slider | The hint |

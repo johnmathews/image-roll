@@ -20,7 +20,7 @@ from image_roll.catalogue.look import NO_LOOK, Look
 from image_roll.catalogue.look import checked as checked_look
 from image_roll.catalogue.models import FileKind
 from image_roll.config import Settings
-from image_roll.edit.finish import edited, finished, shape_of
+from image_roll.edit.finish import edited, finished, shape_of, turned_edit
 from image_roll.edit.reshape import reshaped
 from image_roll.edit.shape import Rect, cut
 from image_roll.edit.tones import ends_of
@@ -51,6 +51,11 @@ RULE = Rule(Part(-2.0, 1.5, 0.3, 0.1), Part(1.5, 0.8, -0.1, 0.05))
 LOOK = Look(shadows=15, midtone_contrast=20, darkest=8, black_point=40, white_point=30)
 TURNED = Edit(preset="Warm", exposure=4, shadows=10, points=((60, 70),), straighten=37, vertical=20)
 CROPPED = replace(TURNED, straighten=0, vertical=0, crop=Crop(0.1, 0.05, 0.7, 0.8), ratio="free")
+
+
+#: Quarter turns, on top of either.
+EDITS = [TURNED, CROPPED, turned_edit(TURNED), turned_edit(turned_edit(turned_edit(CROPPED)))]
+EDIT_NAMES = ["turned", "cropped", "turned and a quarter", "cropped and three quarters"]
 
 
 def frozen(edit: Edit, original: FrozenOriginal = RAW, **changes: Any) -> Frozen:
@@ -113,7 +118,7 @@ def test_it_is_what_the_browser_draws(
     assert np.abs(ours.astype(int) - in_bytes(expected)).max() <= 1
 
 
-@pytest.mark.parametrize("edit", [TURNED, CROPPED], ids=["turned", "cropped"])
+@pytest.mark.parametrize("edit", EDITS, ids=EDIT_NAMES)
 @pytest.mark.parametrize("place", [None, Rect(0.02, 0.01, 0.96, 0.98)])
 def test_it_is_the_picture_that_the_app_shows_of_the_same_size(
     settings: Settings, tmp_path: Path, warm: Path, edit: Edit, place: Rect | None
@@ -193,7 +198,7 @@ def test_two_files_nobody_compared_are_compared_when_the_photo_is_made(tmp_path:
 # --- the strips --------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("edit", [TURNED, CROPPED], ids=["turned", "cropped"])
+@pytest.mark.parametrize("edit", EDITS, ids=EDIT_NAMES)
 @pytest.mark.parametrize("strip", [picture_module.STRIP, 61])
 def test_the_strips_give_the_pixels_of_the_whole(
     tmp_path: Path, warm: Path, edit: Edit, strip: int
@@ -204,7 +209,7 @@ def test_the_strips_give_the_pixels_of_the_whole(
     source = Source(rendered(tmp_path, pixels), True, warm.read_bytes())
     frame = frozen(edit, look=LOOK, rule=RULE.to_json())
     in_one_go = in_eight_bits(source, frame, strip=10_000)
-    assert len(in_one_go) > 2 * picture_module.STRIP - 100
+    assert max(in_one_go.shape) > 2 * picture_module.STRIP - 100
     assert np.array_equal(in_eight_bits(source, frame, strip=strip), in_one_go)
 
 
@@ -219,6 +224,9 @@ def test_a_photo_on_its_side_comes_out_upright(tmp_path: Path) -> None:
     upright.transpose(Image.Transpose.ROTATE_90).save(path, exif=exif)
     ours = in_eight_bits(Source(path, is_render=False), frozen(Edit(ratio="1:1"), JPG))
     assert np.array_equal(ours, np.asarray(upright)[50:250])
+    # A person's own turn comes on top of the camera's, and once.
+    ours = in_eight_bits(Source(path, is_render=False), frozen(Edit(turn=1), JPG))
+    assert np.array_equal(ours, np.rot90(np.asarray(upright), -1))
 
 
 def test_a_wide_colour_space_becomes_srgb_and_an_odd_profile_counts_as_none(

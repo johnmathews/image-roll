@@ -33,6 +33,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       clear: noop,
       rate: noop,
       edit: noop,
+      turn: noop,
+      autoExposure: noop,
       open: noop,
       next: noop,
       previous: noop,
@@ -81,6 +83,8 @@ describe('the command palette’s list', () => {
       'Rate shot 5 stars',
       'View full screen',
       'Edit shot',
+      'Turn photo',
+      'Auto exposure',
       'Open shot',
       'Undo last decision',
       'Keep picks',
@@ -105,14 +109,34 @@ describe('the command palette’s list', () => {
     })
     command!.run()
     expect(edit).toHaveBeenCalledOnce()
-    expect(labels(context({ canEdit: false }))).not.toContain('Edit shot')
+    const none = labels(context({ canEdit: false }))
+    for (const label of ['Edit shot', 'Turn photo', 'Auto exposure']) {
+      expect(none).not.toContain(label)
+    }
+  })
+
+  it('turns the photo and sets its exposure, and finds the turn by “rotate”', () => {
+    const [turn, autoExposure] = [vi.fn(), vi.fn()]
+    const sections = buildCommands(
+      context({ actions: { ...context().actions, turn, autoExposure } }),
+    )
+    const [found] = filterCommands(sections, 'rotate').flatMap(({ commands }) => commands)
+    expect([found!.label, capOf(found!)]).toEqual(['Turn photo', 'R'])
+    found!.run()
+    expect(turn).toHaveBeenCalledOnce()
+    const auto = sections[0]!.commands.find((each) => each.id === 'auto-exposure')!
+    expect(capOf(auto)).toBe('A')
+    auto.run()
+    expect(autoExposure).toHaveBeenCalledOnce()
   })
 
   it('lists what the open Edit view does first, with its keys', () => {
     const save = vi.fn()
     const editing = {
       save,
+      auto: noop,
       crop: noop,
+      turn: null,
       original: noop,
       clipping: noop,
       undo: noop,
@@ -125,6 +149,7 @@ describe('the command palette’s list', () => {
     expect(first!.title).toBe('Edit')
     expect(first!.commands.map((command) => [command.label, capOf(command)])).toEqual([
       ['Save edits', '⏎'],
+      ['Auto exposure', 'A'],
       ['Crop photo', 'R'],
       ['Show original', '\\'],
       ['Show clipping', 'C'],
@@ -135,10 +160,15 @@ describe('the command palette’s list', () => {
     first!.commands[0]!.run()
     expect(save).toHaveBeenCalledOnce()
     // Nothing to reset or to undo, and the crop is open already.
-    const rows = inView({ undo: null, reset: null, crop: null })[0]!.commands.map(
-      (command) => command.label,
-    )
-    expect(rows).toEqual(['Save edits', 'Show original', 'Show clipping', 'Cancel'])
+    const inCrop = { undo: null, reset: null, auto: null, crop: null, turn: noop }
+    const rows = inView(inCrop)[0]!.commands.map((command) => [command.label, capOf(command)])
+    expect(rows).toEqual([
+      ['Save edits', '⏎'],
+      ['Turn photo', 'R'],
+      ['Show original', '\\'],
+      ['Show clipping', 'C'],
+      ['Cancel', 'Esc'],
+    ])
   })
 
   it('offers Clear keep with U only when the focused shot is kept, after Keep shot', () => {
@@ -270,6 +300,8 @@ describe('the command palette’s list', () => {
       ['Clear keep', 'U'],
       ['View full screen', 'E'],
       ['Edit shot', '⇧E'],
+      ['Turn photo', 'R'],
+      ['Auto exposure', 'A'],
       ['Next shot', 'L'],
       ['Previous shot', 'H'],
       ['Back to contact sheet', 'Esc'],
@@ -334,6 +366,8 @@ describe('the command palette’s list', () => {
         ['Clear keep', 'U'],
         ['Leave full screen', 'Esc'],
         ['Edit shot', '⇧E'],
+        ['Turn photo', 'R'],
+        ['Auto exposure', 'A'],
         ['Next shot', 'L'],
         ['Previous shot', 'H'],
       ])
@@ -391,7 +425,7 @@ describe('the command palette’s list', () => {
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
     expect(found('theme light')).toEqual(['Switch to light theme'])
     expect(found('aprove')).toEqual([])
-    expect(found('  ')).toHaveLength(19)
+    expect(found('  ')).toHaveLength(21)
   })
 })
 

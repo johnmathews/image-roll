@@ -24,11 +24,14 @@ import type {
   AskAnswer,
   AskSource,
   AskStep,
+  AutoExposure,
+  AutoExposureResult,
   Decision,
   DecisionResult,
   DocsSearch,
   EditResult,
   EditSave,
+  EditedPicturesNow,
   ErrorBody,
   FinishedPhotosRetried,
   Overlay,
@@ -60,6 +63,9 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/shots/{shot_id}/overlay' },
   { method: 'PUT', path: '/api/shots/{shot_id}/decision' },
   { method: 'PUT', path: '/api/shots/{shot_id}/edit' },
+  { method: 'POST', path: '/api/shots/{shot_id}/edit/turn' },
+  { method: 'POST', path: '/api/shots/{shot_id}/edit/auto-exposure' },
+  { method: 'GET', path: '/api/shots/{shot_id}/auto-exposure' },
   { method: 'GET', path: '/api/shots/{shot_id}/raw' },
   { method: 'POST', path: '/api/shots/{shot_id}/raw' },
   { method: 'PUT', path: '/api/rolls/{name}/decisions' },
@@ -67,6 +73,7 @@ export const ENDPOINTS = [
   { method: 'POST', path: '/api/rolls/{name}/approve' },
   { method: 'POST', path: '/api/rolls/{name}/finished-photos/retry' },
   { method: 'GET', path: '/api/rolls/{name}/ready-to-edit' },
+  { method: 'GET', path: '/api/rolls/{name}/edited-pictures' },
   { method: 'GET', path: '/api/session' },
   { method: 'POST', path: '/api/session' },
   { method: 'DELETE', path: '/api/session' },
@@ -242,6 +249,12 @@ export interface Client {
   ): Promise<DecisionResult>
   /** Keeps the edit of one photo, whole. Fails with `edit_conflict` when another tab saved first (§4.20). */
   saveEdit(id: number, save: EditSave): Promise<EditResult>
+  /** Turns the photo a quarter clockwise, on top of its edit as it is stored then (§4.26). */
+  turnPhoto(id: number): Promise<EditResult>
+  /** Sets the exposure that the server works out for the photo, on top of its edit (§4.24). */
+  setAutoExposure(id: number): Promise<AutoExposureResult>
+  /** That exposure alone. Nothing is saved. */
+  getAutoExposure(id: number): Promise<AutoExposure>
   /** How far the shot's RAW file is (§4.21). */
   getRaw(id: number, signal?: AbortSignal): Promise<RawFile>
   /** Asks the server to prepare it, also again after a failure. One that is ready stays as it is. */
@@ -251,6 +264,8 @@ export interface Client {
   retryFinishedPhotos(roll: string): Promise<FinishedPhotosRetried>
   /** How many kept photos Edit opens at once. Null when there is nothing to say (§4.23). */
   getReadyToEdit(roll: string): Promise<ReadyToEdit | null>
+  /** Where the edited pictures of these shots are now, 1 to 500 of them (§4.25). */
+  getEditedPictures(roll: string, shotIds: readonly number[]): Promise<EditedPicturesNow>
   /** `keepNothing` confirms that no shot of the roll is kept (docs/api.md §4.9). */
   approve(roll: string, options?: { keepNothing?: boolean }): Promise<ApproveResult>
   /** Who is logged in. Fails with `login_required` when nobody is, on a server with a login. */
@@ -674,12 +689,18 @@ export function createClient(
           })
     },
     saveEdit: (id, save) => request<EditResult>('PUT', `/api/shots/${id}/edit`, save),
+    turnPhoto: (id) => request<EditResult>('POST', `/api/shots/${id}/edit/turn`, {}),
+    setAutoExposure: (id) =>
+      request<AutoExposureResult>('POST', `/api/shots/${id}/edit/auto-exposure`, {}),
+    getAutoExposure: (id) => request<AutoExposure>('GET', `/api/shots/${id}/auto-exposure`),
     getRaw: (id, signal) =>
       request<RawFile>('GET', `/api/shots/${id}/raw`, undefined, TIMEOUTS_MS.read, signal),
     askRaw: (id, signal) =>
       request<RawFile>('POST', `/api/shots/${id}/raw`, {}, TIMEOUTS_MS.write, signal),
     undo: (name) => request<UndoResult>('POST', `${roll(name)}/undo`, {}),
     getReadyToEdit: (name) => request<ReadyToEdit | null>('GET', `${roll(name)}/ready-to-edit`),
+    getEditedPictures: (name, ids) =>
+      request<EditedPicturesNow>('GET', `${roll(name)}/edited-pictures?shots=${ids.join()}`),
     retryFinishedPhotos: (name) =>
       request<FinishedPhotosRetried>('POST', `${roll(name)}/finished-photos/retry`, {}),
     approve: (name, options) =>

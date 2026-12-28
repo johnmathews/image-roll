@@ -55,6 +55,8 @@ describe('the keyboard map', () => {
       'Undo last decision (Z)',
       'Approve roll (⇧A)',
       'Edit shot (⇧E)',
+      'Turn photo (R)',
+      'Auto exposure (A)',
       'Open shot (⏎)',
       'Full screen (E)',
       'Show or hide objects (O)',
@@ -73,6 +75,7 @@ describe('the keyboard map', () => {
       'Preset tab (P)',
       'Next tab (T)',
       'Put the slider back (⌫)',
+      'Auto exposure (A)',
       'Show or hide the clipped tones (C)',
       'Crop photo (R)',
       'Show the original (\\)',
@@ -84,6 +87,7 @@ describe('the keyboard map', () => {
       'Straighten (S)',
       'Vertical (V)',
       'Horizontal (H)',
+      'Turn photo (R)',
       'Next ratio (A)',
       'Swap portrait and landscape (O)',
       'Reset crop (⌫)',
@@ -128,6 +132,8 @@ describe('the keyboard map', () => {
     expect(note('Keep shot')).toBe('Then moves to the next shot')
     expect(note('Approve roll')).toBe('⏎ approves, Esc cancels')
     expect(note('Edit shot')).toBeUndefined()
+    expect(note('Turn photo')).toBe('A quarter clockwise')
+    expect(note('Auto exposure')).toBeUndefined()
     expect(note('Full screen')).toBe('E or Esc to leave')
     expect(note('Show or hide depth')).toBe('Overlay. The same key again hides it')
     expect(note('Back to contact sheet')).toBe('Shot view and full screen. G also starts Going to')
@@ -312,7 +318,13 @@ describe('the sheet’s filter', () => {
     expect(found('x')).toEqual(['Clear keep (U or X)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
     expect(found('/')).toEqual(['Search (/)'])
-    expect(found('a')).toEqual(['Approve roll (⇧A)', 'Next ratio (A)', 'Define preset (A)'])
+    expect(found('a')).toEqual([
+      'Approve roll (⇧A)',
+      'Auto exposure (A)',
+      'Auto exposure (A)',
+      'Next ratio (A)',
+      'Define preset (A)',
+    ])
     expect(found(' e ')).toEqual(['Edit shot (⇧E)', 'Full screen (E)'])
   })
 

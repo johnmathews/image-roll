@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 
 import { REPO, startDemo } from './support/demo.ts'
 import {
+  PHONE_EDITS,
   DEMO_ROLL,
   apiRoll,
   errorBanners,
@@ -240,13 +241,23 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
 
   await tile(page, order[1]!.id).click()
   const bar = page.locator('[data-part="phone-bar"]')
-  await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+  await expect(bar.getByRole('button')).toHaveText([
+    'Keep shot',
+    'Open shot',
+    /^Edit shot/,
+    ...PHONE_EDITS,
+  ])
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
   // Keep shot moves focus on, as P does. Back on the kept shot the first button clears the keep.
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[2]!.id))
   await tile(page, order[1]!.id).click()
-  await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
+  await expect(bar.getByRole('button')).toHaveText([
+    'Clear keep',
+    'Open shot',
+    /^Edit shot/,
+    ...PHONE_EDITS,
+  ])
   await page.getByRole('button', { name: 'Clear keep' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
   await tile(page, order[1]!.id).click()
@@ -254,22 +265,34 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
   // The button follows the shot that has focus: Keep shot moved it to the next, undecided one.
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[2]!.id))
-  await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+  await expect(bar.getByRole('button')).toHaveText([
+    'Keep shot',
+    'Open shot',
+    /^Edit shot/,
+    ...PHONE_EDITS,
+  ])
   await tile(page, order[1]!.id).click()
-  await expect(bar.getByRole('button')).toHaveText(['Clear keep', 'Open shot', /^Edit shot/])
+  await expect(bar.getByRole('button')).toHaveText([
+    'Clear keep',
+    'Open shot',
+    /^Edit shot/,
+    ...PHONE_EDITS,
+  ])
   const edit = page.getByRole('button', { name: /Edit shot/ })
   await expect(edit).toBeEnabled()
-  // The three share the bar's width equally, and none is cut. (a11y.spec.ts measures the
+  // The buttons of a row share the bar's width equally, and none is cut. (a11y.spec.ts measures the
   // height their row gives a press.)
-  const widths = await page
-    .locator('[data-part="phone-bar"] button')
+  const widths = await bar
+    .locator('button')
     .evaluateAll((buttons) =>
       buttons.map((button) => [button.clientWidth, button.scrollWidth] as const),
     )
-  expect(widths).toHaveLength(3)
-  for (const [shown, needed] of widths) {
-    expect(Math.abs(shown - widths[0]![0])).toBeLessThanOrEqual(1)
-    expect(needed).toBeLessThanOrEqual(shown)
+  expect(widths).toHaveLength(5)
+  for (const row of [widths.slice(0, 3), widths.slice(3)]) {
+    for (const [shown, needed] of row) {
+      expect(Math.abs(shown - row[0]![0])).toBeLessThanOrEqual(1)
+      expect(needed).toBeLessThanOrEqual(shown)
+    }
   }
 
   await page.getByRole('button', { name: 'Open shot' }).click()

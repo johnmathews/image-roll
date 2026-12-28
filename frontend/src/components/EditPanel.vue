@@ -14,7 +14,7 @@ import {
   type EditSlider,
   type Lying,
   TONE_SLIDERS,
-  hasShape,
+  hasCrop,
   shapeOf,
   shapeWords,
   sliderValue,
@@ -72,6 +72,8 @@ const emit = defineEmits<{
   shape: [shape: Partial<Shape>]
   crop: []
   apply: []
+  turn: []
+  auto: []
   original: []
   reset: []
   redraw: []
@@ -85,7 +87,7 @@ const presetWord = computed(() => {
   return edit.document.preset ?? (off === null ? E.none : E.off[off])
 })
 const cropWords = computed(() =>
-  hasShape(shapeOf(edit.document))
+  hasCrop(shapeOf(edit.document))
     ? shapeWords(shapeOf(edit.document), props.lies, props.full).join(' · ')
     : null,
 )
@@ -205,6 +207,7 @@ const PART =
         @slide="(name, value) => emit('slide', name, value)"
         @choose="emit('choose', $event)"
         @apply="emit('apply')"
+        @turn="emit('turn')"
       />
     </div>
     <PanelTabs
@@ -223,6 +226,7 @@ const PART =
           :presets="presets"
           :chosen="edit.document.preset"
           :pictures="pictures"
+          :turn="edit.document.turn"
           :off="!edit.tonesWork"
           @choose="emit('preset', $event)"
         />
@@ -238,6 +242,7 @@ const PART =
           quiet-hints
           @change="(name, value) => emit('slide', name, value)"
           @choose="emit('choose', $event)"
+          @auto="emit('auto')"
         />
       </template>
       <template #curve>
@@ -298,6 +303,7 @@ const PART =
           @slide="(name, value) => emit('slide', name, value)"
           @choose="emit('choose', $event)"
           @apply="emit('apply')"
+          @turn="emit('turn')"
         />
       </template>
     </PanelTabs>

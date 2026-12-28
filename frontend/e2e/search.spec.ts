@@ -391,7 +391,7 @@ test('a found shot with an edit shows the photo with its edit, and one without t
         ...{ preset: null, exposure: 0, contrast: 0, shadows: 0, highlights: 0 },
         ...{ darkest: null, lightest: null, points: [], black_point: null, white_point: null },
         ...{ straighten: 0, vertical: 0, horizontal: 0, ratio_turned: false, beyond_camera: false },
-        ...{ crop: { left: 0, top: 0, width: 0.4, height: 0.9 }, ratio: 'free' },
+        ...{ crop: { left: 0, top: 0, width: 0.4, height: 0.9 }, ratio: 'free', turn: 0 },
       },
     }),
   })

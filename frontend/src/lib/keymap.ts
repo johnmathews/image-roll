@@ -45,6 +45,8 @@ export type ShortcutId =
   | 'undo'
   | 'approve'
   | 'edit'
+  | 'turn'
+  | 'autoExposure'
   | 'open'
   | 'fullScreen'
   | 'overlayObjects'
@@ -63,6 +65,7 @@ export type ShortcutId =
   | 'editPreset'
   | 'editNextTab'
   | 'editPutBack'
+  | 'editAuto'
   | 'editClipping'
   | 'editCrop'
   | 'editOriginal'
@@ -74,6 +77,7 @@ export type ShortcutId =
   | 'cropStraighten'
   | 'cropVertical'
   | 'cropHorizontal'
+  | 'cropTurn'
   | 'cropRatio'
   | 'cropSwap'
   | 'cropReset'
@@ -265,6 +269,20 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       label: copy.edit.shot,
       ways: [[CAPS.shiftE]],
     },
+    // R and A save at once, and the shot stays (mockup 261228-turn-and-auto).
+    {
+      id: 'turn',
+      group: 'deciding',
+      label: copy.actions.turnPhoto,
+      note: notes.turn,
+      ways: [[CAPS.r]],
+    },
+    {
+      id: 'autoExposure',
+      group: 'deciding',
+      label: copy.actions.autoExposure,
+      ways: [[CAPS.a]],
+    },
     {
       id: 'open',
       group: 'viewing',
@@ -357,6 +375,7 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       note: E.notes.putBack,
       ways: [[CAPS.backspace]],
     },
+    { id: 'editAuto', group: 'editing', label: copy.actions.autoExposure, ways: [[CAPS.a]] },
     { id: 'editClipping', group: 'editing', label: E.actions.clipping, ways: [[CAPS.c]] },
     { id: 'editCrop', group: 'editing', label: E.cropPhoto, ways: [[CAPS.r]] },
     { id: 'editOriginal', group: 'editing', label: E.actions.original, ways: [[CAPS.backslash]] },
@@ -380,6 +399,13 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
     { id: 'cropStraighten', group: 'cropping', label: E.names.straighten, ways: [[CAPS.s]] },
     { id: 'cropVertical', group: 'cropping', label: E.names.vertical, ways: [[CAPS.v]] },
     { id: 'cropHorizontal', group: 'cropping', label: E.names.horizontal, ways: [[CAPS.h]] },
+    {
+      id: 'cropTurn',
+      group: 'cropping',
+      label: copy.actions.turnPhoto,
+      note: notes.turn,
+      ways: [[CAPS.r]],
+    },
     { id: 'cropRatio', group: 'cropping', label: E.actions.nextRatio, ways: [[CAPS.a]] },
     { id: 'cropSwap', group: 'cropping', label: E.actions.swap, ways: [[CAPS.o]] },
     { id: 'cropReset', group: 'cropping', label: E.resetCrop, ways: [[CAPS.backspace]] },
