@@ -21,7 +21,7 @@ from numpy.typing import NDArray
 from image_roll.lut.apply import sample
 from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
-from image_roll.lut.errors import ExportError
+from image_roll.lut.errors import ExportError, StrongTonesError
 from image_roll.lut.settings import ChartSettings, listed, settings_of
 from image_roll.lut.tiff import read_rgb16, write_rgb16
 
@@ -42,8 +42,9 @@ _MOST_BEND = 1.0
 _MOST_SEAM = 0.4
 
 #: How far the first and last row of the chart's blocks may lie off the others
-#: (:func:`_rows_off`), which tells most of the two apart. Five real presets with such settings
+#: (:func:`_rows_off`), which tells most of the two apart. Eight real presets with such settings
 #: are at 0.18 or less, and a crop, a blur and a tilt at 0.21 or more. No other look is over 0.1.
+#: Two real presets with very strong ones are at 0.38 and 0.42. Those do without their chart.
 _MOST_ROWS_OFF = 0.2
 
 #: The change, in CIEDE2000, from which an untouched chart counts as altered: about 1 is the
@@ -94,6 +95,7 @@ def write_chart(path: Path) -> None:
 
 def read_chart(path: Path, *, title: str = "", with_preset: bool = False) -> Lut:
     """The LUT an exported chart holds. A chart exported wrongly raises ``ExportError``.
+    One that the preset's own tones may have spoilt raises ``StrongTonesError``.
 
     ``with_preset`` says that a preset was applied. One may have settings that depend on the
     place in the picture, which :func:`depends_on_place` then tells. With no preset nothing may.
@@ -130,21 +132,26 @@ def depends_on_place(chart: Lut) -> bool:
     return _seam(chart.table) > _MOST_SEAM
 
 
-def _moved(path: Path, settings: ChartSettings | None = None) -> ExportError:
+def _moved(
+    path: Path, settings: ChartSettings | None = None, *, rows_alone: bool = False
+) -> ExportError:
+    """The error for a chart whose pixels moved. ``rows_alone``: no other test shows it."""
     hint = (
         "Undo any crop, rotation or flip, set sharpening, noise reduction, vignetting and grain "
         "to 0, and export the chart again."
     )
-    if settings is not None and settings.tones and not settings.mixed:
+    if settings is not None and settings.explain_the_rows:
         hint += (
-            f" The file names none of these, but {listed(settings.tones)}. Set very strong, "
+            f" The file names none of these, but {listed(settings.strengths)}. Set very strong, "
             "those can leave the same trace, and then the chart of this preset cannot be used."
         )
-    return ExportError(
+    message = (
         f"{path} is not the chart with only its colours changed: neighbouring pixels have "
-        "moved or mixed.",
-        hint=hint,
+        "moved or mixed."
     )
+    if rows_alone and settings is not None and settings.explain_the_rows:
+        return StrongTonesError(message, tones=settings.strengths, hint=hint)
+    return ExportError(message, hint=hint)
 
 
 def _check_places(
@@ -156,7 +163,7 @@ def _check_places(
         for axis in range(3)
     )
     light = table.sum(axis=-1)
-    if bend > _MOST_BEND or _turned_over(light) or _rows_off(light) > _MOST_ROWS_OFF:
+    if bend > _MOST_BEND or _turned_over(light):
         raise _moved(path, settings)
     if all(float((light.take(-1, axis) - light.take(0, axis)).mean()) < 0 for axis in range(3)):
         raise ExportError(
@@ -165,6 +172,8 @@ def _check_places(
             hint="Turn the chart back and export it again. A preset that makes a true negative "
             "cannot be told from that, and cannot be converted.",
         )
+    if _rows_off(light) > _MOST_ROWS_OFF:
+        raise _moved(path, settings, rows_alone=True)
 
 
 def _turned_over(light: NDArray[np.float32]) -> bool:

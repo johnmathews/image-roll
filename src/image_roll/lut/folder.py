@@ -2,7 +2,8 @@
 
 Every group of photos is judged by a LUT that was fitted to the other groups. The LUT that is
 kept is fitted to all of them. With a preset, its chart is applied first and the fit corrects
-what comes out. So a colour that no photo shows follows the chart. ``docs/matching.md`` §2.
+what comes out. So a colour that no photo shows follows the chart. A preset whose chart cannot
+be used starts from no change, as the exports with no preset do. ``docs/matching.md`` §2.
 
 Before the LUT every photo gets a change of its own, by a rule that is learned with the LUT and
 from the same photos (:mod:`image_roll.lut.own_change`).
@@ -80,7 +81,8 @@ class FolderFit:
     ) -> None:
         self._exports = exports
         self._groups = groups
-        self._chart = chart
+        self._start = None if chart is None else chart.lut
+        self._remarks = () if chart is None else chart.remarks
         self._pairs = pairs
         self._nodes = nodes
         self._evidence: dict[str, Evidence] = {}
@@ -146,7 +148,7 @@ class FolderFit:
             change,
             self._pairs.laid(photo, self._exports.exports[photo.name]),
             fold.lut,
-            None if self._chart is None else self._chart.lut,
+            self._start,
             fold.coverage,
         )
         named = replace(found.report, name=photo.name, sha256=photo.render.sha256)
@@ -169,7 +171,7 @@ class FolderFit:
             tuple(group for group in used if group),
             tuple(sorted(self.refused)),
             whole.coverage,
-            () if self._chart is None else self._chart.remarks,
+            self._remarks,
             whole.rule,
         )
 
@@ -209,11 +211,10 @@ class FolderFit:
             change.on_evidence(self._evidence[photo.name])
             for photo, change in zip(photos, changes, strict=True)
         ]
-        if self._chart is None:
+        if (start := self._start) is None:
             return fit_lut(evidence, title=self._exports.label, nodes=nodes), evidence
-        chart = self._chart.lut
-        correction = fit_lut([seen_through(each, chart) for each in evidence], nodes=nodes)
-        return followed_by(chart, correction, title=self._exports.label), evidence
+        correction = fit_lut([seen_through(each, start) for each in evidence], nodes=nodes)
+        return followed_by(start, correction, title=self._exports.label), evidence
 
 
 # --- all folders in one go -------------------------------------------------------------------

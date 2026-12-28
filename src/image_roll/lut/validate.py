@@ -179,7 +179,7 @@ class PhotoReport:
     #: A pass with something in it that a person would see at once.
     look: bool
     score: Score
-    #: The same with the preset's chart alone, or with no LUT where there is no preset, so that
+    #: The same with the preset's chart alone, or with no LUT where no chart was used, so that
     #: what the fit adds shows.
     chart_alone: Score
     #: What would be left if every colour had the best answer a LUT can give in this photo.

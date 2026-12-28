@@ -41,12 +41,13 @@ _MIX = {
     "VignetteAmount": "Vignetting",
     "GrainAmount": "Grain",
 }
+_FRINGES = "Remove Chromatic Aberration"
 _TONES = {
     "Highlights2012": "Highlights",
     "Shadows2012": "Shadows",
     "Whites2012": "Whites",
     "Blacks2012": "Blacks",
-    "AutoLateralCA": "Remove Chromatic Aberration",
+    "AutoLateralCA": _FRINGES,
 }
 #: Where doing nothing is not 0.
 _NEUTRAL = {"PerspectiveScale": 100.0}
@@ -62,6 +63,19 @@ class ChartSettings:
     mixed: tuple[str, ...]
     #: They are part of a preset's look, and treat a colour by what lies round it.
     tones: tuple[str, ...]
+
+    @property
+    def strengths(self) -> tuple[str, ...]:
+        """Those of the tones that can be set strong: not the removal of colour fringes."""
+        return tuple(each for each in self.tones if each != _FRINGES)
+
+    @property
+    def explain_the_rows(self) -> bool:
+        """Whether the preset's look alone can pull the chart's rows apart as a distortion does.
+
+        Highlights, Shadows, Whites and Blacks can. The removal of colour fringes alone cannot.
+        """
+        return not self.moved and not self.mixed and bool(self.strengths)
 
 
 def settings_of(path: Path) -> ChartSettings | None:

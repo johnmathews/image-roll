@@ -15,6 +15,18 @@ class ExportError(LutError):
     """An exported TIFF is missing, or was not exported the way these tools need it."""
 
 
+class StrongTonesError(ExportError):
+    """A preset's chart cannot be used, and the preset's own tone settings are the likely cause.
+
+    The photos were exported as they should be, so they can do without the chart.
+    """
+
+    def __init__(self, message: str, *, tones: tuple[str, ...], hint: str | None = None) -> None:
+        super().__init__(message, hint=hint)
+        #: The settings, as the editor names them.
+        self.tones = tones
+
+
 class CubeError(LutError):
     """A ``.cube`` file is malformed, or is of a kind these tools do not take."""
 
