@@ -731,11 +731,18 @@ test.describe('at 1280px', () => {
     }
     const isAs = async (shown: Locator, picture: string): Promise<void> => {
       await expect
-        .poll(async () => {
-          const [right, ...wrong] = await offFrom(page, shown, picture)
-          return right! < 6 && Math.min(...wrong) > 2 * right!
-        })
-        .toBe(true)
+        .poll(
+          async () => {
+            // The server makes one picture at a time, and this one again once the RAW is ready. It
+            // answers 503 for one that takes long.
+            const there = await page.request.get(freshDemo.url + picture)
+            if (!there.ok()) return `${there.status()}`
+            const [right, ...wrong] = await offFrom(page, shown, picture)
+            return right! < 6 && Math.min(...wrong) > 2 * right! ? 'the same' : 'another'
+          },
+          { timeout: 15_000 },
+        )
+        .toBe('the same')
     }
 
     const jpg = await turned(JPG)
