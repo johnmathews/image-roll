@@ -466,7 +466,7 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
     <DialogPortal>
       <DialogContent
         id="search-panel"
-        class="bg-panel text-ink border-control-border fixed top-[12dvh] left-1/2 z-10 flex max-h-[calc(88dvh-52px)] w-[min(calc(100%-24px),520px)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border shadow-(--shadow-overlay) max-sm:top-[53px] max-sm:max-h-[calc(100dvh-120px)] max-sm:w-[calc(100%-16px)]"
+        class="bg-panel text-ink border-control-border fixed top-[12dvh] left-1/2 z-20 flex max-h-[calc(88dvh-52px)] w-[min(calc(100%-24px),520px)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border shadow-(--shadow-overlay) max-sm:top-[53px] max-sm:max-h-[calc(100dvh-120px)] max-sm:w-[calc(100%-16px)]"
         :aria-describedby="undefined"
         data-part="search"
         @open-auto-focus="onOpenAutoFocus"

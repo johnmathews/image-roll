@@ -57,6 +57,21 @@ describe('the keyboard', () => {
     expect(resolve(keys, press('j', {}, document.getElementById('area')!))).toBeNull()
   })
 
+  it('takes ? and / from a slider and a number field, which type neither, and no other key', () => {
+    document.body.innerHTML =
+      '<input id="slider" type="range" /><input id="number" type="number" /><input id="words" />'
+    const app = { '?': vi.fn(), '/': vi.fn(), p: vi.fn() }
+    for (const id of ['slider', 'number']) {
+      const field = document.getElementById(id)!
+      expect(resolve(app, press('?', { shiftKey: true }, field))).toBe(app['?'])
+      expect(resolve(app, press('/', {}, field))).toBe(app['/'])
+      expect(resolve(app, press('p', {}, field))).toBeNull()
+    }
+    const words = document.getElementById('words')!
+    expect(resolve(app, press('?', { shiftKey: true }, words))).toBeNull()
+    expect(resolve(app, press('/', {}, words))).toBeNull()
+  })
+
   it('does nothing while the command palette is open', () => {
     paletteOpen.value = true
     expect(resolve(keys, press('j'))).toBeNull()
