@@ -1,0 +1,11 @@
+# The R and A keys on the screens
+
+R turns the photo and A sets its exposure, on the contact sheet, in the shot view, in full screen and in Edit. How it works is in [frontend.md](../docs/frontend.md) §18.6. This entry has what was decided on the way.
+
+1. **A turn is counted, not looked up.** The sheet's data does not say how far a photo is turned. So the store counts the quarters drawn and those with no answer yet, and the photo on screen is drawn turned by the difference. The server's picture takes its place in the same frame as that turn ends. An end-to-end test reads the photo at every frame: it is never blank, never unturned again and never turned twice.
+2. **A turn without an answer has no Retry.** It may be saved, and a second one would turn the photo further. An exposure can be sent again, for the same request gives the same figure.
+3. **A refusal of one kind stays when another kind is saved.** A keep that is saved says nothing about a turn that was not.
+4. **The overlay's layer goes at R and A.** It lies on the photo as it was taken. With it on, both keys seemed to do nothing.
+5. **The toast of A comes with the answer,** for only the server has the figure. When the reviewer did something else meanwhile, the toast of that stays: its Undo and Z must name the same change.
+6. **The page stops asking at the server's `null`,** and remembers that on the next screen. Each question reads the dataset and could keep its disks awake.
+7. **Left as it is:** a photo whose edit has a preset and whose RAW is not ready. The server sends it as it was taken, so R shows for a moment and the photo then goes back, with "Edit not shown" on it. The turn is saved.

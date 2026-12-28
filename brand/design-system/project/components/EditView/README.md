@@ -75,6 +75,7 @@ The words follow the files that the shot has:
 | Changes not saved | As edited | The head counts them |
 | Saving | As edited | "Saving…" with `aria-busy="true"` in the primary's place, at full colour. The controls rest until the server answers. Cancel and Esc leave the view, from crop mode too, and the save goes on |
 | A save that failed | As edited | The PanelNotice of a failure at the top of every tab, crop mode included. Every change is still set, and "Save edits" tries again |
+| "Auto" or A got no exposure | As it was | The PanelNotice of a failure at the top of every tab: "The exposure of DSCF4133 wasn’t set." It goes at the next change |
 | Another tab saved first | As edited | The same notice, with what happened. Nothing is written over in silence: a second "Save edits" puts these changes in the place of the other tab's |
 | A photo that the browser can't draw | The camera's JPG, whole, with "Showing the original, the camera’s JPG" above it, in crop mode too. The crop's frame is absent, for it would lie on a photo without the edits | The PanelNotice of a failure at the top of every tab, crop mode included, with "Try again". The controls keep their values and work, and "Save edits" saves them |
 

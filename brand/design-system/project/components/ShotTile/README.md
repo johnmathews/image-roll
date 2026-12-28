@@ -8,7 +8,7 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
   1. The number of the shot's place on the roll in `code` and `ink`, then the file name in `code` at weight 400 and `ink-secondary`, cut with an ellipsis. On the right, "Score" in `caption` and `ink-secondary` and the figure in `code`.
   2. The state: its glyph and its word. After "Kept", a kept shot's stars: one filled star glyph per star of its rating, 11px each with 1px between, `space-1-5` after the word, in `keep` like the word (mockup `261216-star-ratings`, A and 1). A keeper with no stars shows none and looks as it always did. On the right, the rank in its group, "2 of 5", in `caption` and `ink-secondary`. When the state and its stars leave the rank no room (five stars on a tile under about 150px wide, a window from 1000px to about 1100px), the rank drops to a line of its own, at the right.
   3. The reasons in `caption` and `ink`, joined by middle dots. Absent when there are none.
-  4. Only for a decision the server refused: the error glyph and "Keep wasn’t saved", "Change wasn’t saved" for a keep the server would not clear, or "Stars weren’t saved" for a rating it refused, in `caption-strong` and `error-ink`.
+  4. Only for a change the server refused: the error glyph and "Keep wasn’t saved", "Change wasn’t saved" for a keep the server would not clear, "Stars weren’t saved" for a rating it refused, or "Turn wasn’t saved" and "Exposure wasn’t set" for R and A, in `caption-strong` and `error-ink`.
 
 ## States
 

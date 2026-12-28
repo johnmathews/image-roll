@@ -20,6 +20,10 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 | A preview | "The preview for DSCF4138 didn’t load." "The original is safe on the server." | "Retry preview" |
 | A decision the server refused | "The keep for DSCF4129 wasn’t saved." "DSCF4129 is still undecided." Then the server’s reason in `caption` and `ink-secondary`. With no answer from the server: "DSCF4129 is still undecided." · "The server didn’t answer." / "Check that it is running, then retry." | "Retry keep", "Show shot", "Dismiss message" |
 | A decision the server did not answer in time | "It isn’t known whether the keep for DSCF4129 was saved." / "The server didn’t answer in time." · "DSCF4129 shows what the server last confirmed." / "Check it, then retry or dismiss this message." | The same three |
+| A turn or an exposure the server refused (R and A) | "The turn of DSCF4133 wasn’t saved." or "The exposure of DSCF4133 wasn’t set." "DSCF4133 is as it was." Then the server’s reason, as for a decision. Turns that failed one after another share one panel: "2 turns of DSCF4133 weren’t saved." | "Retry turn" or "Retry auto exposure", "Show shot", "Dismiss message" |
+| A turn the server did not answer in time | "It isn’t known whether the turn of DSCF4133 was saved." / "The server didn’t answer in time." · "DSCF4133 shows what the server last confirmed." / "Check it, then turn it again or dismiss this message." | "Show shot", "Dismiss message". No retry: it could turn the photo twice |
+| An exposure the server did not answer in time | "It isn’t known whether the exposure of DSCF4133 was set." Then as for a decision | "Retry auto exposure", "Show shot", "Dismiss message" |
+| An edit on a roll that was approved elsewhere | "The edit wasn’t saved." "This roll has been approved, and its photos can no longer be edited." | None |
 | A confirm step that closed by itself | "Approve roll was cancelled." "The decisions changed while it waited for the second press. Check the counts, then approve again." | The Approve roll button comes back |
 | The roll list | "The rolls didn’t load." / "The server didn’t answer." · "Nothing on it has changed." / "Check that image-roll is running on the server." | "Retry rolls" |
 | An approval | "The roll wasn’t approved." Then the file that stopped it and what to check. With no answer from the server: "The server didn’t answer." · "Every decision is as it was." / "Check that the server is running, then approve again." | The Approve roll button comes back |
@@ -53,6 +57,7 @@ A keep the server refused, or a keep it would not clear, is the one failure that
 - It is pinned under the SheetHeader: `position: sticky` on a `canvas` ground with a 1px `line` border below, so it stays in view while the sheet scrolls under it.
 - Several stack, one panel each, `space-3` apart, the newest first. A second refusal for the same shot replaces the first. Past half the window's height the stack scrolls in itself, so the sheet stays in view.
 - The shot's ShotTile says the same in its caption, "Keep wasn’t saved".
+- **A refused turn or exposure** sits in the same place under the same rules. The photo goes back to how it was. Only a later turn settles a turn, and only a later exposure an exposure.
 - While one shows, ApproveRoll is off. An approval would act on a decision the reviewer did not mean.
 - A failed undo sits in the same place with "Retry undo" and "Dismiss message".
 
