@@ -690,13 +690,16 @@ onBeforeUnmount(() => {
 
   <!-- While the large view is open this one toast moves into it, above its bar. -->
   <!-- One toast at a time: a save of an edit that failed comes first, in SlidersToast. -->
-  <UndoToast
-    v-if="!edit.notSaved"
-    :toast="sheet.toast"
-    @undo="sheet.undo()"
-    @dismiss="sheet.dismissToast($event)"
-  />
-  <SlidersToast />
+  <!-- At the left of the side panel (280px): its buttons may be the next press. -->
+  <div class="contents md:[--toast-in:280px]">
+    <UndoToast
+      v-if="!edit.notSaved"
+      :toast="sheet.toast"
+      @undo="sheet.undo()"
+      @dismiss="sheet.dismissToast($event)"
+    />
+    <SlidersToast />
+  </div>
   <ShortcutBar class="hidden sm:flex" :hints="hints" />
   <LargeView @closed="title?.focus({ preventScroll: true })" />
   <PhoneActionBar

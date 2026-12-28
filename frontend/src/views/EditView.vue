@@ -30,6 +30,7 @@ import {
   TONE_SLIDERS,
   formatWord,
   putBack,
+  quarters,
   shapeOf,
   sizeWord,
   sliderValue,
@@ -295,8 +296,12 @@ const sayValue = (slider: EditSlider): void =>
     const label = view.value?.querySelector(`label[for="slider-${slider}"]`)?.textContent?.trim()
     return `${label ?? ''} ${input?.getAttribute('aria-valuetext') ?? ''}`.trim()
   })
-watch(size, (now) => {
-  if (edit.cropping && now !== null) sayLater(() => E.cropBox(now))
+/** In crop mode a turn is heard, and the crop's size after it. */
+watch([() => edit.document.turn, size], ([turn, now], [before]) => {
+  if (!edit.cropping) return
+  const words = turn === before ? [] : [E.heardTurn(turn === 0 ? null : quarters(turn))]
+  if (now !== null) words.push(E.cropBox(now))
+  if (words.length > 0) sayLater(() => words.join(' '))
 })
 watch(
   () => edit.rawState,

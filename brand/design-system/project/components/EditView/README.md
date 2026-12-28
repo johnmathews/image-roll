@@ -34,7 +34,7 @@ The Edit view: one photo with its preset, its tones and its crop, on a screen of
 
 R or "Crop photo" opens it (mockup `261216-edit-view`, option 2A). The CropOverlay is on the whole photo. The panel's tabs and foot make room for the RatioChoice, three sliders with a hint and a key each ("Straighten" S, "Vertical" V, "Horizontal" H), "Size", and four Buttons: "Turn photo" with R, "Swap to portrait" with O, "Reset crop" with ⌫ and "Apply crop" with ⏎. Esc, or Cancel, puts the crop and the turn back as they were and stays in the view. Save edits saves the crop too, and shows no Keycap here, because ⏎ applies.
 
-**"Turn photo" turns the photo a quarter clockwise,** and its crop with it, so the same part stays. "Swap to portrait" turns the shape of the crop alone. Four presses give the photo back as it was. "Reset crop" leaves the turn, for a portrait on its side is no better without its crop. "Reset edits" takes both off.
+**"Turn photo" turns the photo a quarter clockwise,** and its crop with it, so the same part stays. "Swap to portrait" turns the shape of the crop alone. Four presses give the photo back as it was. "Reset crop" leaves the turn, for a portrait on its side is no better without its crop. "Reset edits" takes both off. A screen reader hears how the photo lies after it, and then the crop's size: "Turned 90° clockwise. Crop, 4000 × 6000", or "Not turned." first.
 
 ## Which file the photo is drawn from
 

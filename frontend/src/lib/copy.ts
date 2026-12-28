@@ -1342,6 +1342,9 @@ export const edit = {
   applyCrop: 'Apply crop',
   /** The crop's own name: "Crop, 5410 × 4057". */
   cropBox: (size: string | null): string => (size === null ? 'Crop' : `Crop, ${size}`),
+  /** Heard after a turn in crop mode: how the photo lies now, by the degrees of the shot view's list. */
+  heardTurn: (degrees: string | null): string =>
+    degrees === null ? 'Not turned.' : `Turned ${degrees} clockwise.`,
   handles: {
     nw: 'Top left corner of the crop',
     n: 'Top edge of the crop',

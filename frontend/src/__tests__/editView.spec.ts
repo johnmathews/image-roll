@@ -283,6 +283,67 @@ describe('Turn photo in crop mode', () => {
     expect(store.document).toEqual(edit({ turn: 1 }))
   })
 
+  it('has a Reset crop button that keeps the turn, as ⌫ does', async () => {
+    const stored = edit({ turn: 1, straighten: 12, ratio: '1:1' })
+    const { store } = await view(photo({ edit: shotEdit({ document: stored }) }))
+    await press('r')
+    ;(document.querySelector('[data-act="reset-crop"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(store.document).toEqual(edit({ turn: 1 }))
+  })
+
+  it.each(['the key', 'the button'])(
+    'leaves a turned photo its cut from a ratio to Free, by %s',
+    async (by) => {
+      const { store } = await view(photo({ edit: shotEdit({ document: edit({ turn: 1 }) }) }))
+      // In tens of pixels, for a cut is rounded by a few.
+      const size = () =>
+        text('crop-size')
+          .match(/\d+/g)!
+          .map((side) => Math.round(+side / 10))
+      await press('r')
+      const to = async (ratio: string) => {
+        const button = document.querySelector(`[data-ratio="${ratio}"]`) as HTMLButtonElement
+        if (by === 'the button') button.click()
+        else while (store.document.ratio !== ratio) await press('a')
+        await flushPromises()
+      }
+      await to('16:9')
+      // Of 4000 by 6000 pixels, as the photo is seen. "Free" draws the crop that the ratio gave.
+      expect(size()).toEqual([337, 600])
+      await to('free')
+      expect(store.document.crop).not.toBeNull()
+      expect(size()).toEqual([337, 600])
+    },
+  )
+
+  it('says each turn to a screen reader, with the size that the crop has then', async () => {
+    const { store } = await view()
+    await press('r')
+    vi.useFakeTimers()
+    try {
+      const heard = async () => {
+        await vi.advanceTimersByTimeAsync(600)
+        return text('heard')
+      }
+      const size = () => text('crop-size').replace(/^\D+/, '')
+      await press('r')
+      expect(store.document.turn).toBe(1)
+      expect(await heard()).toBe(`Turned 90° clockwise. Crop, ${size()}`)
+      await press('r')
+      await press('r')
+      expect(await heard()).toBe(`Turned 270° clockwise. Crop, ${size()}`)
+      await press('r')
+      expect(await heard()).toBe(`Not turned. Crop, ${size()}`)
+      // Another change of the crop says its size alone.
+      await press('a')
+      await press('a')
+      expect(await heard()).toBe(`Crop, ${size()}`)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('leaves A to the ratio, and says its keys', async () => {
     const { store } = await view()
     expect(hintsShown()).toContain('Auto exposure')
