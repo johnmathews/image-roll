@@ -20,7 +20,7 @@ from image_roll.catalogue.look import NO_LOOK, Look
 from image_roll.catalogue.look import checked as checked_look
 from image_roll.catalogue.models import FileKind
 from image_roll.config import Settings
-from image_roll.edit.finish import edited, finished, shape_of
+from image_roll.edit.finish import edited, finished, shape_of, turned_edit
 from image_roll.edit.reshape import reshaped
 from image_roll.edit.shape import Rect, cut
 from image_roll.edit.tones import ends_of
@@ -54,7 +54,7 @@ CROPPED = replace(TURNED, straighten=0, vertical=0, crop=Crop(0.1, 0.05, 0.7, 0.
 
 
 #: Quarter turns, on top of either.
-EDITS = [TURNED, CROPPED, replace(TURNED, turn=1), replace(CROPPED, turn=3)]
+EDITS = [TURNED, CROPPED, turned_edit(TURNED), turned_edit(turned_edit(turned_edit(CROPPED)))]
 EDIT_NAMES = ["turned", "cropped", "turned and a quarter", "cropped and three quarters"]
 
 
