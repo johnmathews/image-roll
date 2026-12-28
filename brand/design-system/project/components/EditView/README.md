@@ -10,7 +10,7 @@ The Edit view: one photo with its preset, its tones and its crop, on a screen of
 ### The head
 
 - At the left "Cancel" with Esc, a quiet Button. At the right what is not saved, in `caption`, and "Save edits" with ⏎, the one primary Button.
-- **What is not saved:** "No changes" in `ink-secondary`, "1 change not saved" or "3 changes not saved" in `ink`. The preset is one change, each slider one, the black point one, the white point one, the whole curve with its points and ends one, and the crop with Straighten, Vertical and Horizontal one.
+- **What is not saved:** "No changes" in `ink-secondary`, "1 change not saved" or "3 changes not saved" in `ink`. The preset is one change, each slider one, the black point one, the white point one, the whole curve with its points and ends one, the crop with Straighten, Vertical and Horizontal one, and the turn one.
 - "Save edits" stays on with nothing changed. Then it goes back, as Cancel does, with no toast. A crop of the whole photo on a shot with one file is no change. When the server had the edits already, the Toast says "DSCF4133 already had these edits." and has no Undo.
 
 ### The stage
@@ -24,7 +24,7 @@ The Edit view: one photo with its preset, its tones and its crop, on a screen of
 2. PanelTabs: "Preset", "Light" and "Curve" (mockup `261225-tone-curve`, option 1B).
 3. The chosen part. It scrolls when it is too tall, and the rest stays.
    - **Preset:** the PresetChoice.
-   - **Light:** four WeightSliders, "Exposure", "Contrast", "Shadows" and "Highlights". Their hints are for screen readers.
+   - **Light:** four WeightSliders, "Exposure", "Contrast", "Shadows" and "Highlights". Their hints are for screen readers. "Auto" with A stands after the name "Exposure", a secondary Button 26px tall, named "Auto exposure" for a screen reader (mockup `261228-turn-and-auto`). It moves that slider to a good exposure, up or down, and no other. It is a change like any other: "Save edits" saves it and Z takes it back. When the slider stands there already, the Toast says "The exposure of DSCF4135 needed no change."
    - **Curve:** the ToneCurve of one photo, then the ClippingControls of one photo.
 4. The foot, under a `line` rule, on every tab: "Crop" with its value and "Crop photo" with R, then "Show original" with `\` and "Reset edits" with ⇧R. The crop reads "Not cropped", or its ratio, its size and what else was set: "4:3 · 5410 × 4057 · +2.6° · vertical +46".
 
@@ -32,7 +32,9 @@ The Edit view: one photo with its preset, its tones and its crop, on a screen of
 
 ### Crop mode
 
-R or "Crop photo" opens it (mockup `261216-edit-view`, option 2A). The CropOverlay is on the whole photo. The panel's tabs and foot make room for the RatioChoice, three sliders with a hint and a key each ("Straighten" S, "Vertical" V, "Horizontal" H), "Size", and three Buttons: "Swap to portrait" with O, "Reset crop" with ⌫ and "Apply crop" with ⏎. Esc, or Cancel, puts the crop back as it was and stays in the view. Save edits saves the crop too, and shows no Keycap here, because ⏎ applies.
+R or "Crop photo" opens it (mockup `261216-edit-view`, option 2A). The CropOverlay is on the whole photo. The panel's tabs and foot make room for the RatioChoice, three sliders with a hint and a key each ("Straighten" S, "Vertical" V, "Horizontal" H), "Size", and four Buttons: "Turn photo" with R, "Swap to portrait" with O, "Reset crop" with ⌫ and "Apply crop" with ⏎. Esc, or Cancel, puts the crop and the turn back as they were and stays in the view. Save edits saves the crop too, and shows no Keycap here, because ⏎ applies.
+
+**"Turn photo" turns the photo a quarter clockwise,** and its crop with it, so the same part stays. "Swap to portrait" turns the shape of the crop alone. Four presses give the photo back as it was. "Reset crop" leaves the turn, for a portrait on its side is no better without its crop. "Reset edits" takes both off.
 
 ## Which file the photo is drawn from
 
@@ -57,11 +59,11 @@ The words follow the files that the shot has:
 | State | The photo | The panel |
 | --- | --- | --- |
 | Nothing changed | The JPG, or the edits saved earlier | "Reset edits" is off when no edit is set. The line about the first change stands on Light and Curve while the photo is on its JPG |
-| Preparing the RAW file | The JPG, with its crop | The PanelNotice of a wait on Preset, Light and Curve. The pictures are empty and the sliders off. "Crop photo" works |
+| Preparing the RAW file | The JPG, with its crop | The PanelNotice of a wait on Preset, Light and Curve. The pictures are empty, and the sliders and "Auto" are off. "Crop photo" works |
 | Waiting for an analysis | The JPG, with its crop | The same, with the other roll's progress |
 | The RAW file failed | The JPG, with its crop | The PanelNotice of a failure with "Retry RAW file". Presets and tones stay off |
 | The server can't say how far the RAW file is | The JPG, with its crop | The wait at first. After three failures in a row or 10 seconds, the notice of the failure with the server's message and hint, or "The server didn’t answer.", and "Retry RAW file". It goes by itself when the server answers |
-| A saved preset or tone, and the RAW file is not ready | The JPG with the saved crop. Not the saved look: the JPG can't show it | The same notice with one more fact: "The saved edit is kept. It shows once the RAW file is ready." The controls show the saved values and are off, the chosen preset among them. "File" is the JPG, and "Preset" the saved one |
+| A saved preset or tone, and the RAW file is not ready | The JPG with the saved crop. Not the saved look: this view draws a preset and tones from the RAW file alone. The other screens show a quick version of saved tones meanwhile | The same notice with one more fact: "The saved edit is kept. It shows once the RAW file is ready." The controls show the saved values and are off, the chosen preset among them. "File" is the JPG, and "Preset" the saved one |
 | A saved preset or tone, and the RAW file failed | The same | The notice of the failure, with "The saved edit is kept. It can’t be shown now." The controls as above |
 | The JPG and the RAW file can't be lined up | The RAW file, with its preset and its tones | The PanelNotice "Check the crop", on every tab and in crop mode, while the RAW file is on show. All controls work. |
 | Some LUTs of this camera are damaged | The same as without: the presets that are whole can be chosen | The PanelNotice "Check the presets" on the Preset tab, above the pictures. With every one damaged the line "Preset" reads "Off: damaged on the server" |
@@ -95,9 +97,11 @@ The words follow the files that the shot has:
 | ↑ ↓ (K J) | The slider or preset before or after | ↑ ↓ move the crop |
 | P, T | The Preset tab, the next tab | |
 | S, V, H | | Straighten, Vertical, Horizontal |
-| A, O | | The next ratio, swap portrait and landscape |
+| A | Auto exposure, on every tab | The next ratio |
+| O | | Swap portrait and landscape |
 | ⌫ | The chosen slider back to 0, or to the preset's point | Reset the crop |
-| C, R, `\` | Show clipping, crop, show the original | |
+| R | Crop | Turn the photo a quarter clockwise |
+| C, `\` | Show clipping, show the original | |
 | Z, ⇧R | Undo, reset the edits | Z takes back "Reset edits" while its Toast shows |
 | ⏎, Esc | Save, cancel | Apply, back |
 
@@ -117,7 +121,7 @@ The parts of this view refer to these rules, and none has its own.
 
 - **The head** is 36px Buttons without keys. A row under it, over a `line` rule, has the shot's number, the file on show and what is not saved.
 - **The photo** takes the room that is left, 200px at least, with `space-3` round it.
-- **Five tabs:** "Preset", "Light", "Curve", "Clipping", "Crop", with only the chosen part under them. The Crop tab is crop mode. Another tab applies the crop, so there is no "Apply crop". The three sliders have no hint in sight.
+- **Five tabs:** "Preset", "Light", "Curve", "Clipping", "Crop", with only the chosen part under them. The Crop tab is crop mode. Another tab applies the crop, so there is no "Apply crop". The three sliders have no hint in sight. "Turn photo", "Swap to portrait" and "Reset crop" stand under them, two in a row. "Auto" is 36px tall, without a key.
 - **Cancel leaves the view from the Crop tab too,** as from any other. The crop goes with the other changes, and Undo in the Toast brings all of them back. "Reset crop" takes off the crop alone. With a keyboard in a narrow window, Esc still goes back to the tab before with the crop as it was.
 - **Presses:** each tab, ratio and Button is 36px tall and takes a press over 44px, and so does the Toast's Undo at 26px.
 - **The bar** at the foot is "Show original" and "Reset edits", in the PhoneActionBar's look.

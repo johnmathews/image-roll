@@ -2,7 +2,7 @@
 
 image-roll writes in plain words: short, exact and calm. The screen says what a thing is, what just happened and what to do next, in the words the owner uses for his own files: roll, group, shot, keep. The darkroom is drawn on the screen. It is never written on it.
 
-The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 they added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`). On 2026-12-16 a kept shot gained stars, 1 to 5 (the mockup `261216-star-ratings`): the verb is Rate, the thing is stars. On 2026-12-26 the Edit view got its words (the mockups `261216-edit-view`, `261225-tone-curve` and `261226-edit-raw-and-presets`).
+The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 they added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`). On 2026-12-16 a kept shot gained stars, 1 to 5 (the mockup `261216-star-ratings`): the verb is Rate, the thing is stars. On 2026-12-26 the Edit view got its words (the mockups `261216-edit-view`, `261225-tone-curve` and `261226-edit-raw-and-presets`). On 2026-12-28 two keys joined, Turn and Auto exposure, and the words for a quick version (the mockup `261228-turn-and-auto`).
 
 ## The choices
 
@@ -20,8 +20,8 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 
 - **One name for each thing.** A roll is a roll. A shot is a shot, whatever files it holds. A group is a group. The contact sheet is the review screen. Never a second word for the same thing.
 - **Drawn and never named.** The film band, its sprocket holes, the number under each photo and the pencil marks are pictures. No label, toast or message names them. A message names a shot by its file name: "The preview for DSCF4138 didn't load."
-- **A button is a verb and its object.** "Approve roll", "Keep shot", "Clear keep", "Clear stars", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Clear", "Rate", "Edit".
-- **The same verb all the way through.** The key says Keep, the button says "Keep shot", the state says Kept, the toast says "Kept DSCF4135." A toast about one shot names it; one about many at once counts them: "Kept 3 shots." Stars follow the same rule: the key says Rate, the shortcut sheet "Rate shot", the toast "Rated DSCF4128 3 stars." or, on a shot not kept before, "Kept DSCF4128 with 3 stars.", and 0 "Clear stars" with the toast "Cleared the stars on DSCF4128."
+- **A button is a verb and its object.** "Approve roll", "Keep shot", "Clear keep", "Clear stars", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Clear", "Rate", "Edit", "Turn". "Auto exposure" is the one name without a verb, the same on the key, the button and the command. Beside the slider that is named Exposure it is "Auto".
+- **The same verb all the way through.** The key says Keep, the button says "Keep shot", the state says Kept, the toast says "Kept DSCF4135." A toast about one shot names it; one about many at once counts them: "Kept 3 shots." Stars follow the same rule: the key says Rate, the shortcut sheet "Rate shot", the toast "Rated DSCF4128 3 stars." or, on a shot not kept before, "Kept DSCF4128 with 3 stars.", and 0 "Clear stars" with the toast "Cleared the stars on DSCF4128." The key says Turn, the button "Turn photo", the list of edits "Turned", the toast "Turned DSCF4133 a quarter clockwise."
 - **Stars are a degree of Kept, never a state.** A rating is 1 to 5 stars and only a kept shot has one: a star keeps the shot, and clearing the keep clears its stars ("Cleared the keep and the 3 stars on DSCF4128."). A keeper with no stars is simply kept. In words it is always a figure and "stars", "1 star" for one: "3 stars", never "3/5" or "three stars".
 - **A state is one word.** Kept, Undecided. There are two, and every shot starts undecided. A shot the reviewer did not keep is "discarded" while its roll is in review ("31 discarded shots are deleted 14 days after the upload finishes.", "Show discarded") and "rejected" once the roll is approved: its state line then reads Rejected, and the header's third count "rejected". Neither word is a decision: no key, button or command marks a shot discarded or rejected. A shot is kept, or it is left undecided. The header's count in review stays "undecided". A roll's state is a short phrase after its count: "48 shots · in review".
 - **A reason names what the analysis saw.** Two or three words, sentence case, no full stop: "Eyes closed", "Soft", "Flat depth". A reason never says what to do. The reviewer decides.
@@ -92,7 +92,11 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Render error. Retry? | 1 finished photo couldn't be made. · Its originals are in Immich and in the library. · Its edits are kept. · 3 other finished photos are in Immich. (With "Try again".) |
 | Preprocessing 12/17, Queue stalled | 12 of 17 ready to edit, no room on the server for more |
 | Couldn't save. Try again. | The edits on DSCF4133 weren't saved. · The server didn't answer. · They are still here, as you set them. / Check that image-roll is running on the server, then save again. |
-| Rotate, Tilt, Keystone, Transform | Straighten, Vertical, Horizontal |
+| Rotate, Rotate 90° CW, Rotate right | Turn photo · Turned DSCF4133 a quarter clockwise. |
+| Auto-enhance, Auto adjust, Fix, Magic | Auto exposure · Set the exposure of DSCF4129 to +1.3 EV. |
+| Already optimal, No changes made | The exposure of DSCF4135 needed no change. (No Undo button: nothing changed.) |
+| Draft, Proxy, Low quality, Rendering… | Edited, quick version (on a tile: Quick version) |
+| Tilt, Keystone, Transform | Straighten, Vertical, Horizontal |
 | Aspect ratio: As shot | Original |
 | Exposure 0.7, +0,7 stops | +0.7 EV |
 
@@ -127,7 +131,9 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Adjusted | A preset with a saved slider, curve or black or white point. It follows the count: "13 of 15 · adjusted". It says nothing about a verdict. |
 | Edit, edits | "Edit shot" opens the Edit view. "Edits" is all that is set for one photo: its preset, its tones and its crop. The file of the photo never changes. |
 | Edited | The tag on a photo that is drawn with its edits. |
-| Edit not shown | The photo has edits, and this is the plain one: its preset is gone, a file is damaged, or its RAW file is not ready. The opened shot says which. |
+| Quick version | The edits drawn on the camera's JPG, while the RAW file is prepared: "Edited, quick version" in the shot view and in full screen, "Quick version" on a tile. The colours can still change. |
+| Exact picture | The edits drawn from the RAW file. It takes the quick version's place by itself, and the word is then "Edited". |
+| Edit not shown | The photo has edits, and this is the plain one: its preset is gone, a file is damaged, or it has a preset and its RAW file is not ready. The opened shot says which. |
 | Original | The photo with no edit: "Show original", "Showing the original, the camera's JPG". As a ratio: the shape of the camera's own picture. |
 | RAW file, JPG | The two files of one shot. A HEIC is named as one, never as a JPG. A crop alone keeps the JPG. A preset or a tone uses the RAW file, and "File" in the panel names the one on show. |
 | Prepare | What the server does with a RAW file before presets and tones work on it, once for each photo. "Preparing the RAW file", "Retry RAW file". |
@@ -136,9 +142,11 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Light | The tab with Exposure, Contrast, Shadows and Highlights for one photo. |
 | Tones | Exposure, Contrast, Shadows, Highlights, the curve and the two points together: "Presets and tones wait." |
 | Exposure | How light the whole photo is, in EV with a sign and one place: "+0.7 EV", "0.0 EV", "−1.3 EV". |
+| Auto exposure | A press that sets Exposure, up or down, and nothing else: "Auto exposure", and "Auto" beside the slider. A photo that is fine is left alone. |
+| Turn | A quarter clockwise, for a photo that lies on its side: "Turn photo". The list of edits says "Turned" with "90°", "180°" or "270°". The file of the photo never changes. Never "rotate". |
 | Crop | The part of the photo that stays. "Crop photo" opens it, "Apply crop" ends it, "Reset crop" takes it off. Its value is the ratio and the size in pixels, "4:3 · 4328 × 3246", or "Not cropped". |
-| Ratio | The shape of a crop: Free, Original, 3:2, 4:3, 1:1, 16:9. "Swap to portrait" and "Swap to landscape" turn it. |
-| Straighten, Vertical, Horizontal | Turn the photo by up to 15°, and correct walls that lean and lines that run away. "+2.6°" for the first, a whole number for the other two. |
+| Ratio | The shape of a crop: Free, Original, 3:2, 4:3, 1:1, 16:9. "Swap to portrait" and "Swap to landscape" turn it, and never the photo. |
+| Straighten, Vertical, Horizontal | Level the photo by up to 15°, and correct walls that lean and lines that run away. "+2.6°" for the first, a whole number for the other two. |
 | Reset | Take off what is set: "Reset edits", "Reset crop", "Reset curve". The file of the photo is not touched. |
 | Log in, log out | Start and end a session with the one user name and password set on the server. "Login" is the noun: "The login didn't work." |
 

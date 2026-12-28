@@ -8,7 +8,15 @@ The keys for the current screen, always in view along the bottom.
 - A range of keys is two Keycaps with "to" between them, `space-1` apart: "1 to 5 Rate" (Keycap).
 - Shown at 640px and wider. Below that the PhoneActionBar takes its place.
 - Undo is absent on purpose. The Z key shows on the Toast while there is something to undo. The EditView is the exception: Z undoes every step there, and most steps have no toast.
-- 0 Clear stars is absent on purpose, as Z and ⇧A are (mockup `261216-star-ratings`): with it the bar takes two rows below a window of about 1190px. 0 is in the ShortcutSheet, on the ShotDetail's "Clear stars" button and in the LargeView's bar. With "1 to 5 Rate" the contact sheet's bar takes two rows below about 1090px.
+- 0 Clear stars is absent on purpose, as Z and ⇧A are (mockup `261216-star-ratings`): with it the bar takes two rows below a window of about 1190px. 0 is in the ShortcutSheet and on the ShotDetail's "Clear stars" button.
+
+- **R Turn and A Auto exposure are absent on the contact sheet and in the shot view** (brand design call 163), so that the bar keeps its one row. They are in the LargeView's bar, in the ShortcutSheet, in the CommandPalette and on the ShotDetail's buttons.
+
+| Screen | The bar has one row from | In a window with the side column | With R and A |
+| --- | --- | --- | --- |
+| Contact sheet | 895px | 1103px | 1290px |
+| Shot detail view | 970px | 1178px | 1364px |
+| EditView, no side column | 981px, crop mode 995px | | In it already |
 
 ## States
 
@@ -17,8 +25,8 @@ The keys for the current screen, always in view along the bottom.
 | Contact sheet | L H Move, P Keep, U Clear, 1 to 5 Rate, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | Shot detail view | L H Next and previous, P Keep, U Clear, 1 to 5 Rate, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | An approved roll, and between the two presses of ApproveRoll | Keep, Clear, Rate and Edit are absent |
-| EditView | P Preset, T Next tab, ↑ ↓ Choose, ← → Adjust, C Clipping, R Crop, \ Original, Z Undo, ⏎ Save, Esc Cancel |
-| EditView, crop mode | ← → ↑ ↓ Move, ⇧ Move further, S V H Straighten, Vertical, Horizontal, A Ratio, O Swap, ⌫ Reset crop, ⏎ Apply, Esc Back |
+| EditView | P Preset, T Next tab, ↑ ↓ Choose, ← → Adjust, A Auto exposure, C Clipping, R Crop, \ Original, Z Undo, ⏎ Save, Esc Cancel |
+| EditView, crop mode | ← → ↑ ↓ Move, ⇧ Move further, S V H Straighten, Vertical, Horizontal, R Turn, A Ratio, O Swap, ⌫ Reset crop, ⏎ Apply, Esc Back |
 | After G | G then · R Roll list · C Contact sheet · S Settings · P Profile · Esc Cancel, in place of the screen's hints |
 
 A hint is listed only when its key works. No hint is ever faded.

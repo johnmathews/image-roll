@@ -1,0 +1,526 @@
+<title>Where do Turn and Auto exposure go?</title>
+<meta name="claude:search" content="A design mockup of two new keys in a photo review app: turn a photo a quarter, and set its exposure automatically. It shows lettered options for where the keys sit in the full-screen bar and for the words that mark a quick version, in light and dark, with the edit view and the phone.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Fill in, top to bottom:
+  1. The question: one sentence, and what stays as it is.
+  2. One <section class="option"> per option, two to four, lettered A, B, C. Mark one
+     data-recommended. Each changes only what the question is about.
+  3. Every proposed value as a --candidate-* custom property on its option (see the style block); everything
+     else from the system's tokens (var(--ink)), type classes (.body, .caption) and real copy.
+  4. The stage: the real screen or component the change lands in, at its real size, once per
+     theme (the two .pane elements). Add a close-up only beside it, never instead of it.
+  5. Measures: one <li data-fg data-bg data-min> per new colour pairing; the page computes them.
+  The frame (.mockup-*) is plain on purpose; the options are the design.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 70ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  /* The same stage in light and in dark, side by side; stacked on a phone. Each pane is a
+     data-theme subtree, so the system's own tokens switch inside it. */
+  .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-4, 16px); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); overflow-x: auto; }
+  .pane-label { color: var(--ink-secondary); margin: 0 0 var(--space-3, 12px); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The page's own layout ---- */
+  .question { display: grid; gap: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--line); min-width: 0; }
+  .question > .mockup-head h2, .option h3, .also h3 { margin: 0; text-wrap: balance; }
+  .mockup-page, .option, .also { grid-template-columns: minmax(0, 1fr); }
+  .also { display: grid; gap: var(--space-3); }
+  .points { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-0-5); max-width: 78ch; }
+  .points li { position: relative; padding-left: var(--space-4); }
+  .points li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .widths { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .widths th, .widths td { padding: var(--space-1) var(--space-4) var(--space-1) 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: baseline; }
+  .widths thead th { color: var(--ink-secondary); }
+  .table-room { overflow-x: auto; }
+  .panes.is-full { grid-template-columns: minmax(0, 1fr); }
+  .parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+  .part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); min-width: 0; }
+  .side-by { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-start; }
+  .side-by > .points { flex: 1 1 200px; }
+  .eg { color: var(--ink-secondary); margin: 0; }
+  .fit { overflow: auto hidden; }
+  .fit-in { transform-origin: 0 0; }
+  .corner { overflow: hidden; border: 1px solid var(--line); border-right-style: dashed; border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+
+  /* ---- The cards' own styles: LargeView, ShortcutBar, ShotDetail, ShotTile, Toast, EditView,
+     CropOverlay, PhoneActionBar, RatioChoice, ShortcutSheet and CommandPalette. ---- */
+  .app { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; color: var(--ink); text-align: left; }
+  .app :is(p, h1, h2, h3, h4, h5, ul, ol, dl, dd, figure) { margin: 0; padding: 0; }
+  .app :is(ul, ol) { list-style: none; }
+  .app .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dim { color: var(--ink-secondary); }
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn:hover:not(:disabled) { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary, .btn-primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+  .app kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+  .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+  .photo > svg { display: block; width: 100%; height: 100%; }
+  .look-dark { filter: brightness(0.4); }
+  .look-quick { filter: saturate(0.85) contrast(1.12); }
+  .look-exact { filter: saturate(1.08); }
+  .shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
+  .shot.is-focused { outline: 4px solid var(--focus); outline-offset: 2px; }
+  .shot-photo { position: relative; aspect-ratio: 3 / 2; }
+  .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); right: var(--space-2); display: flex; flex-wrap: wrap-reverse; gap: var(--space-1); }
+  .cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+  .cap-row.is-state { flex-wrap: wrap; row-gap: var(--space-0-5); }
+  .cap-row.is-state .rank { margin-left: auto; }
+  .shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shot-no { margin-right: var(--space-1-5); }
+  .shot-file { color: var(--ink-secondary); font-weight: 400; }
+  .score { white-space: nowrap; }
+  .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+  .rank { color: var(--ink-secondary); white-space: nowrap; }
+  .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; color: var(--ink-secondary); }
+  .state[data-state="kept"] { color: var(--keep); }
+  .stars { display: inline-flex; align-items: center; gap: 1px; margin-left: var(--space-1-5); }
+  .star { width: 11px; height: 11px; flex: none; }
+  .star path { fill: currentColor; stroke: currentColor; stroke-width: 0.6; stroke-linejoin: round; }
+  .star.is-empty path { fill: none; stroke-width: 1.1; }
+  .range { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .range .then { color: var(--ink-secondary); }
+  .rate { display: inline-flex; align-items: center; }
+  .rate-star { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); cursor: pointer; }
+  .rate-star:hover { background: var(--tile); }
+  .rate-star .star { width: 16px; height: 16px; }
+  .rate-star.is-lit { color: var(--keep); }
+  .band { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--space-5) var(--space-4); padding: var(--space-4) var(--space-3); background: var(--tile); border-radius: var(--radius-sm); }
+  .toast { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
+  .toast.is-plain { min-height: 44px; box-sizing: border-box; padding-right: var(--space-3); }
+  .toast .btn { height: 26px; padding: 0 var(--space-2); }
+  .toasts { display: grid; gap: var(--space-3); justify-items: start; }
+  /* LargeView. */
+  .window { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; box-sizing: border-box; background: var(--canvas); position: relative; }
+  .large { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--canvas); }
+  .large-stage { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; }
+  .large-photo { position: relative; width: min(calc(100cqw - 32px), calc((100cqh - 32px) * var(--r, 1.5))); aspect-ratio: var(--r, 1.5); }
+  .large-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); background: var(--canvas); box-sizing: border-box; }
+  .large-id { display: inline-flex; align-items: baseline; gap: var(--space-3); min-width: 0; margin-right: auto !important; white-space: nowrap; }
+  .large-id .state { align-self: center; }
+  .large-where { color: var(--ink-secondary); }
+  .large-why { flex: 1 0 100%; min-width: 0; display: grid; gap: var(--space-0-5); }
+  .large-keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); }
+  .hint { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px !important; padding: 0; margin: 0; border: 0; border-radius: var(--radius-sm); background: transparent; cursor: pointer; }
+  .hint kbd + kbd, .key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
+  .hint:hover { background: var(--tile); color: var(--ink); }
+  .large-bar .rate-star { width: 22px; height: 22px; }
+  .large-bar .rate-star .star { width: 14px; height: 14px; }
+  .large-toast { position: relative; height: 0; }
+  .large-toast .toast { position: absolute; right: var(--space-5); bottom: var(--space-3); }
+  .bar-room { border: 1px solid var(--line); border-top: 0; }
+  /* ShortcutBar. */
+  .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+  .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px !important; }
+  /* ShotDetail. */
+  .detail { background: var(--canvas); }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+  .detail-where { color: var(--ink-secondary); }
+  .detail-body { display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+  .app .detail-photo { position: relative; align-self: start; margin: var(--space-8); aspect-ratio: 3 / 2; }
+  .detail-side { display: grid; gap: var(--space-4); align-content: start; padding: var(--space-4); box-sizing: border-box; background: var(--panel); border-left: 1px solid var(--line); }
+  .detail-side.is-alone { width: 280px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .detail-title { display: grid; gap: var(--space-1); }
+  .detail-title .shot-no { margin-right: var(--space-2); }
+  .app .detail-h { margin-bottom: var(--space-1); color: var(--ink-secondary); font-weight: 400; }
+  .rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .facts { display: grid; gap: var(--space-0-5); }
+  .facts > div, .edit-size { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .facts dt.caption { color: var(--ink-secondary); }
+  .facts dd { text-align: right; }
+  .app .detail-why { margin-top: var(--space-1-5); display: grid; gap: var(--space-0-5); }
+  .detail-actions { display: grid; gap: var(--space-2); }
+  .detail-actions .btn { justify-content: space-between; }
+  .detail-main { min-width: 0; align-self: start; }
+  .edited-photo { position: relative; flex: 1 1 220px; min-width: 0; max-width: 420px; aspect-ratio: 3 / 2; }
+  /* PanelTabs, WeightSlider, RatioChoice, CropOverlay and the EditView. */
+  .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-1); }
+  .tab { position: relative; height: 28px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .tab[aria-selected="true"] { background: var(--tile); border-color: var(--ink); }
+  .wslider { display: grid; gap: var(--space-1); min-width: 0; margin-inline: calc(-1 * var(--space-2)); padding: var(--space-0-5) var(--space-2) 0; }
+  .wslider-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .wslider-top:has(.btn) { align-items: center; }
+  .wslider-name { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+  .wslider-value { font-family: var(--font-mono), ui-monospace, monospace; font-size: 12px; line-height: 16px; white-space: nowrap; }
+  .wslider-top .btn { height: 26px; padding: 0 var(--space-2); }
+  .app .wslider-hint { color: var(--ink-secondary); padding-bottom: var(--space-1); }
+  .wslider-track { position: relative; display: block; --thumb: 10px; }
+  .wslider input[type="range"] { --from: calc(var(--lo) * (100% - var(--thumb)) + var(--thumb) / 2); --to: calc(var(--hi) * (100% - var(--thumb)) + var(--thumb) / 2); -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 28px; margin: 0; background: transparent; }
+  .wslider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--control-border) var(--from), var(--ink-secondary) var(--from) var(--to), var(--control-border) var(--to)); }
+  .wslider input[type="range"]::-moz-range-track { height: 4px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--control-border) var(--from), var(--ink-secondary) var(--from) var(--to), var(--control-border) var(--to)); }
+  .wslider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; margin-top: -8px; width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider input[type="range"]::-moz-range-thumb { width: 10px; height: 20px; box-sizing: border-box; border: 2px solid var(--surface, var(--canvas)); border-radius: var(--radius-sm); background: var(--ink); }
+  .wslider-default { position: absolute; top: 20px; left: calc(0.5 * (100% - var(--thumb)) + var(--thumb) / 2 - 1px); width: 2px; height: 6px; background: var(--ink-secondary); }
+  .wslider.is-chosen { --surface: var(--tile); background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+  .ratios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+  .ratio { position: relative; height: 28px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; }
+  .ratio[aria-checked="true"] { background: var(--tile); border-color: var(--ink); }
+  .crop { position: relative; }
+  .crop-photo { position: absolute; inset: 0; }
+  .crop-photo svg { display: block; width: 100%; height: 100%; }
+  .crop-box { position: absolute; inset: 0; box-sizing: border-box; border: 1px solid var(--ink); box-shadow: 0 0 0 1px var(--canvas), inset 0 0 0 1px var(--canvas); }
+  .crop-grid { position: absolute; inset: 0; opacity: 0.5; --n: 3; background: linear-gradient(to right, var(--ink) 1px, transparent 1px) 0 0 / calc(100% / var(--n)) 100%, linear-gradient(to bottom, var(--ink) 1px, transparent 1px) 0 0 / 100% calc(100% / var(--n)); }
+  .crop-handle { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; padding: 0; box-sizing: border-box; border: 1px solid var(--canvas); background: var(--ink); }
+  .edit { height: 100%; display: flex; flex-direction: column; background: var(--canvas); }
+  .edit-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+  .edit-end { display: flex; align-items: center; gap: var(--space-3); }
+  .edit-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; }
+  .edit-stage { position: relative; min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; overflow: hidden; }
+  .edit-photo { position: relative; width: min(calc(100cqw - 64px), calc((100cqh - 64px) * var(--r, 1.5))); aspect-ratio: var(--r, 1.5); }
+  .edit-side { --surface: var(--panel); min-width: 0; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-left: 1px solid var(--line); background: var(--panel); }
+  .edit-side.is-alone { width: 280px; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+  .edit-title { display: grid; gap: var(--space-1); }
+  .edit-part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); align-content: start; }
+  .is-set { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+  .edit-foot { display: grid; gap: var(--space-3); margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--line); }
+  .edit-shape { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1-5) var(--space-2); }
+  .edit-last, .edit-acts { display: grid; gap: var(--space-2); }
+  .edit-last { grid-template-columns: 1fr 1fr; }
+  .edit-last .btn { gap: var(--space-1); padding: 0 var(--space-1); }
+  /* A phone, 390px wide. Each Button and tab is 36px tall and takes a press over 44px. */
+  .phones { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-5) var(--space-6); }
+  .phone-room { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); width: min(390px, 100%); }
+  .is-phone { width: 390px; display: flex; flex-direction: column; }
+  .app.is-phone kbd { display: none; }
+  .is-phone .btn, .is-phone .tab { height: 36px; }
+  .is-phone .btn { padding: 0 var(--space-1-5); }
+  .is-phone .edit-head .btn { padding: 0 var(--space-3); }
+  .is-phone .btn::after, .is-phone .tab::after, .is-phone .ratio::after { content: ""; position: absolute; inset: -5px 0; }
+  .is-phone .toast .btn { height: 26px; padding: 0 var(--space-2); }
+  .is-phone .toast .btn::after { inset: -10px 0; }
+  .is-phone .toast { justify-content: space-between; }
+  .is-phone .tabs.is-many { grid-auto-columns: auto; }
+  .is-phone .wslider-track { --thumb: 14px; }
+  .is-phone .wslider input[type="range"] { height: 44px; }
+  .is-phone .wslider input[type="range"]::-webkit-slider-thumb { width: 14px; height: 28px; margin-top: -12px; }
+  .is-phone .wslider-default { top: 28px; }
+  .is-phone .wslider-top .btn { height: 36px; padding: 0 var(--space-3); }
+  .is-phone .ratios { grid-template-columns: minmax(44px, auto) auto repeat(4, minmax(0, 1fr)); }
+  .is-phone .ratio { height: 36px; padding: 0 var(--space-1); }
+  .is-phone .edit { height: auto; }
+  .is-phone .edit-sub { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--line); }
+  .is-phone .edit-stage { height: 250px; }
+  .is-phone .edit-photo { width: min(calc(100cqw - 24px), calc((100cqh - 24px) * var(--r, 1.5))); }
+  .is-phone .edit-side { gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 0; border-top: 1px solid var(--line); }
+  .is-phone .edit-part .is-set { gap: 0; }
+  .is-phone .edit-acts { grid-template-columns: 1fr 1fr; }
+  .touch { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
+  .touch .btn { flex: 1; }
+  .touch.is-more { padding-top: 0; border-top: 0; }
+  .touch-stars { padding: var(--space-1) var(--space-3) 0; border-top: 1px solid var(--line); }
+  .touch-stars + .touch { border-top: 0; }
+  .touch-stars .rate { display: flex; width: 100%; }
+  .touch-stars .rate-star { flex: 1; height: 44px; }
+  .touch-stars .rate-star .star { width: 20px; height: 20px; }
+  .phone-toast { padding: var(--space-3); }
+  .phone-sheet { padding: var(--space-3); }
+  .phone-sheet .band { grid-template-columns: 1fr 1fr; padding: var(--space-4) var(--space-1-5); }
+  .app .phone-detail { position: relative; margin: var(--space-3); aspect-ratio: 3 / 2; }
+  .shot-nav { display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-3) var(--space-3); }
+  .shot-nav .btn { flex: 1; min-width: 0; }
+  .phone-about { padding: var(--space-4); border-top: 1px solid var(--line); background: var(--panel); display: grid; gap: var(--space-4); }
+  /* ShortcutSheet and CommandPalette, the parts that change. */
+  .panel-part { width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-lg); padding: var(--space-2); }
+  .ss-h { padding: var(--space-1-5) var(--space-2) var(--space-0-5) !important; color: var(--ink-secondary); font-weight: 400; }
+  .ss-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 28px; padding: var(--space-0-5) var(--space-2); box-sizing: border-box; }
+  .ss-what { display: grid; min-width: 0; }
+  .ss-note { color: var(--ink-secondary); }
+  .ss-row.is-lit { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); border-radius: var(--radius-sm); }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: var(--space-4); align-items: start; }
+  .turns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-28 · image-roll</p>
+    <h1 class="title-1">Where do Turn and Auto exposure go?</h1>
+    <p class="body">Two keys are new on the contact sheet, in the shot view and in full screen. Two things are still to choose: their place in the full-screen bar, and the words for a quick version.</p>
+    <ul class="points body">
+      <li><strong>R</strong> turns the photo a quarter clockwise. Each press is one more quarter.</li>
+      <li><strong>A</strong> sets a good exposure. It moves the Exposure slider and nothing else.</li>
+      <li>Both are saved at once as an edit, and Z undoes them. The shot on screen stays.</li>
+    </ul>
+  </header>
+
+  <section class="question" aria-labelledby="q1">
+    <header class="mockup-head">
+      <h2 class="title-1" id="q1">1. Where do the two keys show in the full-screen bar?</h2>
+      <p class="body">At 1000px the bar takes two rows today. The table gives the narrowest window that holds it in one row. This page measures it in your browser.</p>
+    </header>
+    <div class="table-room"><table class="widths caption"><thead><tr><th scope="col">One row from</th><th scope="col">No edits</th><th scope="col">“Edited”</th><th scope="col">“Edited, quick version”</th><th scope="col">The same, kept with 5 stars</th></tr></thead><tbody id="widths"></tbody></table></div>
+
+    <section class="option" id="q1a" aria-labelledby="q1a-h">
+      <div class="option-head"><h3 class="title-2" id="q1a-h">A. Both in the bar</h3><span class="label option-tag">Option 1A</span></div>
+      <ul class="points body"><li>“R Turn” and “A Auto exposure” stand before “⇧E Edit”. Nothing leaves the bar.</li><li>At 1000px it has two rows, as today. At 1280px it has two rows too, where today it has one.</li></ul>
+      <div class="panes" data-draw="window:A"></div>
+      <div class="panes is-full" data-draw="bars:A"></div>
+    </section>
+    <section class="option" id="q1b" data-recommended aria-labelledby="q1b-h">
+      <div class="option-head"><h3 class="title-2" id="q1b-h">B. Both in the bar, and “0 Clear stars” leaves it</h3><span class="label option-tag">Option 1B</span></div>
+      <ul class="points body"><li>The same two keys, and 0 keeps working. It stays in the ? sheet and on the shot view’s “Clear stars” button.</li><li>The bars under the contact sheet and the shot view leave “0 Clear stars” out already.</li><li>At 1280px it has one row, as today. A kept shot with 5 stars and a quick version takes two there.</li><li>In full screen a mouse can no longer clear the stars.</li></ul>
+      <div class="panes" data-draw="window:B"></div>
+      <div class="panes is-full" data-draw="bars:B"></div>
+    </section>
+    <section class="option" id="q1c" aria-labelledby="q1c-h">
+      <div class="option-head"><h3 class="title-2" id="q1c-h">C. Not in the bar</h3><span class="label option-tag">Option 1C</span></div>
+      <ul class="points body"><li>The bar stays as it is today, at every width.</li><li>R and A are in the ? sheet, in Commands (⌘K) and on two buttons of the shot view. They are there in A and B too.</li><li>Nothing in full screen says that the keys exist.</li></ul>
+      <div class="panes" data-draw="window:C"></div>
+      <div class="panes is-full" data-draw="bars:C"></div>
+      <div class="panes" data-draw="lists"></div>
+    </section>
+    <ul class="measures caption">
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">A key’s word in the bar</li>
+      <li data-fg="var(--control-border)" data-bg="var(--canvas)" data-min="3">A keycap’s edge in the bar</li>
+    </ul>
+  </section>
+
+  <section class="question" aria-labelledby="q2">
+    <header class="mockup-head">
+      <h2 class="title-1" id="q2">2. How does the app say that a quick version is on screen?</h2>
+      <ul class="points body">
+        <li>After A, a quick version made from the JPG shows at once.</li>
+        <li>The exact picture needs the RAW file. That takes 40 to 50 seconds on a shot that is not kept.</li>
+        <li>The colours can change when the exact picture comes, because a RAW file has none of the camera’s look.</li>
+      </ul>
+    </header>
+    <section class="option" id="q2a" data-recommended aria-labelledby="q2a-h">
+      <div class="option-head"><h3 class="title-2" id="q2a-h">A. The word says it</h3><span class="label option-tag">Option 2A</span></div>
+      <ul class="points body">
+        <li>“Edited” reads “Edited, quick version” in full screen and in the shot view, until the exact picture is there.</li>
+        <li>A tile has no room for that, so its tag reads “Quick version”. It sits above the formats where the two don’t fit side by side.</li>
+        <li>Nothing moves at the swap: the photo keeps its size.</li>
+      </ul>
+      <div class="panes" data-draw="quick:A"></div>
+    </section>
+    <section class="option" id="q2b" aria-labelledby="q2b-h">
+      <div class="option-head"><h3 class="title-2" id="q2b-h">B. The word, and a line with the reason</h3><span class="label option-tag">Option 2B</span></div>
+      <ul class="points body">
+        <li>The words of A, and two sentences above the full-screen bar and under the list of edits.</li>
+        <li>The bar is taller while the line is there. So the photo gets smaller after A, and larger again at the swap.</li>
+        <li>A tile has no room for a line. It shows the tag of A.</li>
+      </ul>
+      <div class="panes" data-draw="quick:B"></div>
+    </section>
+    <section class="option" id="q2c" aria-labelledby="q2c-h">
+      <div class="option-head"><h3 class="title-2" id="q2c-h">C. Nothing until the swap</h3><span class="label option-tag">Option 2C</span></div>
+      <ul class="points body">
+        <li>“Edited” from the first moment, for both pictures.</li>
+        <li>The colours can change up to 50 seconds later, and nothing says why.</li>
+        <li>It goes against a rule of the design system: a photo that looks other than it is has a word beside it.</li>
+      </ul>
+      <div class="panes" data-draw="quick:C"></div>
+    </section>
+    <ul class="measures caption">
+      <li data-fg="var(--ink)" data-bg="var(--canvas)" data-min="4.5">The tag on a photo</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--canvas)" data-min="4.5">The word in the bar</li>
+      <li data-fg="var(--ink)" data-bg="var(--panel)" data-min="4.5">2B, the reason in the panel</li>
+      <li data-fg="var(--ink-secondary)" data-bg="var(--panel)" data-min="4.5">2B, its second sentence</li>
+    </ul>
+  </section>
+
+  <section class="question" aria-labelledby="q3">
+    <header class="mockup-head">
+      <h2 class="title-1" id="q3">Also new, no choice needed</h2>
+      <p class="body">These parts follow from what is decided. The full-screen bar is drawn as it is today, here and in question 2, because question 1 is open.</p>
+    </header>
+    <section class="also"><h3 class="title-2">What the app says after a press</h3>
+      <ul class="points body"><li>A photo that needs no change stays as it is, so there is nothing to undo.</li></ul>
+      <div class="panes" data-draw="toasts"></div></section>
+    <section class="also"><h3 class="title-2">A portrait on its side, before and after R</h3>
+      <div class="panes" data-draw="turn"></div></section>
+    <section class="also"><h3 class="title-2">The shot view: two more buttons</h3>
+      <div class="panes" data-draw="detail"></div></section>
+    <section class="also"><h3 class="title-2">Crop mode: “Turn photo” with R</h3>
+      <div class="panes" data-draw="crop"></div></section>
+    <section class="also"><h3 class="title-2">The Light tab: “Auto” with A</h3>
+      <div class="panes" data-draw="light"></div>
+      <ul class="measures caption">
+        <li data-fg="var(--ink)" data-bg="var(--tile)" data-min="4.5">“Auto” on the chosen slider</li>
+        <li data-fg="var(--control-border)" data-bg="var(--tile)" data-min="3">Its edge there</li>
+      </ul></section>
+    <section class="also"><h3 class="title-2">On a phone: buttons, for a phone has no keys</h3>
+      <ul class="points body"><li>Each button is 36px tall and takes a press over 44px or more, as the bar’s buttons do now.</li></ul>
+      <div class="panes is-full" data-draw="phones"></div></section>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script>
+(() => {
+  document.body.insertAdjacentHTML('afterbegin', window.IR_PHOTOS)
+  const $ = (s, r = document) => [...r.querySelectorAll(s)]
+  // ---- Small parts, in the cards' markup ----
+  const kbd = (...k) => k.map((x) => `<kbd>${x}</kbd>`).join('')
+  const btn = (label, key = '', more = '', cls = 'btn-secondary') => `<button class="btn ${cls} label" type="button" ${more}>${label}${key ? kbd(key) : ''}</button>`
+  const starSvg = (lit) => `<svg class="star${lit ? '' : ' is-empty'}" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 0.8L7.4 4.5 11.4 4.7 8.3 7.2 9.4 11.1 6 8.9 2.6 11.1 3.7 7.2 0.6 4.7 4.6 4.5Z"/></svg>`
+  const rate = (name, n = 0) => `<span class="rate" role="radiogroup" aria-label="Stars for ${name}">${[1, 2, 3, 4, 5].map((i) => `<button class="rate-star${i <= n ? ' is-lit' : ''}" type="button" role="radio" aria-checked="${i === n}" aria-label="${i} star${i > 1 ? 's' : ''}">${starSvg(i <= n)}</button>`).join('')}</span>`
+  const ring = '<svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'
+  const tick = '<svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+  const state = (stars = null) => stars === null
+    ? `<span class="state caption" data-state="undecided">${ring}Undecided</span>`
+    : `<span class="state caption-strong" data-state="kept">${tick}Kept<span class="stars" role="img" aria-label="${stars} stars">${starSvg(true).repeat(stars)}</span></span>`
+  const toast = (text, undo = true) => `<div class="toast${undo ? '' : ' is-plain'}" role="status"><span>${text}</span>${undo ? btn('Undo', 'Z') : ''}</div>`
+  const tag = (t) => `<span class="tag code-small">${t}</span>`
+  // ---- Photos: a portrait is a part of a drawn photo; "side" is that same part, a quarter back ----
+  const W = 133.33
+  const inner = (id, x0, side) => side
+    ? `<g transform="matrix(0 -1 1 0 0 ${W + x0})"><use href="#ph-${id}" width="300" height="200"/></g>`
+    : `<use href="#ph-${id}" width="300" height="200"/>`
+  const svg = (box, look, inside) => `<svg viewBox="${box}" ${look ? `class="look-${look}"` : ''} aria-hidden="true" focusable="false">${inside}</svg>`
+  const wide = (id, look = '') => svg('0 0 300 200', look, `<use href="#ph-${id}" width="300" height="200"/>`)
+  const X0 = 38
+  const sideways = (look = '') => svg('0 0 200 133.33', look, inner('c1', X0, true))
+  const upright = (look = '') => svg(`${X0} 0 ${W} 200`, look, inner('c1', X0, false))
+  const uprightInBox = (look = '') => svg('0 0 300 200', look, `<svg x="83.33" y="0" width="${W}" height="200" viewBox="${X0} 0 ${W} 200">${inner('c1', X0, false)}</svg>`)
+  // ---- LargeView ----
+  const hint = (keys, word) => `<button class="hint caption" type="button">${keys}${word}</button>`
+  const largeKeys = (opt, name, stars) => [
+    hint(kbd('L', 'H'), 'Next and previous'), hint(kbd('P'), 'Keep'), hint(kbd('U'), 'Clear'),
+    `<span class="hint caption"><span class="range">${kbd('1')}<span class="then">to</span>${kbd('5')}</span>${rate(name, stars || 0)}</span>`,
+    opt === 'B' ? '' : hint(kbd('0'), 'Clear stars'),
+    opt === 'A' || opt === 'B' ? hint(kbd('R'), 'Turn') + hint(kbd('A'), 'Auto exposure') : '',
+    hint(kbd('⇧E'), 'Edit'), hint(kbd('E', 'Esc'), 'Back')].join('')
+  const largeBar = (opt, { name = 'DSCF4133', no = 28, word = '', stars = null, where = 'Group 8 · 1 of 4', why = '' } = {}) =>
+    `<footer class="large-bar">${why ? `<div class="large-why caption">${why}</div>` : ''}<p class="large-id"><span class="shot-id code"><span class="shot-no">${no}</span><span class="shot-file">${name}</span></span>${state(stars)}${word ? `<span class="caption large-where">${word}</span>` : ''}<span class="caption large-where">${where}</span></p><span class="large-keys">${largeKeys(opt, name, stars)}</span></footer>`
+  const large = ({ photo, r = 1.5, bar, say = '' }) => `<div class="large" role="group" aria-label="Full screen"><div class="large-stage"><div class="large-photo" style="--r:${r}"><div class="photo">${photo}</div></div></div>${say ? `<div class="large-toast">${say}</div>` : ''}${bar}</div>`
+  const device = (w, h, html) => `<div class="fit" data-w="${w}"><div class="fit-in"><div class="window" style="width:${w}px;height:${h}px">${html}</div></div></div>`
+  // ---- The question's measures: the narrowest window that holds the bar in one row ----
+  const room = document.createElement('div')
+  room.className = 'app'
+  room.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;width:0;height:0;overflow:hidden'
+  document.body.append(room)
+  const rowsAt = (html, w) => {
+    room.innerHTML = `<div style="width:${w}px">${html}</div>`
+    const tops = new Set($('.large-id, .hint, .key', room).map((e) => { const b = e.getBoundingClientRect(); return Math.round((b.top + b.height / 2) / 10) }))
+    return { rows: tops.size, tall: Math.round(room.firstChild.firstChild.getBoundingClientRect().height) }
+  }
+  const oneRowFrom = (html) => { let lo = 400, hi = 2400; while (lo < hi) { const m = (lo + hi) >> 1; if (rowsAt(html, m).rows === 1) hi = m; else lo = m + 1 } return lo }
+  const CASES = [{}, { word: 'Edited' }, { word: 'Edited, quick version' }, { word: 'Edited, quick version', stars: 5 }]
+  const from = (opt) => CASES.map((c) => oneRowFrom(largeBar(opt, c)))
+  // ---- A shot on the sheet ----
+  const tile = ({ no, name, photo, tags = ['RAW+JPG'], score = 86, rank = '1 of 4', focused = false }) => `<article class="shot${focused ? ' is-focused' : ''}"><div class="shot-photo"><div class="photo">${photo}</div><span class="tags-bottom">${tags.map(tag).join('')}</span></div><div class="cap"><div class="cap-row"><span class="shot-id code"><span class="shot-no">${no}</span><span class="shot-file">${name}</span></span><span class="score code"><span class="caption">Score</span>${score}</span></div><div class="cap-row is-state">${state()}<span class="rank caption">${rank}</span></div></div></article>`
+  const part = (label, html) => `<div class="part"><p class="eg caption">${label}</p><div class="app">${html}</div></div>`
+  const facts = (rows) => `<dl class="facts">${rows.map(([k, v, c = '']) => `<div><dt class="${c}">${k}</dt><dd class="code">${v}</dd></div>`).join('')}</dl>`
+  const section = (h, html) => `<section><h4 class="detail-h caption">${h}</h4>${html}</section>`
+  const title = (no, name) => `<div class="detail-title"><p class="title-1"><span class="shot-no">${no}</span>${name}</p><div class="cap-row">${state()}</div></div>`
+  const actions = `<div class="detail-actions">${btn('Keep shot', 'P')}${btn('Clear keep', 'U', 'disabled')}${btn('Clear stars', '0', 'disabled')}${btn('Edit shot', '⇧E')}${btn('Turn photo', 'R')}${btn('Auto exposure', 'A')}</div>`
+  const WHY = ['This is a quick version, made from the JPG.', 'The exact picture shows once the RAW file is ready.']
+  const key = (k, word) => `<span class="key caption">${kbd(...k)}${word}</span>`
+  // ---- The Edit view ----
+  const slider = (name, value, at, { k = '', auto = '', hintText = '', chosen = false } = {}) => `<div class="wslider${chosen ? ' is-chosen' : ''}"><div class="wslider-top"><span class="body wslider-name">${name}${k ? kbd(k) : ''}${auto}</span><span class="wslider-value">${value}</span></div><span class="wslider-track"><input type="range" tabindex="-1" aria-label="${name}" min="0" max="100" step="0.1" value="${at * 100}" style="--lo:${Math.min(0.5, at)};--hi:${Math.max(0.5, at)}"><i class="wslider-default"></i></span>${hintText ? `<p class="caption wslider-hint">${hintText}</p>` : ''}</div>`
+  const light = (phone) => `<div class="edit-part"><div class="is-set">${slider('Exposure', '+1.3 EV', 0.63, { auto: btn('Auto', phone ? '' : 'A', 'aria-label="Auto exposure"'), chosen: !phone })}${slider('Contrast', '0', 0.5)}${slider('Shadows', '0', 0.5)}${slider('Highlights', '0', 0.5)}</div></div>`
+  const tabs = (names, on) => `<div class="tabs${names.length > 3 ? ' is-many' : ''}" role="tablist" aria-label="Edits">${names.map((n) => `<button class="tab label" type="button" role="tab" aria-selected="${n === on}">${n}</button>`).join('')}</div>`
+  const editTitle = (no, name, file) => `<div class="edit-title"><p class="title-1">${no} <span class="shot-file">${name}</span></p>${facts([['File', file, 'caption'], ['Preset', '<span class="body">None</span>', 'caption']])}</div>`
+  const lightSide = (alone) => `<aside class="edit-side${alone ? ' is-alone' : ''}" aria-label="Edits">${editTitle(24, 'DSCF4112', 'DSCF4112.RAF')}${tabs(['Preset', 'Light', 'Curve'], 'Light')}${light(false)}<div class="edit-foot"><div class="edit-shape"><p class="caption dim">Crop</p><span class="body">Not cropped</span>${btn('Crop photo', 'R')}</div><div class="edit-last">${btn('Show original', '\\')}${btn('Reset edits', '⇧R')}</div></div></aside>`
+  const ratios = `<div class="ratios" role="radiogroup" aria-label="Ratio">${['Free', 'Original', '2:3', '3:4', '1:1', '9:16'].map((r, i) => `<button class="ratio ${i < 2 ? 'label' : 'code'}" type="button" role="radio" aria-checked="${i === 1}">${r}</button>`).join('')}</div>`
+  const cropSide = (alone) => `<aside class="edit-side${alone ? ' is-alone' : ''}" aria-label="Edits">${editTitle(28, 'DSCF4133', 'DSCF4133.JPG')}<div class="edit-part"><p class="title-3">Crop</p>${ratios}<div class="is-set">${slider('Straighten', '0.0°', 0.5, { k: 'S', hintText: 'Right turns the photo clockwise.', chosen: true })}${slider('Vertical', '0', 0.5, { k: 'V', hintText: 'Right makes the top wider: for a building that leans back.' })}${slider('Horizontal', '0', 0.5, { k: 'H', hintText: 'Right makes the right side taller.' })}</div><div class="edit-size"><span class="caption dim">Size</span><span class="code">5152 × 7728</span></div><div class="edit-acts">${btn('Turn photo', 'R')}${btn('Swap to landscape', 'O')}${btn('Reset crop', '⌫')}${btn('Apply crop', '⏎')}</div></div></aside>`
+  const handles = [[0, 0], [50, 0], [100, 0], [100, 50], [100, 100], [50, 100], [0, 100], [0, 50]].map(([x, y]) => `<i class="crop-handle" style="left:${x}%;top:${y}%"></i>`).join('')
+  const cropPhoto = `<div class="crop edit-photo" style="--r:0.6667"><div class="crop-photo">${upright()}</div><div class="crop-box"><div class="crop-grid"></div></div>${handles}</div>`
+  const editHead = (said, k = true, phone = false) => `<header class="edit-head">${btn('Cancel', phone ? '' : 'Esc', '', 'btn-quiet')}<div class="edit-end">${phone ? '' : `<p class="caption">${said}</p>`}${btn('Save edits', k && !phone ? '⏎' : '', '', 'btn-primary')}</div></header>`
+  const lightKeys = `<footer class="keys">${key(['P'], 'Preset')}${key(['T'], 'Next tab')}${key(['↑', '↓'], 'Choose')}${key(['←', '→'], 'Adjust')}${key(['A'], 'Auto exposure')}${key(['C'], 'Clipping')}${key(['R'], 'Crop')}${key(['\\'], 'Original')}${key(['Z'], 'Undo')}${key(['⏎'], 'Save')}${key(['Esc'], 'Cancel')}</footer>`
+  const cropKeys = `<footer class="keys">${key(['←', '→', '↑', '↓'], 'Move')}${key(['⇧'], 'Move further')}${key(['S', 'V', 'H'], 'Straighten, Vertical, Horizontal')}${key(['R'], 'Turn')}${key(['A'], 'Ratio')}${key(['O'], 'Swap')}${key(['⌫'], 'Reset crop')}${key(['⏎'], 'Apply')}${key(['Esc'], 'Back')}</footer>`
+  const editView = (said, stage, side, keys, k) => device(1000, 720, `<div class="edit">${editHead(said, k)}<div class="edit-body"><div class="edit-stage">${stage}</div>${side}</div>${keys}</div>`)
+  const list = (...items) => `<ul class="points caption">${items.map((i) => `<li>${i}</li>`).join('')}</ul>`
+  const phone = (label, html) => `<div class="phone-room"><p class="eg caption">${label}</p><div class="fit" data-w="390"><div class="fit-in"><div class="app window is-phone">${html}</div></div></div></div>`
+  const five = ['Preset', 'Light', 'Curve', 'Clipping', 'Crop']
+  const row = (what, note, k, lit) => `<li class="ss-row${lit ? ' is-lit' : ''}"><span class="ss-what"><span>${what}</span>${note ? `<span class="ss-note caption">${note}</span>` : ''}</span><span>${kbd(k)}</span></li>`
+
+  // ---- What each data-draw puts in a pane ----
+  const DRAW = {
+    window: (opt) => part('Full screen in a window of 1000 × 640, drawn smaller, just after R', device(1000, 640, large({ photo: upright(), r: 0.6667, bar: largeBar(opt, { word: 'Edited' }), say: toast('Turned DSCF4133 a quarter clockwise.') }))),
+    bars: (opt) => [1000, 1280, 1440].map((w) => {
+      const html = largeBar(opt, { word: 'Edited' })
+      const { rows, tall } = rowsAt(html, w)
+      return part(`The bar at ${w}px: ${rows === 1 ? 'one row' : `${rows} rows`}, ${tall}px tall`, `<div class="fit" data-w="${w}" data-least="0.75"><div class="fit-in"><div class="bar-room" style="width:${w}px;box-sizing:border-box">${html}</div></div></div>`)
+    }).join(''),
+    lists: () => `<div class="two">${part('The ? sheet, its group “Deciding”', `<div class="panel-part"><p class="ss-h caption">Deciding</p><ul>${row('Edit shot', '', '⇧E')}${row('Turn photo', 'A quarter clockwise', 'R')}${row('Auto exposure', '', 'A')}</ul></div>`)}${part('Commands, its group “Shot”', `<div class="panel-part"><p class="ss-h caption">Shot</p><ul>${row('Edit shot', '', '⇧E', true)}${row('Turn photo', '', 'R')}${row('Auto exposure', '', 'A')}</ul></div>`)}</div>`,
+    quick: (opt) => {
+      const word = opt === 'C' ? 'Edited' : 'Edited, quick version'
+      const small = opt === 'C' ? 'Edited' : 'Quick version'
+      const why = opt === 'B' ? `<p>${WHY[0]}</p><p class="dim">${WHY[1]}</p>` : ''
+      const bar = largeBar('today', { name: 'DSCF4129', no: 24, word, where: 'Group 7 · 3 of 5', why })
+      const whole = part('Full screen in a window of 1280 × 720, drawn smaller', device(1280, 720, large({ photo: wide('p2', 'quick'), bar, say: toast('Set the exposure of DSCF4129 to +1.3 EV.') })))
+      const corner = part('The left end of its bar, at real size', `<div class="corner"><div style="width:1280px">${bar}</div></div>`)
+      const shot = part('The shot view: its tags, and its list of edits', `<div class="side-by"><figure class="edited-photo"><div class="photo">${wide('p2', 'quick')}</div><span class="tags-bottom">${tag('RAW+JPG')}${tag(word)}</span></figure><aside class="detail-side is-alone">${title(24, 'DSCF4129')}${section('Edits', facts([['Exposure', '+1.3 EV']]) + (why ? `<div class="detail-why caption">${why}</div>` : ''))}</aside></div>`)
+      const t = (tags, look) => tile({ no: 24, name: 'DSCF4129', photo: wide('p2', look), tags, score: 74, rank: '3 of 5' })
+      const sheet = part('The contact sheet: before A, at once after it, and with the exact picture', `<div class="band">${t(['RAW+JPG'], 'dark')}${t(['RAW+JPG', small], 'quick')}${t(['RAW+JPG', 'Edited'], 'exact')}</div>`)
+      return `<div class="parts">${whole}${corner}${shot}${sheet}</div>`
+    },
+    toasts: () => `<div class="app toasts">${toast('Turned DSCF4133 a quarter clockwise.')}${toast('Set the exposure of DSCF4129 to +1.3 EV.')}${toast('The exposure of DSCF4135 needed no change.', false)}</div>`,
+    turn: () => `<div class="parts">${part('On the contact sheet, before and after', `<div class="band" style="grid-template-columns:repeat(2,minmax(0,180px));column-gap:var(--space-8)">${tile({ no: 28, name: 'DSCF4133', photo: sideways(), focused: true })}${tile({ no: 28, name: 'DSCF4133', photo: uprightInBox(), tags: ['RAW+JPG', 'Edited'], focused: true })}</div>`)}${part('In full screen, before', device(1280, 720, large({ photo: sideways(), bar: largeBar('today') })))}${part('In full screen, after', device(1280, 720, large({ photo: upright(), r: 0.6667, bar: largeBar('today', { word: 'Edited' }), say: toast('Turned DSCF4133 a quarter clockwise.') })))}</div>`,
+    detail: () => `<div class="parts">${part('In a window of 1280px, beside the roll list, drawn smaller', `<div class="fit" data-w="1072"><div class="fit-in"><div class="window detail" style="width:1072px"><header class="detail-head">${btn('Back to contact sheet', 'Esc', '', 'btn-quiet')}<p class="detail-where caption">Group 8 · Similar · shot 1 of 4</p></header><div class="detail-body"><div class="detail-main"><figure class="detail-photo"><div class="photo">${uprightInBox()}</div><span class="tags-bottom">${tag('RAW+JPG')}${tag('Edited')}</span></figure></div><aside class="detail-side">${title(28, 'DSCF4133')}${section('Stars', `<div class="rate-row">${rate('DSCF4133')}<span class="range">${kbd('1')}<span class="then caption">to</span>${kbd('5')}</span></div>`)}${facts([['Score', '86', 'caption'], ['Rank in its group', '1 of 4', 'caption']])}${section('Reasons', '<p>No problems found.</p>')}${section('Signals', facts([['Sharpness', 91], ['Subject', 88], ['Depth', 84], ['Aesthetics', 79]]))}${section('Edits', facts([['Turned', '90°'], ['Exposure', '+1.3 EV']]))}${actions}</aside></div></div></div></div>`)}<div class="side-by">${part('The buttons, at real size', `<aside class="detail-side is-alone">${section('Edits', facts([['Turned', '90°'], ['Exposure', '+1.3 EV']]))}${actions}</aside>`)}${list('“Turn photo” and “Auto exposure” stand under “Edit shot”.', 'The list of edits gets a line “Turned”.')}</div></div>`,
+    crop: () => `<div class="parts">${part('The Edit view in a window of 1000px, drawn smaller, after R and R again', editView('1 change not saved', cropPhoto, cropSide(false), cropKeys, false))}<div class="side-by">${part('The panel, at real size', cropSide(true))}${list('R opens crop, as now. In crop mode R turns the photo.', '“Turn photo” turns the photo and its crop. “Swap to landscape” turns the crop alone.', 'A stays “Ratio” in crop mode, as now.')}</div></div>`,
+    light: () => `<div class="parts">${part('The Edit view in a window of 1000px, drawn smaller, after A', editView('1 change not saved', `<div class="edit-photo"><div class="photo">${wide('p2', 'exact')}</div></div>`, lightSide(false), lightKeys, true))}<div class="side-by">${part('The panel, at real size', lightSide(true))}${list('“Auto” moves Exposure and leaves the other sliders.', 'In this view it is a change like any other: “Save edits” saves it, and Z takes it back.')}</div></div>`,
+    phones: () => `<div class="phones">${phone('The contact sheet', `<div class="phone-sheet"><div class="band">${tile({ no: 28, name: 'DSCF4133', photo: uprightInBox(), tags: ['RAW+JPG', 'Edited'], focused: true })}${tile({ no: 29, name: 'DSCF4134', photo: wide('c2'), score: 81, rank: '2 of 4' })}</div></div><div class="phone-toast">${toast('Turned DSCF4133 a quarter clockwise.')}</div><div class="touch">${btn('Keep shot')}${btn('Open shot')}${btn('Edit shot')}</div><div class="touch is-more">${btn('Turn photo')}${btn('Auto exposure')}</div>`)}${phone('The shot view', `<figure class="phone-detail"><div class="photo">${uprightInBox()}</div><span class="tags-bottom">${tag('RAW+JPG')}${tag('Edited')}</span></figure><div class="shot-nav">${btn('Previous shot')}<span class="caption dim">1 of 4</span>${btn('Next shot')}</div><div class="phone-about">${title(28, 'DSCF4133')}</div><div class="touch-stars">${rate('DSCF4133')}</div><div class="touch">${btn('Keep shot')}${btn('Edit shot')}</div><div class="touch is-more">${btn('Turn photo')}${btn('Auto exposure')}</div>`)}${phone('The Edit view, Light', `<div class="edit">${editHead('', false, true)}<div class="edit-sub"><p class="code">24 <span class="shot-file">DSCF4112.RAF</span></p><p class="caption">1 change not saved</p></div><div class="edit-stage"><div class="edit-photo"><div class="photo">${wide('p2', 'exact')}</div></div></div><aside class="edit-side" aria-label="Edits">${tabs(five, 'Light')}${light(true)}</aside><div class="touch">${btn('Show original')}${btn('Reset edits')}</div></div>`)}${phone('The Edit view, Crop', `<div class="edit">${editHead('', false, true)}<div class="edit-sub"><p class="code">28 <span class="shot-file">DSCF4133.JPG</span></p><p class="caption">1 change not saved</p></div><div class="edit-stage">${cropPhoto}</div><aside class="edit-side" aria-label="Edits">${tabs(five, 'Crop')}<div class="edit-part">${ratios}<div class="is-set">${slider('Straighten', '0.0°', 0.5)}${slider('Vertical', '0', 0.5)}${slider('Horizontal', '0', 0.5)}</div><div class="edit-acts">${btn('Turn photo')}${btn('Swap to landscape')}${btn('Reset crop')}</div></div></aside><div class="touch">${btn('Show original')}${btn('Reset edits')}</div></div>`)}</div>`,
+  }
+  const fit = () => { for (const f of $('.fit')) { const w = Number(f.dataset.w), s = Math.max(Math.min(1, f.clientWidth / w), Number(f.dataset.least || 0)); const i = f.firstElementChild; i.style.width = `${w}px`; i.style.transform = `scale(${s})`; f.style.height = `${Math.ceil(i.offsetHeight * s)}px` } }
+  const draw = () => {
+    const widths = Object.fromEntries(['today', 'A', 'B'].map((o) => [o, from(o)]))
+    document.getElementById('widths').innerHTML = [['The bar today, and 1C', 'today'], ['1A, both added', 'A'], ['1B, both added, “0 Clear stars” gone', 'B']].map(([n, o]) => `<tr><th scope="row">${n}</th>${widths[o].map((w) => `<td class="code">${w}px</td>`).join('')}</tr>`).join('')
+    for (const el of $('[data-draw]')) {
+      const [name, arg] = el.dataset.draw.split(':')
+      el.innerHTML = ['light', 'dark'].map((t) => `<div class="pane" data-theme="${t}"><p class="label pane-label">${t === 'light' ? 'Light' : 'Dark'}</p><div class="parts">${DRAW[name](arg)}</div></div>`).join('')
+    }
+    fit()
+    window.MEASURED = { widths, sheet: null }
+  }
+  window.IRM = { rowsAt, oneRowFrom, largeBar, key, kbd, lightKeys, cropKeys }
+  document.fonts.ready.then(() => Promise.all(['500 11px', '400 12px', '500 12px'].map((f) => document.fonts.load(`${f} ${getComputedStyle(document.documentElement).getPropertyValue(f.startsWith('500 11') ? '--font-mono' : '--font-sans')}`)))).then(draw)
+  addEventListener('resize', fit)
+})()
+</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return parts.slice(0, 3)
+    }
+    const lum = ([r, g, b]) => [r, g, b]
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

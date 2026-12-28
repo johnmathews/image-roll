@@ -11,7 +11,11 @@ The part of a photo that stays, drawn on the whole photo, with its handles, its 
 
 ## No empty corner
 
-The crop never reaches past the edge of the photo. When the photo is turned, the crop gets smaller by itself until it fits, and it gets its old size back when the photo is turned back. "Size" in the panel shows what is left: in 3:2, 1° costs 5% of the photo and 3° costs 14%.
+The crop never reaches past the edge of the photo. When the photo is straightened, the crop gets smaller by itself until it fits, and it gets its old size back when Straighten goes back to 0. "Size" in the panel shows what is left: in 3:2, 1° costs 5% of the photo and 3° costs 14%.
+
+## A photo turned a quarter
+
+"Turn photo" in the panel, or R, turns the photo a quarter clockwise (mockup `261228-turn-and-auto`). The crop turns with it: the same part of the scene stays, and its size reads the other way round. The handles, the grid and the shade stay upright.
 
 ## A RAW file that holds more than its JPG
 

@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=260 subtitle="The small solid tags over a photo: Pick, the formats, a video’s length" -->
+<!-- @dsCard group="Shot" height=440 subtitle="The small solid tags over a photo: Pick, the formats, a video’s length" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -47,6 +47,8 @@
   .places { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 200px)); gap: var(--space-4); }
   .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); right: var(--space-2); display: flex; flex-wrap: wrap-reverse; gap: var(--space-1); }
   .shot-photo .tags-bottom .tag { position: static; }
+  /* A quick version, made from the JPG: its colours differ from the exact picture's. */
+  .look-quick { filter: saturate(0.85) contrast(1.12); }
   .look-warm { filter: sepia(0.28) saturate(0.95) contrast(0.86) brightness(1.04); }
 </style>
 </head>
@@ -82,6 +84,9 @@
 </div>
 <div class="eg-block"><p class="eg caption">A shot with edits: “Edited” after the formats</p>
 <div class="shot-photo"><div class="photo"><svg class="look-warm" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited</span></span></div>
+</div>
+<div class="eg-block"><p class="eg caption">A quick version of the edits, on a tile</p>
+<div class="shot-photo"><div class="photo"><svg class="look-quick" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Quick version</span></span></div>
 </div>
 <div class="eg-block"><p class="eg caption">Edits that can’t be shown: “Edit not shown”, above the formats where both don’t fit</p>
 <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edit not shown</span></span></div>

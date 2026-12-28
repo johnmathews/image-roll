@@ -13,6 +13,8 @@ A small solid tag over a photo: the analysis's suggestion, the shot's file forma
 | Suggested skip | `canvas`, `ink`, `code-small` | Top left | The analysis found a clear failure: closed eyes, a blurred subject, an exact duplicate |
 | Formats | `canvas`, `ink`, `code-small` | Bottom left | The shot's files, joined by a plus sign: "RAW+JPG", "RAW", "JPG", "HEIC", "HEIC+MOV" |
 | Edited | `canvas`, `ink`, `code-small` | Bottom left, `space-1` after the formats | The photo is drawn with the edits saved for it, or that picture is on its way. Where there is no photo to see ("Preview didn’t load.", "Set aside", "Deleted", "No preview") it says only that the shot has edits |
+| Quick version | `canvas`, `ink`, `code-small` | On a tile, in the place of "Edited". Above the formats where both don't fit, `space-1` between them | The edits are drawn on the JPG until the RAW file is ready, so the colours can still change (mockup `261228-turn-and-auto`, 2A) |
+| Edited, quick version | `canvas`, `ink`, `code-small` | In the shot view, in the place of "Edited" | The same: a large photo has room for both words |
 | Edit not shown | `canvas`, `ink`, `code-small` | In the place of "Edited". Where a narrow tile has no room for both, it goes above the formats, `space-1` between them | The photo has edits and can't be shown with them, so this is the plain one. The opened shot says why (mockup `261226-edit-not-shown`, A) |
 | Length | `canvas`, `ink`, `code-small` | Bottom right | A video's length: "0:42" |
 | Version | `canvas`, `ink`, `code-small` | Bottom left, or both corners with the split | Whose version the ComparisonView shows: "image-roll", "Lightroom", "Difference map" |
@@ -27,7 +29,7 @@ A tag has none. It does not change when the shot is kept or focused.
 
 ## Never
 
-`keep` or `accent` on a tag. A suggestion is a hint and never a state. A see-through tag. Two tags in one corner: "Edited" or "Edit not shown" with the formats is the one exception, for both say which picture this is, and Pick may hold the corner above.
+`keep` or `accent` on a tag. A suggestion is a hint and never a state. A see-through tag. Two tags in one corner: "Edited", its two quick versions or "Edit not shown" with the formats is the one exception, for both say which picture this is, and Pick may hold the corner above.
 
 ## You provide
 
