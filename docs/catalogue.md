@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §16.3, 2026-12-27 for the rest ([tests](../tests/catalogue/), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §8 and §16, 2026-12-27 for the rest ([tests](../tests/catalogue/), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -234,6 +234,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0012_edits` | adds the table `edits`, empty, for the edit of a photo (§16). No other table changes. One-way: older code refuses a catalogue at version 12 |
 | `0013_finished_photos` | adds the tables `finished_luts` and `finished_photos`, empty, for the photos made of edits (§17). No other table changes, and a roll approved before it gets none. One-way: older code refuses a catalogue at version 13 |
 | `0014_retired_not_in_immich` | adds the columns `immich_recorded` and `not_in_immich` to `retired_files`, null in every row it keeps, and creates the trigger `retired_files_match` again so that it compares them (§11.5). A file retired before it reads as not known. One-way: older code refuses a catalogue at version 14 |
+| `0015_turn` | changes no table and no row: the document of an edit has a new field, `turn` (§16.2), and an edit from before reads as not turned. One-way: older code would take an edit with the field for a damaged one, and refuses a catalogue at version 15 |
 
 ## 9. Errors
 
@@ -574,14 +575,15 @@ One row per edited original. A photo with no row has no edit.
 | `darkest`, `lightest` | a tone from 0 to 255, or null | null |
 | `points` | up to 5 pairs, by the rules of a preset's curve (§15.2), which the same code checks | `[]` |
 | `black_point`, `white_point` | 0 to 100, or null for the preset's own | null |
+| `turn` | quarter turns clockwise, 0 to 3. The file is turned first, and the rest of the shape is of the photo as it is seen then ([edit.md](edit.md) §1.9) | 0 |
 | `straighten` | tenths of a degree, -150 to 150. Positive is clockwise | 0 |
 | `vertical`, `horizontal` | -100 to 100 | 0 |
-| `crop` | null, or `left`, `top`, `width` and `height` as shares of the straightened frame. Each goes from 0 to 1 with 6 decimals at most. The width and the height are over 0, and the crop ends inside the frame | null |
+| `crop` | null, or `left`, `top`, `width` and `height` as shares of the turned and straightened frame. Each goes from 0 to 1 with 6 decimals at most. The width and the height are over 0, and the crop ends inside the frame | null |
 | `ratio` | `free`, `original`, `3:2`, `4:3`, `1:1` or `16:9` | `original` |
 | `ratio_turned` | true when the sides of the ratio are swapped, as for a portrait crop of a landscape photo. With `free`, when the crop's own sides are swapped | false |
 | `beyond_camera` | true when a hand drew the crop past the edge of the camera's own picture, which only the RAW has room for. Never true without a crop | false |
 
-1. `straighten`, `vertical`, `horizontal`, `crop`, `ratio`, `ratio_turned` and `beyond_camera` are the **shape**. The others but `preset` are the **tones**.
+1. `turn`, `straighten`, `vertical`, `horizontal`, `crop`, `ratio`, `ratio_turned` and `beyond_camera` are the **shape**. The others but `preset` are the **tones**.
 2. **No crop is not a crop of the whole frame.** Null is the camera's own edge. Where the camera cropped its JPG, a crop of 0, 0, 1, 1 is the whole RAW, which is larger. It is stored as it is, and it is an edit. On a shot with one file it shows the same as null, so there it counts as no edit ([edit.md](edit.md) §1.1 item 4).
 3. The check does not compare the crop with the ratio, because that takes the size of the frame.
 4. **Which file an edit reads:** the RAW when it has a preset or changes a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has. When a shot has two files of a kind, the first catalogued counts. `Originals.read_by()` in `edit.py` says which.
@@ -592,7 +594,7 @@ One row per edited original. A photo with no row has no edit.
 1. `edit_of(shot_id)` returns the shot's `Edit`, or `None`. It answers in every state of the roll. `edits_of_roll(roll_id)` returns the edits of the roll's photos by the checksum each belongs to, for the contact sheet.
 2. `set_edit(shot_id, edit, made_on=..., actor=..., action=..., detail=...)` saves the edit, or removes it when `edit` is `None` or changes nothing. It returns whether anything changed. The shot's decision and stars stay as they are.
 3. **When.** Only while the roll is `ingested` or `analysed`, else `RollNotReviewableError`. A video, and a shot with no RAW, JPG or HEIC, raises `NoEditPossibleError`. A preset for a shot with no RAW raises `InvalidEditError`. `presets` names the presets that the photo can have, which only the caller knows. Another one raises `InvalidEditError` too, unless the stored edit has it already. That is asked last, after the roll's state and the version.
-4. **`made_on`** is the version of the edit that the change was made on, or `None` for no edit. `version_of(edit)` gives it: the first 16 digits of a SHA-256 of the document. When another version is stored, `EditConflictError` is raised and nothing changes. An edit that is stored already is no change, whatever `made_on` says, so a save that is sent twice succeeds twice.
+4. **`made_on`** is the version of the edit that the change was made on, or `None` for no edit. `version_of(edit)` gives it: the first 16 digits of a SHA-256 of the document. A `turn` of 0 is left out of it (`named_by`), so an edit from before that field keeps its version. When another version is stored, `EditConflictError` is raised and nothing changes. An edit that is stored already is no change, whatever `made_on` says, so a save that is sent twice succeeds twice.
 5. **The log.** One transaction writes the row, one `edit_changed` event, and one event named `action` whose detail is `detail` plus `shot_id`, `old` and `new`. The last two are documents, or null for no edit. With no change nothing is logged, unless `always_record=True` asks for the `action` event, as in `set_decisions` (§4).
 6. **What keeps an edit.** Closing, retiring and removing a roll leave the row alone, and so does the deletion of its original. The same photo in a new roll has its edit again. The event log of a retired or removed roll goes, so an undo does not reach back past it.
 7. A document that this release does not take, which only another tool can write, raises `UnreadableEditError` on a read and on a save. Nothing replaces it. `edits_of_roll` has it as `None`, so the contact sheet still opens.

@@ -177,6 +177,7 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     1. Run `image-roll init` (safe to run again) as the service user after the install to migrate at once, as in item 8.1, and read `PRAGMA user_version` back as 14.
     2. Files retired before the upgrade stay as they are: whether Immich held them is not known. There is no new package or unit.
     3. To back out, stop the units, copy `catalogue-before-<release>.db` over the catalogue and install the previous release. The daily backup is no way back: a day later it has schema 14 too. What was recorded since the upgrade goes with it. If the sweep has deleted files since, the restored catalogue still lists them as set aside: [promote-upload.md](promote-upload.md) §15.3 says what the next sweep does then.
+29. **The release in which a photo can be turned** ([ADR-0053](adr/0053-a-turn-comes-before-the-rest-of-the-shape.md)) brings catalogue schema 15, and the server upgrades itself to it. The migration changes no table and no row, and is one-way: the previous release refuses schema 15. To back out, do as in item 28.3. The edits made since then are lost with it.
 
 ### 3.2 Install darktable
 

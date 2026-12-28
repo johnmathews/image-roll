@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §4.5.1, §4.24 and §4.25, 2026-12-26 for §4.11 and §4.20 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §4.5.1, §4.20 and §4.24 to §4.26, 2026-12-26 for §4.11 and §4.21 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >
@@ -239,6 +239,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/shots/{id}/raw/picture` | the reduced picture of it, for the Edit view |
 | `PUT /api/shots/{id}/decision` | sets one shot's decision |
 | `PUT /api/shots/{id}/edit` | saves or removes one shot's edit |
+| `POST /api/shots/{id}/edit/turn` | turns the shot's photo a quarter clockwise, on top of its edit |
 | `POST /api/shots/{id}/edit/auto-exposure` | works out an exposure for the shot and saves it in its edit |
 | `GET /api/shots/{id}/auto-exposure` | works it out and saves nothing |
 | `GET /api/rolls/{name}/edited-pictures?shots=1,2,3` | the pictures of those shots with their edits, and when to ask again |
@@ -1023,7 +1024,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
     "exposure": 3, "contrast": 0, "shadows": 20, "highlights": 0,
     "darkest": null, "lightest": null, "points": [[72, 74], [180, 190]],
     "black_point": 45, "white_point": null,
-    "straighten": -12, "vertical": 0, "horizontal": 0,
+    "turn": 0, "straighten": -12, "vertical": 0, "horizontal": 0,
     "crop": {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.8},
     "ratio": "original", "ratio_turned": false, "beyond_camera": false
   },
@@ -1042,7 +1043,7 @@ A shot has at most one edit ([catalogue.md](catalogue.md) §16, [ADR-0046](adr/0
 | `version` | stands for the stored edit. `null` when there is none |
 | `document` | every field, with what it takes in [catalogue.md](catalogue.md) §16.2. With no edit stored, a document that changes nothing |
 | `reads` | the `id` of the file in `files` that the edit reads: the RAW with a preset or a change of a tone, otherwise the JPG or HEIC. A shot with one of the two uses what it has |
-| `frame` | for a shot with a RAW and a JPG or HEIC: the size of the RAW's picture as it is seen, which the shape is measured in. Only its proportions count ([edit.md](edit.md) §1.2). `null` for a shot with one file, and where nobody knows the size: the picture on show is the frame then |
+| `frame` | for a shot with a RAW and a JPG or HEIC: the size of the RAW's picture as it is seen, which the shape is measured in. Only its proportions count ([edit.md](edit.md) §1.2). It is the size before the edit's own `turn`, so it does not change with the document. `null` for a shot with one file, and where nobody knows the size: the picture on show is the frame then |
 | `presets` | the presets that can be chosen for this photo, by name |
 | `presets_off` | why there are none: `no_raw`, `no_preset_fits` when no preset was fitted to the photo's camera, or `damaged` when the LUTs of its presets are damaged, or one is that can be any preset's (item 5). Known before the RAW is ready. Else `null` |
 | `preset_missing` | true when the edit has a preset that is not in `presets` any more |
@@ -1253,6 +1254,15 @@ For a page that shows quick versions and waits for the exact ones. It reads only
 3. **Do not ask again after `null`** until something changed on the page: each question about an edited shot reads the dataset, and can keep its disks awake.
 4. **Ask for the quick ones only,** 1 to 500 ids. Another list is `422 invalid_request`, and so is a shot of another roll. An id that no shot has is `404 unknown_shot`.
 5. 200 quick versions took about 0.1 s on a busy Mac. The question makes no picture: the address does.
+
+### 4.26 `POST /api/shots/{id}/edit/turn`
+
+Turns the photo a quarter clockwise, with its crop and all else of its shape ([edit.md](edit.md) §1.9). The body is `{}`, and the answer is that of a save (§4.20).
+
+1. **It works on the edit that is stored when it runs,** so it needs no version. Two quick requests give two quarters.
+2. **Four give the same document again.** A photo with no other edit has none after the fourth.
+3. **It is an edit like any other:** an undo (§4.7) takes one quarter back, and the shot is not kept by it.
+4. **Refused as a save is:** `409 roll_not_reviewable`, `422 no_edit_possible` for a video, `404 unknown_shot`.
 
 ## 5. How undo works
 
