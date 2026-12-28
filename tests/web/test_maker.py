@@ -176,6 +176,29 @@ def test_how_long_it_takes_goes_by_what_is_made_before(monkeypatch: pytest.Monke
     assert [maker.seconds_until(name) for name in "abc"] == [12, 8, 4]
 
 
+def test_a_quick_version_is_expected_by_what_quick_versions_took(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(making, "monotonic", lambda: clock[0])
+    maker = Maker()
+
+    def takes(seconds: float) -> Callable[[], None]:
+        def work() -> None:
+            clock[0] += seconds
+
+        return work
+
+    maker.ask("a", "a", takes(6), Hurry.OPENED).result(SOON)
+    maker.ask("b", "b", takes(0.6), Hurry.OPENED, quick=True).result(SOON)
+    monkeypatch.setattr(maker, "_start", lambda: None)
+    maker.ask("exact", "x", takes(6), Hurry.ON_THE_SHEET)
+    maker.ask("quick", "q", takes(0.6), Hurry.ON_THE_SHEET, quick=True)
+    # Halfway from the first guesses of 2 and 0.2 seconds.
+    assert maker.seconds_until("quick") == pytest.approx(0.4)
+    assert maker.seconds_until("exact") == pytest.approx(4.4)
+
+
 def test_how_long_the_one_being_made_still_takes(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [0.0]
     monkeypatch.setattr(making, "monotonic", lambda: clock[0])

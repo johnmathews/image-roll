@@ -22,6 +22,7 @@ import pytest
 
 from image_roll.catalogue.analysis_models import AnalysisGroupDraft, GroupKind, ShotAnalysisDraft
 from image_roll.catalogue.db import CatalogueBusyError
+from image_roll.catalogue.edit import Edit, version_of
 from image_roll.catalogue.models import (
     Decision,
     FileKind,
@@ -44,7 +45,7 @@ from image_roll.render import ahead as ahead_module
 from image_roll.render import reduced as reduced_module
 from image_roll.render import run as run_module
 from image_roll.render import worker as worker_module
-from image_roll.render.ahead import Ahead, Count, wake_for, wake_if_due
+from image_roll.render.ahead import Ahead, Count, wake_for, wake_for_edit, wake_if_due
 from image_roll.render.errors import FileNotRenderedError, RenderError, Why
 from image_roll.render.queue import (
     NOBODY_AT_WORK_SECONDS,
@@ -61,7 +62,7 @@ from image_roll.render.run import render_file, render_roll
 from image_roll.render.worker import work_off
 from image_roll.retention.remove import remove_roll
 from tests.finished.killed import kill_at
-from tests.promote.rolls import make_read_only
+from tests.promote.rolls import BuiltRoll, make_read_only
 from tests.render.conftest import originals
 from tests.render.stub import StubEngine
 
@@ -881,6 +882,143 @@ def test_the_note_of_a_failed_photo_goes_with_its_roll(
     else:
         remove_roll(catalogue, settings, ROLL)
     assert left(queue) == set() and not wake_if_due(settings)
+
+
+# --- the photos with a saved edit -----------------------------------------------------------------
+
+
+def edit(
+    settings: Settings, catalogue: Catalogue, roll: Raws, number: int, document: Edit | None
+) -> None:
+    """As the app does it."""
+    shot = roll.shots[number]
+    before = version_of(catalogue.edit_of(shot))
+    catalogue.set_edit(shot, document, made_on=before, actor="test", action="test")
+    wake_for_edit(settings, catalogue, shot)
+
+
+BRIGHT = Edit(exposure=10)
+
+
+def test_the_edited_photos_come_before_the_kept_ones_the_newest_edit_first(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    older = raws(settings, catalogue, 1, "2026-11-30_test_01")
+    roll = raws(settings, catalogue, 5)
+    keep(settings, catalogue, roll, 0, 1, 2)
+    edit(settings, catalogue, roll, 3, BRIGHT)
+    edit(settings, catalogue, roll, 2, BRIGHT)
+    edit(settings, catalogue, older, 0, BRIGHT)
+    run(settings)
+    made = [call["raw_sha256"] for call in stub.calls]
+    assert made == [older.sha256s[0], *(roll.sha256s[number] for number in (2, 3, 0, 1))]
+    assert left(queue) == set() and renders(settings) == []
+
+
+def test_an_edit_of_the_shape_reads_the_jpg_and_has_nothing_prepared(
+    settings: Settings, catalogue: Catalogue, built: BuiltRoll, stub: StubEngine, queue: Queue
+) -> None:
+    pair = next(
+        shot for shot in catalogue.list_shots(built.roll.id) if shot.shape is ShotShape.RAW_RENDERED
+    )
+    for document, prepared in ((Edit(straighten=20), 0), (Edit(straighten=20, exposure=1), 1)):
+        before = version_of(catalogue.edit_of(pair.id))
+        catalogue.set_edit(pair.id, document, made_on=before, actor="test", action="test")
+        wake_for_edit(settings, catalogue, pair.id)
+        assert queue.is_woken(WAKE_AHEAD) == bool(prepared)
+        queue.wake(WAKE_AHEAD)
+        run(settings)
+        assert len(stub.calls) == prepared
+
+
+def test_a_saved_edit_wakes_the_command_only_while_its_raw_is_to_be_prepared(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    edit(settings, catalogue, roll, 0, BRIGHT)
+    assert queue.is_woken(WAKE_AHEAD)
+    run(settings)
+    # Every save in the Edit view is one of a photo that is ready.
+    edit(settings, catalogue, roll, 0, Edit(exposure=11))
+    assert not queue.is_woken(WAKE_AHEAD)
+
+    stub.goes("nothing", roll.sha256s[1])
+    edit(settings, catalogue, roll, 1, BRIGHT)
+    run(settings)
+    edit(settings, catalogue, roll, 1, Edit(exposure=11))
+    assert not queue.is_woken(WAKE_AHEAD)  # Given up.
+    for each in (quiet_now(settings), replace(settings, prepare_ahead=False)):
+        edit(each, catalogue, raws(settings, catalogue, 1, f"r{id(each)}"), 0, BRIGHT)
+        assert not queue.is_woken(WAKE_AHEAD)
+
+
+def test_an_edited_photo_waits_for_the_end_of_the_quiet_hours(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    quiet = quiet_now(settings)
+    edit(quiet, catalogue, roll, 0, BRIGHT)
+    queue.wake(WAKE_AHEAD)
+    run(quiet)
+    assert stub.calls == [] and left(queue) == set()
+    assert not wake_if_due(quiet) and wake_if_due(settings)
+    run(settings)
+    assert roll.ready(settings) == [0]
+
+
+def test_an_edit_that_is_taken_back_before_its_turn_is_skipped(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue
+) -> None:
+    roll = raws(settings, catalogue, 2)
+    for number in (0, 1):
+        edit(settings, catalogue, roll, number, BRIGHT)
+    stub.goes("waits", roll.sha256s[1])
+    working = Working(settings)
+    stub.wait_until_held()
+    edit(settings, catalogue, roll, 0, None)
+    stub.let_go()
+    working.ends()
+    assert rendered(stub, roll) == [1] and left(queue) == set()
+
+
+@pytest.mark.parametrize("how", ["edit", "approved", "removed"])
+def test_nothing_is_left_of_an_edited_photo_that_failed_once_its_roll_goes(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine, queue: Queue, how: str
+) -> None:
+    roll = raws(settings, catalogue, 1)
+    edit(settings, catalogue, roll, 0, BRIGHT)
+    stub.goes("nothing")
+    run(settings)
+    assert len(notes(queue)) == 1
+    if how == "approved":
+        promote_roll(catalogue, settings, ROLL, keep_nothing=True)
+    elif how == "removed":
+        remove_roll(catalogue, settings, ROLL)
+    else:
+        # The note stays with the photo: it can't be prepared for a keep either.
+        edit(settings, catalogue, roll, 0, None)
+        keep(settings, catalogue, roll)
+        run(settings)
+        assert len(stub.calls) == 1 and len(notes(queue)) == 1
+        return
+    assert left(queue) == set() and not wake_if_due(settings)
+
+
+def test_the_count_stays_one_of_the_kept_photos(
+    settings: Settings, catalogue: Catalogue, stub: StubEngine
+) -> None:
+    roll = raws(settings, catalogue, 3)
+    edit(settings, catalogue, roll, 2, BRIGHT)
+    assert counted(settings, catalogue) is None
+    keep(settings, catalogue, roll, 0)
+    assert counted(settings, catalogue) == Count(0, 1, 0, None, None)
+    keep(settings, catalogue, roll, 2)
+    assert counted(settings, catalogue) == Count(0, 2, 0, None, None)
+    run(settings)
+    assert counted(settings, catalogue) == Count(2, 2, 0, None, None)
+    # All are ready, whatever becomes of an edited one that is not kept.
+    edit(settings, catalogue, roll, 1, BRIGHT)
+    assert counted(settings, catalogue) == Count(2, 2, 0, None, None)
 
 
 # --- waking the command ---------------------------------------------------------------------------

@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image, ImageCms
 
 from image_roll.analysis.preview import EDGES, QUALITY, ProxySize
@@ -78,13 +79,16 @@ class FromRaw:
 
 @dataclass(frozen=True, slots=True)
 class FromPreview:
-    """An edit that reads the JPG or HEIC: its cached preview."""
+    """An edit that reads the JPG or HEIC: its cached preview. It also stands in for a RAW that is
+    not ready."""
 
     picture: Path
     stamp: tuple[int, int]
     #: The size of the RAW beside it, whose picture is the frame. ``None`` when there is none, or
     #: nobody knows it: the JPG is the frame then.
     raw_size: Size | None
+    #: Whether the edit reads the RAW, and this is its quick version until that is ready.
+    quick: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +100,11 @@ class Wanted:
     owner: str
     edit: Edit
     source: FromRaw | FromPreview
+
+    @property
+    def quick(self) -> bool:
+        """Whether another picture takes the place of this one once the RAW is ready."""
+        return isinstance(self.source, FromPreview) and self.source.quick
 
     @property
     def key(self) -> str:
@@ -119,6 +128,8 @@ class Wanted:
                 ]
         else:
             said["raw_size"] = source.raw_size
+            if source.quick:
+                said["quick"] = True
         return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()[:16]
 
     @property
@@ -259,7 +270,22 @@ def _preview(path: Path) -> Pixels:
     """A cached preview in sRGB, 16 bits a channel. A photo in another colour space is turned into
     sRGB, which is what the browser draws on."""
     with _opened(path) as image:
-        profile, seen = image.info.get("icc_profile"), image.convert("RGB")
+        seen = _in_srgb(image)
+    return np.asarray(seen).astype(np.uint16) * np.uint16(257)
+
+
+def small_preview(settings: Settings, path: Path, long_side: int) -> NDArray[np.uint8]:
+    """A cached preview at this size, in sRGB, 8 bits a channel. Raises as :func:`drawn` does."""
+    if not inside(settings, path):
+        raise DamagedError(f"{path} leads outside the previews folder through a link")
+    with _opened(path) as image:
+        # Before the colours: a JPEG is decoded small then, which takes half the time.
+        image.thumbnail((long_side, long_side), Image.Resampling.LANCZOS)
+        return np.asarray(_in_srgb(image))
+
+
+def _in_srgb(image: Image.Image) -> Image.Image:
+    profile, seen = image.info.get("icc_profile"), image.convert("RGB")
     if profile:
         # A profile that nobody can read counts as none, as in a browser.
         with contextlib.suppress(ImageCms.PyCMSError, OSError):
@@ -272,7 +298,7 @@ def _preview(path: Path) -> Pixels:
                 )
                 or seen
             )
-    return np.asarray(seen).astype(np.uint16) * np.uint16(257)
+    return seen
 
 
 def _write(target: Path, content: bytes) -> None:

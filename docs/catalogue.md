@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-27. **Last verified:** 2026-12-27 ([tests](../tests/catalogue/test_retention.py), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [preference tests](../tests/catalogue/test_preferences.py), [look tests](../tests/catalogue/test_look.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §16.3, 2026-12-27 for the rest ([tests](../tests/catalogue/), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -596,6 +596,8 @@ One row per edited original. A photo with no row has no edit.
 5. **The log.** One transaction writes the row, one `edit_changed` event, and one event named `action` whose detail is `detail` plus `shot_id`, `old` and `new`. The last two are documents, or null for no edit. With no change nothing is logged, unless `always_record=True` asks for the `action` event, as in `set_decisions` (§4).
 6. **What keeps an edit.** Closing, retiring and removing a roll leave the row alone, and so does the deletion of its original. The same photo in a new roll has its edit again. The event log of a retired or removed roll goes, so an undo does not reach back past it.
 7. A document that this release does not take, which only another tool can write, raises `UnreadableEditError` on a read and on a save. Nothing replaces it. `edits_of_roll` has it as `None`, so the contact sheet still opens.
+8. `editable(shot_id)` returns the files that an edit of the shot can read, and raises what `set_edit` raises for the roll's state and for a shot without a photo. It is for work that comes before a save.
+9. `edited_raws()` returns the RAW file of every shot under review whose edit reads it, the newest edit first. The server prepares those ahead of time ([render.md](render.md) §10.6).
 
 ## 17. The finished photos
 

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from image_roll.catalogue import db
+from image_roll.catalogue.edit import Edit, version_of
 from image_roll.catalogue.models import (
     LEGAL_ROLL_MOVES,
     LEGAL_STAGE_MOVES,
@@ -47,6 +48,7 @@ from image_roll.catalogue.store import (
     IllegalStageMoveError,
     InvalidRollError,
     KeptRaw,
+    NoEditPossibleError,
     RollNotReviewableError,
     UnknownRollError,
     UnknownShotError,
@@ -1729,3 +1731,59 @@ def test_the_kept_raws_are_the_first_of_each_kept_shot_under_review(catalogue: C
     stored = [f for f in catalogue.list_files(shot_id=shots["A"]) if f.kind is FileKind.RAW]
     assert catalogue.kept_raws() == [KeptRaw(roll.name, shots["A"], stored[0].sha256)]
     assert stored[0].sha256 != stored[1].sha256
+
+
+def test_the_edited_raws_are_those_that_an_edit_reads_the_newest_edit_first(
+    catalogue: Catalogue, db_path: Path
+) -> None:
+    alone = draft("D", scanned("D.RAF", kind=FileKind.RAW, format="raf"), shape=ShotShape.RAW)
+    jpg = draft("E", scanned("E.JPG"), shape=ShotShape.RENDERED)
+    pairs = [raw_plus_jpeg(key) for key in "ABC"]
+    roll = catalogue.create_roll("2026-12-09_x_01", "x", [*pairs, alone, jpg], actor="t")
+    shots = {shot.key: shot.id for shot in catalogue.list_shots(roll.id)}
+    raws = {
+        key: next(
+            KeptRaw(roll.name, shot, each.sha256)
+            for each in catalogue.list_files(shot_id=shot)
+            if each.kind is FileKind.RAW
+        )
+        for key, shot in shots.items()
+        if key != "E"
+    }
+
+    def save(key: str, edit: Edit | None) -> None:
+        before = version_of(catalogue.edit_of(shots[key]))
+        catalogue.set_edit(shots[key], edit, made_on=before, actor="t", action="t")
+
+    assert catalogue.edited_raws() == []
+    save("A", Edit(exposure=1))
+    save("B", Edit(straighten=1))  # It reads the JPG.
+    save("C", Edit(preset="Warm"))
+    save("D", Edit(straighten=1))  # It has no JPG to read.
+    save("E", Edit(exposure=1))  # And this one no RAW.
+    assert catalogue.edited_raws() == [raws["D"], raws["C"], raws["A"]]
+    save("A", Edit(exposure=2))
+    save("D", None)
+    assert catalogue.edited_raws() == [raws["A"], raws["C"]]
+    # An edit that nobody can read is no reason to prepare anything, and keeps no other out.
+    with closing(sqlite3.connect(db_path)) as plain, plain:
+        plain.execute(
+            "UPDATE edits SET document = '{\"exposure\": 999}' WHERE sha256 = ?",
+            (raws["A"].sha256,),
+        )
+    assert catalogue.edited_raws() == [raws["C"]]
+    catalogue.approve_roll(roll.id, lambda _: [], actor="t")
+    assert catalogue.edited_raws() == []
+
+
+def test_what_can_be_edited_is_told_and_refused_as_a_save_is(catalogue: Catalogue) -> None:
+    video = draft("V", scanned("V.MOV", kind=FileKind.VIDEO, format="mov"), shape=ShotShape.VIDEO)
+    roll = catalogue.create_roll("2026-12-09_x_01", "x", [raw_plus_jpeg("A"), video], actor="t")
+    shots = {shot.key: shot.id for shot in catalogue.list_shots(roll.id)}
+    found = catalogue.editable(shots["A"])
+    assert found.raw is not None and found.rendered is not None
+    with pytest.raises(NoEditPossibleError):
+        catalogue.editable(shots["V"])
+    catalogue.approve_roll(roll.id, lambda _: [], actor="t")
+    with pytest.raises(RollNotReviewableError):
+        catalogue.editable(shots["A"])
