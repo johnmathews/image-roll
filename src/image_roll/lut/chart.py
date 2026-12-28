@@ -142,7 +142,7 @@ def _moved(
     )
     if settings is not None and settings.explain_the_rows:
         hint += (
-            f" The file names none of these, but {listed(settings.tones)}. Set very strong, "
+            f" The file names none of these, but {listed(settings.strengths)}. Set very strong, "
             "those can leave the same trace, and then the chart of this preset cannot be used."
         )
     message = (
@@ -150,7 +150,7 @@ def _moved(
         "moved or mixed."
     )
     if rows_alone and settings is not None and settings.explain_the_rows:
-        return StrongTonesError(message, tones=settings.tones, hint=hint)
+        return StrongTonesError(message, tones=settings.strengths, hint=hint)
     return ExportError(message, hint=hint)
 
 

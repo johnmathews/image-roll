@@ -123,9 +123,9 @@ class Charts:
 def _without_chart(tones: tuple[str, ...]) -> str:
     return (
         "The preset was matched from the photos alone, without its chart. The chart looks damaged, "
-        f"and {listed(tones)} can do that when set very strong. If they are not, look for a crop, "
-        "Output Sharpening or a Watermark in the export, and export the chart again. A colour that "
-        "no photo shows is a guess, and may stay close to the photo without the preset."
+        f"and {listed(tones)} can do that when set very strong. If they are not, look for a crop "
+        "or Output Sharpening in the export, and export the chart again. A colour that no photo "
+        "shows is a guess, and may stay close to the photo without the preset."
     )
 
 

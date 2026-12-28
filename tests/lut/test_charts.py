@@ -447,8 +447,8 @@ def test_a_chart_that_strong_tones_spoilt_is_left_out_and_said(tmp_path: Path, l
     assert chart.lut is None, "nothing of a chart that may be damaged gets into the LUT"
     (remark,) = chart.remarks
     assert "from the photos alone, without its chart" in remark
-    assert "Highlights, Shadows and Remove Chromatic Aberration can do that" in remark
-    assert "If they are not, look for a crop, Output Sharpening or a Watermark" in remark
+    assert "Highlights and Shadows can do that when set very strong" in remark
+    assert "If they are not, look for a crop or Output Sharpening" in remark
     assert "A colour that no photo shows is a guess" in remark
 
 
@@ -491,7 +491,7 @@ def test_a_refusal_says_that_strong_tones_may_be_the_cause(tmp_path: Path) -> No
     with pytest.raises(ExportError, match="moved or mixed") as refusal:
         exported_with(tmp_path, TONES, grainy(chart_pixels() / 65535))
 
-    assert "but Highlights, Shadows and Remove Chromatic Aberration" in (refusal.value.hint or "")
+    assert "but Highlights and Shadows. Set very strong" in (refusal.value.hint or "")
 
 
 def test_settings_that_were_never_applied_say_nothing_about_the_pixels(tmp_path: Path) -> None:

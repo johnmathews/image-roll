@@ -65,12 +65,17 @@ class ChartSettings:
     tones: tuple[str, ...]
 
     @property
+    def strengths(self) -> tuple[str, ...]:
+        """Those of the tones that can be set strong: not the removal of colour fringes."""
+        return tuple(each for each in self.tones if each != _FRINGES)
+
+    @property
     def explain_the_rows(self) -> bool:
         """Whether the preset's look alone can pull the chart's rows apart as a distortion does.
 
         Highlights, Shadows, Whites and Blacks can. The removal of colour fringes alone cannot.
         """
-        return not self.moved and not self.mixed and any(each != _FRINGES for each in self.tones)
+        return not self.moved and not self.mixed and bool(self.strengths)
 
 
 def settings_of(path: Path) -> ChartSettings | None:

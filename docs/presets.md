@@ -201,7 +201,7 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 7. **What nothing is said about:** a very slight vignette or grain that the file does not name, and a picture that gets darker from top to bottom alone. In the chart that is a change of blue, and a preset may make one. In the chart without a preset such faults show as a change (§4) when they are large enough to see. In the chart with one, the photos have to show them.
 8. **A preset can do without its chart** ([ADR-0052](adr/0052-a-preset-can-do-without-its-chart.md)). That is so when only the rows are over their limit, and the file names Highlights, Shadows, Whites or Blacks and no setting that moves or mixes pixels:
    - The fit starts from no change, as it does for `no-preset`, so nothing of the chart gets into the LUT. The photos judge it by the same limits.
-   - A remark says so on the Presets page and in the LUT's record. It names what else to look for, because a slight crop, output sharpening or a watermark leaves the same trace and the file names none of them.
+   - A remark says so on the Presets page and in the LUT's record. It names what else to look for, because a slight crop leaves the same trace, and so does strong output sharpening. The file may name neither.
    - **A colour that no photo shows is a guess**, and may stay close to the photo without the preset.
 
 ## 4. The chart exported with no preset
