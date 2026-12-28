@@ -414,6 +414,17 @@ describe('Auto exposure', () => {
     done({ exposure: 13 })
     await flushPromises()
     expect(store.document).toEqual(edit({ straighten: 2 }))
+    // A change made since is what an undo takes back, and the A goes on.
+    fake.getAutoExposure.mockReturnValueOnce(new Promise((resolve) => (done = resolve)))
+    await press('a')
+    store.change({ straighten: 4 }, 'press')
+    await press('z')
+    expect(store.document.straighten).toBe(2)
+    done({ exposure: 5 })
+    await flushPromises()
+    expect(store.document).toEqual(edit({ straighten: 2, exposure: 5 }))
+    await press('z')
+    expect(store.document).toEqual(edit({ straighten: 2 }))
     // And A works again.
     fake.getAutoExposure.mockResolvedValueOnce({ exposure: 13 })
     await press('a')

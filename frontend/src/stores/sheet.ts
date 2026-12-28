@@ -469,6 +469,7 @@ export const useSheetStore = defineStore('sheet', () => {
     if (answer.edited_pictures && answer.edit) knowTurn(answer.edited_pictures, answer.edit)
     if (answer.roll !== name.value) return
     takeSteps(answer, true)
+    if (answer.action === null) needless = true
     drawEdit(id, edited, answer.edited_pictures)
   }
   /**
@@ -686,6 +687,8 @@ export const useSheetStore = defineStore('sheet', () => {
     unanswered.value = waiting.length
     writesMade += 1
     write.made = writesMade
+    // A retry of an undo would now take back this press, and not what it was meant for.
+    if (problem.value?.retry) problem.value = { ...problem.value, retryLabel: null, retry: null }
     if (write.sets) draw(write.sets.ids)
 
     const run = async (): Promise<void> => {
@@ -1203,8 +1206,7 @@ export const useSheetStore = defineStore('sheet', () => {
     await stepInTurn('redo')
   }
 
-  /** `again`: a retry of one that the server refused, whatever was pressed since. */
-  async function stepInTurn(way: 'undo' | 'redo', again = false): Promise<void> {
+  async function stepInTurn(way: 'undo' | 'redo'): Promise<void> {
     const rollName = name.value
     if (rollName === null || roll.value === null) return
     if (!reviewable.value) return sayReadOnly()
@@ -1216,7 +1218,7 @@ export const useSheetStore = defineStore('sheet', () => {
     const write = writeOf(rollName)
     await inTurn(write, async (clean) => {
       if (name.value !== rollName || roll.value === null) return false
-      const moved = again ? null : nextOf(undoing ? movedOn.value : movedBack.value)
+      const moved = nextOf(undoing ? movedOn.value : movedBack.value)
       // A press that moved on after the failed change is the last action all the same.
       if (!clean && !(undoing && moved !== null && moved.made > lastFailed)) {
         // It was pressed to follow a change that was never saved. Sending it would take back, or
@@ -1224,7 +1226,7 @@ export const useSheetStore = defineStore('sheet', () => {
         show(words.dropped, false)
         return false
       }
-      if (write.afterNothing || (undoing && needless && !again)) {
+      if (write.afterNothing || (undoing && needless)) {
         // The same for a change that turned out to be none, which has no action to take back.
         needless = false
         show(words.needless, false)
@@ -1262,10 +1264,12 @@ export const useSheetStore = defineStore('sheet', () => {
           problem.value = { copy: unknown, retryLabel: null, retry: null }
         } else {
           dismissToast()
+          const retries = writesMade === write.made
           problem.value = {
             copy: (undoing ? copy.errors.undo : copy.errors.redo)(serverSays(error)),
-            retryLabel: undoing ? copy.errors.retryUndo : copy.errors.retryRedo,
-            retry: () => stepInTurn(way, true),
+            // Not once something was pressed after it (`inTurn`).
+            retryLabel: retries ? (undoing ? copy.errors.retryUndo : copy.errors.retryRedo) : null,
+            retry: retries ? () => stepInTurn(way) : null,
           }
         }
         return false
@@ -1275,6 +1279,7 @@ export const useSheetStore = defineStore('sheet', () => {
 
   /** A press that only moved on is gone back over, or gone over again. */
   function stepMoved(moved: Moved, undoing: boolean): void {
+    needless = false
     const whose = byId.value.get(moved.from)
     const [from, to] = undoing ? [movedOn, movedBack] : [movedBack, movedOn]
     from.value = from.value.filter((each) => each !== moved)
@@ -1288,6 +1293,7 @@ export const useSheetStore = defineStore('sheet', () => {
 
   /** The roll as an undo or a redo left it, with the words and the focus that go with it. */
   function takeStep(result: UndoResult, undoing: boolean): void {
+    needless = false
     const { restored } = result
     const ids = restored.map((change) => change.shot_id)
     for (const change of restored) {

@@ -384,6 +384,13 @@ describe('a press that the server found to be no change', () => {
     )
     await sheet.undo()
     expect(srv.decision(3)).toBe('undecided')
+
+    // A redo after such an A is the last thing done, so an undo takes it back at once.
+    await sheet.autoExposure(4)
+    await sheet.redo()
+    expect(srv.decision(3)).toBe('keep')
+    await sheet.undo()
+    expect(srv.decision(3)).toBe('undecided')
   })
 })
 
@@ -436,14 +443,42 @@ describe('with writes on their way', () => {
     expect(sheet.problem?.copy.failed).toBe('The last action wasn’t undone.')
   })
 
-  it('retries the undo that failed, and not a press that moved on since', async () => {
+  it('offers no retry of an undo once something was pressed after it', async () => {
+    const { srv, sheet } = await opened()
+    await sheet.decide('keep', [3])
+    for (const press of [
+      () => sheet.decide('keep', [7]),
+      async () => {
+        sheet.focus(4)
+        sheet.decideAndMove('undecided')
+        await flushPromises()
+      },
+    ]) {
+      fake.undo.mockRejectedValueOnce(busy())
+      await sheet.undo()
+      expect(sheet.problem?.retryLabel).toBe('Retry undo')
+      await press()
+      // The message stays until it is dismissed, and the retry would take back the press.
+      expect(sheet.problem).toMatchObject({ retryLabel: null, retry: null })
+    }
+    expect(srv.decision(3)).toBe('keep')
+  })
+  it('offers no retry when the press came before the undo had failed', async () => {
+    const { srv, sheet } = await opened()
+    await sheet.decide('keep', [3])
+    srv.hold()
+    void sheet.undo()
+    void sheet.decide('keep', [7])
+    await flushPromises()
+    srv.gates[0]!.fail(busy())
+    await flushPromises()
+    expect(sheet.problem).toMatchObject({ retryLabel: null, retry: null })
+  })
+  it('retries an undo that failed', async () => {
     const { srv, sheet } = await opened()
     await sheet.decide('keep', [3])
     fake.undo.mockRejectedValueOnce(busy())
     await sheet.undo()
-    sheet.focus(4)
-    sheet.decideAndMove('undecided')
-    await flushPromises()
     await sheet.problem!.retry!()
     expect(srv.decision(3)).toBe('undecided')
     expect(sheet.problem).toBeNull()

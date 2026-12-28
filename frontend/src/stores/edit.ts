@@ -111,6 +111,8 @@ export const useEditStore = defineStore('edit', () => {
   let exposing = false
   /** Counts the presses of A, and an undo that takes one back before its figure has come. */
   let asked = 0
+  /** The edit as A was pressed: another one on screen means that something was changed since. */
+  let askedOn: EditDocument | null = null
   let last: { kind: ChangeKind | 'preset'; at: number } | null = null
   /** What a change did, said in the view. */
   const toast = shallowRef<Toast | null>(null)
@@ -409,6 +411,9 @@ export const useEditStore = defineStore('edit', () => {
     const mine = visit
     const before = document.value.exposure
     const mineIs = (asked += 1)
+    askedOn = document.value
+    // The change it offers to take back is no longer the last thing pressed.
+    toast.value = null
     exposing = true
     autoError.value = null
     try {
@@ -470,7 +475,7 @@ export const useEditStore = defineStore('edit', () => {
     if (cropping.value) beforeCrop.value = there.crop
   }
   const stepBack = (): void => {
-    if (exposing && !cropping.value) {
+    if (exposing && !cropping.value && document.value === askedOn) {
       // The last press was an A that still waits for its figure: that is what is taken back.
       asked += 1
       exposing = false
