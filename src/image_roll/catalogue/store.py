@@ -373,7 +373,7 @@ class FoundShot:
 
 @dataclass(frozen=True, slots=True)
 class KeptRaw:
-    """The RAW file of a kept shot, by what it takes to find the rest."""
+    """The RAW file of a kept shot, or of an edited one, by what it takes to find the rest."""
 
     roll: str
     shot_id: int
@@ -907,6 +907,31 @@ class Catalogue:
             [FileKind.RAW.value, Decision.KEEP.value, *states],
         )
         return [KeptRaw(row["roll"], row["id"], row["sha256"]) for row in rows]
+
+    def edited_raws(self) -> list[KeptRaw]:
+        """The RAW file of every shot of the rolls under review whose saved edit reads it, in one
+        query. The newest edit comes first.
+
+        An edit of the shape alone reads the JPG or HEIC where there is one. One that can't be read
+        needs no file.
+        """
+        states = sorted(state.value for state in REVIEWABLE_ROLL_STATES)
+        rows = self._select(
+            "SELECT rolls.name AS roll, s.id, edits.sha256, edits.document, "
+            "EXISTS (SELECT 1 FROM files WHERE files.shot_id = s.id AND files.kind = ?) AS paired "
+            "FROM edits JOIN files AS f USING (sha256) JOIN shots AS s ON s.id = f.shot_id "
+            "JOIN rolls ON rolls.id = s.roll_id "
+            "WHERE f.id = (SELECT min(id) FROM files "
+            "WHERE files.shot_id = s.id AND files.kind = ?) "
+            f"AND s.shape != ? AND rolls.state IN ({', '.join('?' * len(states))}) "
+            "ORDER BY edits.changed_at DESC, edits.rowid DESC",
+            [FileKind.RENDERED.value, FileKind.RAW.value, ShotShape.VIDEO.value, *states],
+        )
+        return [
+            KeptRaw(row["roll"], row["id"], row["sha256"])
+            for row in rows
+            if (edit := _edit_of_row(row)) is not None and (edit.needs_raw or not row["paired"])
+        ]
 
     def list_files(
         self, *, roll_id: int | None = None, shot_id: int | None = None
@@ -2157,6 +2182,33 @@ class Catalogue:
                 found.setdefault(row["shot_id"], {})[row["sha256"]] = _edit_of_row(row)
         return found
 
+    def editable(self, shot_id: int) -> Originals:
+        """The files that an edit of this shot can read, for who has work to do before a save.
+
+        Raises what :meth:`set_edit` raises, whatever the edit: :class:`RollNotReviewableError` and
+        :class:`NoEditPossibleError`.
+        """
+        return self._editable(self.get_shot(shot_id))[1]
+
+    def _editable(self, shot: Shot) -> tuple[Roll, Originals]:
+        roll = self.get_roll_by_id(shot.roll_id)
+        if roll.state not in REVIEWABLE_ROLL_STATES:
+            raise RollNotReviewableError(
+                f"Couldn't change the edit of shot {shot.id} ({shot.key}): its roll "
+                f"{roll.name!r} is {roll.state}, and an edit changes only while a roll is "
+                f"{_reviewable_states()}. Nothing was changed.",
+                hint="An edit is fixed once its roll is approved, as a decision is. Load the "
+                "roll again to see where it stands.",
+            )
+        found = self._originals(shot)
+        if found is None:
+            raise NoEditPossibleError(
+                f"Couldn't change the edit of shot {shot.id} ({shot.key}): it has no photo "
+                "to edit. Nothing was changed.",
+                hint="Only a shot with a RAW, JPG or HEIC file has an edit. A video has none.",
+            )
+        return roll, found
+
     def set_edit(
         self,
         shot_id: int,
@@ -2195,22 +2247,7 @@ class Catalogue:
         wanted = None if edit == NO_EDIT else edit
         with self._transaction():
             shot = self.get_shot(shot_id)
-            roll = self.get_roll_by_id(shot.roll_id)
-            if roll.state not in REVIEWABLE_ROLL_STATES:
-                raise RollNotReviewableError(
-                    f"Couldn't change the edit of shot {shot.id} ({shot.key}): its roll "
-                    f"{roll.name!r} is {roll.state}, and an edit changes only while a roll is "
-                    f"{_reviewable_states()}. Nothing was changed.",
-                    hint="An edit is fixed once its roll is approved, as a decision is. Load the "
-                    "roll again to see where it stands.",
-                )
-            found = self._originals(shot)
-            if found is None:
-                raise NoEditPossibleError(
-                    f"Couldn't change the edit of shot {shot.id} ({shot.key}): it has no photo "
-                    "to edit. Nothing was changed.",
-                    hint="Only a shot with a RAW, JPG or HEIC file has an edit. A video has none.",
-                )
+            roll, found = self._editable(shot)
             if wanted is not None and wanted.preset is not None and found.raw is None:
                 raise InvalidEditError(
                     f"Couldn't save the edit of shot {shot.id} ({shot.key}): it has a preset, and "
