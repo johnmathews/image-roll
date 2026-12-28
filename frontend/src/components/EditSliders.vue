@@ -13,8 +13,11 @@ import {
   rangeOf,
   stops,
 } from '@/lib/edit'
+import { CAPS } from '@/lib/keymap'
 import { signed } from '@/lib/tone'
 
+import AppButton from './AppButton.vue'
+import KeyCap from './KeyCap.vue'
 import WeightSlider from './WeightSlider.vue'
 
 defineProps<{
@@ -26,7 +29,7 @@ defineProps<{
   keycaps?: Partial<Record<T, string>>
   quietHints?: boolean
 }>()
-const emit = defineEmits<{ change: [name: T, value: number]; choose: [name: T] }>()
+const emit = defineEmits<{ change: [name: T, value: number]; choose: [name: T]; auto: [] }>()
 
 const wordsOf = (name: EditSlider): ((value: number) => string) =>
   name === 'exposure' ? stops : name === 'straighten' ? degrees : signed
@@ -53,6 +56,19 @@ const wordsOf = (name: EditSlider): ((value: number) => string) =>
       centred
       @change="emit('change', name, $event)"
       @focusin="emit('choose', name)"
-    />
+    >
+      <template v-if="name === 'exposure'" #beside-name>
+        <AppButton
+          size="small"
+          class="mr-auto -ml-1 max-sm:h-9 max-sm:px-3 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[5px]"
+          :disabled="off"
+          :aria-label="copy.actions.autoExposure"
+          data-act="auto-exposure"
+          @click="emit('auto')"
+        >
+          {{ copy.edit.auto }}<KeyCap class="max-sm:hidden" :k="CAPS.a.k" />
+        </AppButton>
+      </template>
+    </WeightSlider>
   </div>
 </template>

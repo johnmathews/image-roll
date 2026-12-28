@@ -24,6 +24,8 @@ const fake = vi.hoisted(() => ({
   getRaw: vi.fn(),
   askRaw: vi.fn(),
   saveEdit: vi.fn(),
+  getAutoExposure: vi.fn(),
+  turnPhoto: vi.fn(),
 }))
 vi.mock('@/api/client', async (original) => ({
   ...(await original<typeof import('@/api/client')>()),
@@ -242,6 +244,141 @@ describe('the Edit view', () => {
     await press('s')
     await press('ArrowRight')
     expect(store.document.straighten).toBe(1)
+  })
+})
+
+describe('Turn photo in crop mode', () => {
+  const hintsShown = () => document.querySelector('footer')?.textContent ?? ''
+  it('turns on R after R opened the crop, and Esc takes the turn back too', async () => {
+    const { store } = await view()
+    await press('r')
+    expect(store.document.turn).toBe(0)
+    await press('r')
+    await press('r')
+    expect(store.document.turn).toBe(2)
+    expect(store.changes).toBe(1)
+    expect(document.querySelector('[data-act="turn"]')?.textContent).toMatch(/Turn photo\s*R/)
+    ;(document.querySelector('[data-act="turn"]') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(store.document.turn).toBe(3)
+    await press('Escape')
+    expect(store.document.turn).toBe(0)
+    expect(fake.turnPhoto).not.toHaveBeenCalled()
+  })
+
+  it('turns the crop with the photo, and keeps the turn with Reset crop and with ⏎', async () => {
+    const crop = { left: 0, top: 0, width: 0.5, height: 1 }
+    const stored = edit({ crop, ratio: 'free' })
+    const { store } = await view(photo({ edit: shotEdit({ document: stored }) }))
+    await press('r')
+    await press('r')
+    // The left half of a photo is the top half once it is turned clockwise.
+    expect(store.document).toMatchObject({
+      turn: 1,
+      crop: { left: 0, top: 0, width: 1, height: 0.5 },
+    })
+    await press('Backspace')
+    await press('Enter')
+    expect(store.cropping).toBe(false)
+    expect(store.document).toEqual(edit({ turn: 1 }))
+  })
+
+  it('leaves A to the ratio, and says its keys', async () => {
+    const { store } = await view()
+    expect(hintsShown()).toContain('Auto exposure')
+    await press('r')
+    expect(hintsShown()).toContain('Turn')
+    expect(hintsShown()).not.toContain('Auto exposure')
+    const before = store.document.ratio
+    await press('a')
+    expect(store.document.ratio).not.toBe(before)
+    expect(fake.getAutoExposure).not.toHaveBeenCalled()
+  })
+
+  it('opens with the turn that R on the sheet had not saved yet', async () => {
+    let done!: (value: unknown) => void
+    fake.turnPhoto.mockReturnValue(new Promise((resolve) => (done = resolve)))
+    fake.getRoll.mockResolvedValue(demoRoll())
+    const sheet = useSheetStore()
+    await sheet.load(ROLL)
+    void sheet.turnPhoto(3)
+    const turned = shotEdit({ version: 'v1', document: edit({ turn: 1 }) })
+    const { store } = await view(photo({ edit: turned }))
+    expect(fake.getShot).not.toHaveBeenCalled()
+    done(answer(edit({ turn: 1 }), 'v1'))
+    await flushPromises()
+    expect(fake.getShot).toHaveBeenCalled()
+    expect(store.document.turn).toBe(1)
+  })
+})
+
+describe('Auto exposure', () => {
+  const auto = () => document.querySelector<HTMLButtonElement>('[data-act="auto-exposure"]')
+
+  it('moves the slider from every part, and Z takes it back', async () => {
+    fake.getAutoExposure.mockResolvedValue({ exposure: 13 })
+    const { store } = await view()
+    expect(chosenTab()).toBe('Preset')
+    await press('a')
+    expect(fake.getAutoExposure).toHaveBeenCalledWith(3)
+    expect(store.document.exposure).toBe(13)
+    expect(store.changes).toBe(1)
+    expect(fake.saveEdit).not.toHaveBeenCalled()
+    await press('z')
+    expect(store.document.exposure).toBe(0)
+  })
+
+  it('has a button beside the slider, which is no part of the slider’s name', async () => {
+    fake.getAutoExposure.mockResolvedValue({ exposure: -4 })
+    const { store } = await view()
+    await press('t')
+    expect(auto()!.textContent).toMatch(/Auto\s*A/)
+    expect(auto()!.getAttribute('aria-label')).toBe('Auto exposure')
+    expect(auto()!.closest('label')).toBeNull()
+    auto()!.click()
+    await flushPromises()
+    expect(store.document.exposure).toBe(-4)
+  })
+
+  it('says that nothing had to change, and leaves a move made meanwhile', async () => {
+    fake.getAutoExposure.mockResolvedValueOnce({ exposure: 0 })
+    const { store } = await view()
+    await press('a')
+    expect(store.toast).toMatchObject({
+      text: 'The exposure of DEMO0003 needed no change.',
+      undo: false,
+    })
+    expect(store.changes).toBe(0)
+
+    let done!: (value: unknown) => void
+    fake.getAutoExposure.mockReturnValueOnce(new Promise((resolve) => (done = resolve)))
+    await press('a')
+    store.change({ exposure: 7 }, 'press')
+    done({ exposure: 13 })
+    await flushPromises()
+    expect(store.document.exposure).toBe(7)
+  })
+
+  it('says beside the sliders that the server gave none, until the next change', async () => {
+    fake.getAutoExposure.mockRejectedValue(new ApiError(503, 'dataset_not_ready', 'Not mounted.'))
+    const { store } = await view()
+    await press('a')
+    const notice = () => document.getElementById('edit-not-exposed')
+    expect(notice()?.textContent).toContain('The exposure of DEMO0003 wasn’t set.')
+    expect(notice()?.textContent).toContain('Not mounted.')
+    expect(store.document.exposure).toBe(0)
+    store.change({ exposure: 1 }, 'press')
+    await flushPromises()
+    expect(notice()).toBeNull()
+  })
+
+  it('is off while the RAW file is prepared, as the sliders are', async () => {
+    const { store } = await view(photo(), raw())
+    store.tab = 'light'
+    await flushPromises()
+    expect(auto()!.disabled).toBe(true)
+    await press('a')
+    expect(fake.getAutoExposure).not.toHaveBeenCalled()
   })
 })
 

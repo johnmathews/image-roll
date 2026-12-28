@@ -7,8 +7,8 @@
  *
  * A click or a tap gives the shot focus. A click or a tap on the shot that has focus opens it.
  *
- * The tile holds no watcher. Everything it shows is computed from its props, and the sheet moves
- * focus. Its one piece of state is whether the thumbnail failed to load.
+ * Everything it shows is computed from its props, but for the turns that R pressed on its photo, which
+ * the store counts. The sheet moves focus. Its one piece of state is whether the thumbnail failed.
  */
 import { computed, ref, useTemplateRef } from 'vue'
 
@@ -30,6 +30,8 @@ import {
   suggestionOf,
   unscoredOf,
 } from '@/lib/shot'
+
+import { useSheetStore } from '@/stores/sheet'
 
 import AppButton from './AppButton.vue'
 import PencilMark from './PencilMark.vue'
@@ -69,8 +71,12 @@ function press(): void {
 }
 
 const tile = useTemplateRef<HTMLElement>('tile')
-const picture = useShotPicture(() => props.shot, 'thumb_url', { among: () => tile.value })
-const pictureSrc = picture.src
+const sheet = useSheetStore()
+const picture = useShotPicture(() => props.shot, 'thumb_url', {
+  among: () => tile.value,
+  turns: () => ({ id: props.shot.id, ...sheet.turnsOf(props.shot) }),
+})
+const { image } = picture
 function pictureMissed(): void {
   if (!picture.missed()) failed.value = true
 }
@@ -87,7 +93,7 @@ const kept = computed(() => isKept(props.shot))
 const stars = computed(() => starsOf(props.shot))
 const suggestion = computed(() => suggestionOf(props.shot))
 const score = computed(() => scoreOf(props.shot))
-const editTag = computed(() => editTagOf(props.shot, failed.value))
+const editTag = computed(() => editTagOf(props.shot, { missing: failed.value, small: true }))
 const rank = computed(() => rankOf(props.shot, props.ranked))
 const reasons = computed(() => reasonsOf(props.shot).join(' · '))
 const length = computed(() => lengthOf(props.shot))
@@ -105,6 +111,7 @@ const label = computed(() =>
     stars: stars.value,
     edited: props.shot.edited === true,
     editProblem: props.shot.edited_pictures?.problem?.message ?? null,
+    quick: props.shot.edited_pictures?.quick === true && !failed.value,
     score: score.value,
     rank: rank.value,
     suggestion: suggestion.value?.text ?? null,
@@ -137,10 +144,9 @@ const label = computed(() =>
         <img
           v-if="shot.thumb_url && !failed"
           :key="attempt"
-          :src="pictureSrc ?? undefined"
+          v-bind="image"
           alt=""
           loading="lazy"
-          decoding="async"
           draggable="false"
           class="block size-full object-contain"
           @error="pictureMissed"

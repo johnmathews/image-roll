@@ -225,6 +225,9 @@
     justify-content: space-between;
     gap: var(--space-3);
   }
+  .wslider-top:has(button) {
+    align-items: center;
+  }
   .wslider-name {
     color: var(--ink);
   }

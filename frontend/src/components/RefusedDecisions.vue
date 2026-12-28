@@ -28,7 +28,7 @@ const emit = defineEmits<{ retry: [id: number]; show: [id: number]; dismiss: [id
       :data-refusal="refusal.id"
     >
       <div class="flex flex-wrap gap-2">
-        <AppButton data-action="retry" @click="emit('retry', refusal.id)">
+        <AppButton v-if="refusal.retryLabel" data-action="retry" @click="emit('retry', refusal.id)">
           {{ refusal.retryLabel }}
         </AppButton>
         <AppButton data-action="show" @click="emit('show', refusal.id)">

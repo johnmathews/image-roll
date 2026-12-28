@@ -261,6 +261,11 @@ export interface EditedPictures {
   preview_url: string
   /** Both addresses give the plain photo when this is not null, and the page has to say so. */
   problem: EditedPictureProblem | null
+  /**
+   * True for a quick version: the edits on the JPG, until the RAW file is ready. The exact picture has
+   * other addresses then. A server from before them leaves it out.
+   */
+  quick?: boolean
 }
 
 export interface EditedPictureProblem {
@@ -409,7 +414,7 @@ export interface EditSave {
   document: EditDocument | null
 }
 
-/** The answer to `PUT /api/shots/{id}/edit` and to `POST /api/shots/{id}/edit/turn` (§4.20). */
+/** The answer to `PUT /api/shots/{id}/edit` (§4.20) and to `POST /api/shots/{id}/edit/turn` (§4.26). */
 export interface EditResult {
   roll: string
   shot_id: number
@@ -419,6 +424,24 @@ export interface EditResult {
   /** As on the shot. */
   edited_pictures?: EditedPictures | null
   undoable: number
+}
+
+/** `GET /api/shots/{id}/auto-exposure` (§4.24). */
+export interface AutoExposure {
+  /** In tenths of a stop. */
+  exposure: number
+}
+/** `POST /api/shots/{id}/edit/auto-exposure` (§4.24). `changed` is false when nothing was saved. */
+export interface AutoExposureResult extends EditResult, AutoExposure {
+  changed: boolean
+}
+
+/** `GET /api/rolls/{name}/edited-pictures` (§4.25). */
+export interface EditedPicturesNow {
+  /** By the shot's id. Null for a shot without an edit. */
+  edited_pictures: Record<string, EditedPictures | null>
+  /** In seconds. Null when nothing changes soon: then not before something changed on the page. */
+  ask_again_after: number | null
 }
 
 /** How far the RAW file of a shot is (§4.21). */

@@ -33,13 +33,14 @@ import {
   shapeOf,
   sizeWord,
   sliderValue,
+  stops,
   turnedLying,
   withSlider,
 } from '@/lib/edit'
 import { serverSays } from '@/lib/failures'
 import { CAPS } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
-import { NO_CROP, RATIOS, type Shape, cut } from '@/lib/shape'
+import { NO_CROP, RATIOS, type Shape, cut, turned } from '@/lib/shape'
 import { END_POINTS } from '@/lib/tone'
 import { type EditTab, useEditStore } from '@/stores/edit'
 import { useSheetStore } from '@/stores/sheet'
@@ -236,6 +237,13 @@ function nextRatio(): void {
   const next = RATIOS[(RATIOS.indexOf(edit.document.ratio) + 1) % RATIOS.length]!
   const { frame } = turnedLying(lies.value, edit.document.turn)
   setShape(withRatio(shapeOf(edit.document), frame, next))
+}
+/** R in crop mode: the photo with its crop, a quarter clockwise. Esc takes it back with the crop. */
+const turnPhoto = (): void => setShape(turned(shapeOf(edit.document)))
+/** A: the slider is on the Light part alone, so the exposure is said on every part. */
+async function autoExposure(): Promise<void> {
+  const exposure = await edit.autoExposure()
+  if (exposure !== null) sayLater(() => `${E.names.exposure} ${stops(exposure)}`)
 }
 function back(): void {
   const slider = chosen.value
@@ -473,13 +481,13 @@ useShortcuts({
     setClipping(!clipping.value)
     sayLater(() => copy.presets.clipping.heard(clipping.value))
   }, null),
-  r: either(beginCrop, null),
+  r: either(beginCrop, turnPhoto),
   '\\': either(toggleOriginal, null),
   z: either(edit.stepBack, edit.stepBack),
   'shift+r': either(reset, null),
   s: either(null, () => toSlider('straighten')),
   v: either(null, () => toSlider('vertical')),
-  a: either(null, nextRatio),
+  a: either(() => void autoExposure(), nextRatio),
   o: either(null, () => setShape(swapped(shapeOf(edit.document)))),
   Backspace: either(back, () => (chosen.value === null ? setShape(NO_CROP) : back())),
   Enter: enter,
@@ -496,6 +504,7 @@ const hints = computed<KeyHint[]>(() =>
         { keys: [CAPS.left, CAPS.right, CAPS.up, CAPS.down], does: K.move },
         { keys: [CAPS.shift], does: K.further },
         { keys: [CAPS.s, CAPS.v, CAPS.h], does: K.sliders },
+        { keys: [CAPS.r], does: K.turn },
         { keys: [CAPS.a], does: K.ratio },
         { keys: [CAPS.o], does: K.swap },
         { keys: [CAPS.backspace], does: K.resetCrop },
@@ -507,6 +516,7 @@ const hints = computed<KeyHint[]>(() =>
         { keys: [CAPS.t], does: K.nextTab },
         { keys: [CAPS.up, CAPS.down], does: K.choose },
         { keys: [CAPS.left, CAPS.right], does: K.adjust },
+        { keys: [CAPS.a], does: K.autoExposure },
         { keys: [CAPS.c], does: K.clipping },
         { keys: [CAPS.r], does: K.crop },
         { keys: [CAPS.backslash], does: K.original },
@@ -518,12 +528,14 @@ const hints = computed<KeyHint[]>(() =>
 
 /** The palette's rows do what the buttons do. */
 watch(
-  () => ready.value && [edit.cropping, edit.edited, edit.canStepBack],
+  () => ready.value && [edit.cropping, edit.edited, edit.canStepBack, edit.tonesWork],
   (now) => {
     editCommands.value = now
       ? {
           save: () => void save(),
+          auto: edit.cropping || !edit.tonesWork ? null : () => void autoExposure(),
           crop: edit.cropping ? null : beginCrop,
+          turn: edit.cropping ? turnPhoto : null,
           original: toggleOriginal,
           clipping: () => setClipping(!clipping.value),
           undo: edit.canStepBack ? edit.stepBack : null,
@@ -742,6 +754,8 @@ onBeforeUnmount(() => {
         @shape="setShape($event)"
         @crop="beginCrop"
         @apply="applyCrop"
+        @turn="turnPhoto"
+        @auto="autoExposure"
         @original="toggleOriginal"
         @reset="reset"
         @redraw="photo.retry"

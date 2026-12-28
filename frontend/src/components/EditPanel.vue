@@ -72,6 +72,8 @@ const emit = defineEmits<{
   shape: [shape: Partial<Shape>]
   crop: []
   apply: []
+  turn: []
+  auto: []
   original: []
   reset: []
   redraw: []
@@ -205,6 +207,7 @@ const PART =
         @slide="(name, value) => emit('slide', name, value)"
         @choose="emit('choose', $event)"
         @apply="emit('apply')"
+        @turn="emit('turn')"
       />
     </div>
     <PanelTabs
@@ -239,6 +242,7 @@ const PART =
           quiet-hints
           @change="(name, value) => emit('slide', name, value)"
           @choose="emit('choose', $event)"
+          @auto="emit('auto')"
         />
       </template>
       <template #curve>
@@ -299,6 +303,7 @@ const PART =
           @slide="(name, value) => emit('slide', name, value)"
           @choose="emit('choose', $event)"
           @apply="emit('apply')"
+          @turn="emit('turn')"
         />
       </template>
     </PanelTabs>

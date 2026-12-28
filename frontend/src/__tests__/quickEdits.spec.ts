@@ -1,0 +1,518 @@
+// R and A on the contact sheet, in the shot view and in the large view (docs/frontend.md §18.6,
+// option 1B and 2A of brand/design-system/mockups/261228-turn-and-auto/): the queue of turns, what
+// the toast says, what a refusal says, and how the photo is drawn meanwhile.
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, defineComponent, h } from 'vue'
+
+import { ApiError } from '@/api/client'
+import type { AutoExposureResult, EditResult, EditedPictures } from '@/api/types'
+import RefusedDecisions from '@/components/RefusedDecisions.vue'
+import ShotTile from '@/components/ShotTile.vue'
+import { useEditShortcut } from '@/composables/openEdit'
+import { useShotPicture } from '@/composables/shotPicture'
+import { useOverlayStore } from '@/stores/overlay'
+import { useSheetStore } from '@/stores/sheet'
+
+import { edit, shotEdit } from './editFixtures'
+import { demoRoll } from './fixtures'
+
+const fake = vi.hoisted(() => ({
+  getRoll: vi.fn(),
+  setDecision: vi.fn(),
+  undo: vi.fn(),
+  turnPhoto: vi.fn(),
+  setAutoExposure: vi.fn(),
+  getOverlay: vi.fn(),
+}))
+vi.mock('@/api/client', async (original) => ({
+  ...(await original<typeof import('@/api/client')>()),
+  api: fake,
+}))
+vi.mock('vue-router', async (original) => ({
+  ...(await original<typeof import('vue-router')>()),
+  useRouter: () => ({ push: vi.fn() }),
+}))
+
+const ROLL = '2026-12-11_demo_01'
+/** Shot 3 is the first of the roll, 4 the next one and 18 a video. */
+const [PHOTO, NEXT, VIDEO] = [3, 4, 18]
+const PLAIN = '/api/shots/3/preview?size=preview'
+
+let run = 0
+/** The picture of an edit, at an address that no other test has. */
+const picture = (name: string, quick = false): EditedPictures => ({
+  thumb_url: `/api/shots/3/preview?size=thumb&edit=${run}-${name}`,
+  preview_url: `/api/shots/3/preview?size=preview&edit=${run}-${name}`,
+  problem: null,
+  ...(quick ? { quick } : {}),
+})
+const saved = (document: Parameters<typeof edit>[0], name: string, quick = false): EditResult => ({
+  roll: ROLL,
+  shot_id: PHOTO,
+  action: `a-${name}`,
+  edit: shotEdit({ version: name, document: edit(document) }),
+  edited_pictures: picture(name, quick),
+  undoable: 1,
+})
+const exposed = (exposure: number, changed = true): AutoExposureResult => ({
+  ...saved({ exposure }, `e${exposure}`, true),
+  action: changed ? 'a' : null,
+  exposure,
+  changed,
+})
+
+interface Call<T> {
+  resolve: (value: T) => void
+  reject: (error: unknown) => void
+}
+/** A call that the test answers by hand, each time it is made. */
+function byHand<T>(call: ReturnType<typeof vi.fn>): Call<T>[] {
+  const calls: Call<T>[] = []
+  call.mockImplementation(
+    () => new Promise<T>((resolve, reject) => calls.push({ resolve, reject })),
+  )
+  return calls
+}
+const busy = () => new ApiError(503, 'catalogue_busy', 'The catalogue is busy.')
+const late = () => new ApiError(0, 'timeout', 'no answer in time')
+
+const asked: { src: string; onload: () => void; onerror: () => void }[] = []
+class FakeImage {
+  onload: () => void = () => {}
+  onerror: () => void = () => {}
+  #src = ''
+  get src(): string {
+    return this.#src
+  }
+  set src(to: string) {
+    this.#src = to
+    if (to !== '') asked.push(this)
+  }
+}
+
+async function opened() {
+  const sheet = useSheetStore()
+  await sheet.load(ROLL)
+  return sheet
+}
+
+/** A photo as the shot view and the large view draw it, with the keys of both. */
+function screen() {
+  const sheet = useSheetStore()
+  const overlays = useOverlayStore()
+  const wrapper = mount(
+    defineComponent({
+      setup() {
+        useEditShortcut()
+        const shot = computed(() => sheet.focused)
+        const { image } = useShotPicture(() => shot.value, 'preview_url', {
+          plain: () => overlays.layer !== null,
+          turns: () => shot.value && { id: shot.value.id, ...sheet.turnsOf(shot.value) },
+        })
+        return () => h('img', image.value)
+      },
+    }),
+    { attachTo: document.body },
+  )
+  const img = () => wrapper.get('img')
+  return {
+    sheet,
+    overlays,
+    /** The address on screen and the quarters it is turned by. */
+    drawn: () => [img().attributes('src'), Number(img().attributes('data-turned') ?? 0)],
+    transform: () => (img().element as HTMLElement).style.transform,
+  }
+}
+const press = async (key: string, its: KeyboardEventInit = {}): Promise<void> => {
+  document.body.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...its }),
+  )
+  await flushPromises()
+}
+
+enableAutoUnmount(afterEach)
+beforeEach(() => {
+  run += 1
+  setActivePinia(createPinia())
+  vi.stubGlobal('Image', FakeImage)
+  asked.length = 0
+  for (const call of Object.values(fake)) call.mockReset()
+  fake.getRoll.mockImplementation(async () => demoRoll())
+  fake.getOverlay.mockResolvedValue(null)
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('the queue of turns', () => {
+  it('sends every press, one after another, and stays on the shot', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const sheet = await opened()
+    for (let i = 0; i < 3; i += 1) void sheet.turnPhoto()
+    expect(sheet.toast).toMatchObject({ text: 'Turned DEMO0003 a quarter clockwise.', undo: true })
+    expect(sheet.turnsOf(sheet.focused!)).toMatchObject({ drawn: 3, waiting: 3 })
+    await flushPromises()
+    expect(calls).toHaveLength(1)
+    calls[0]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    expect(calls).toHaveLength(2)
+    calls[1]!.resolve(saved({ turn: 2 }, 't2'))
+    await flushPromises()
+    calls[2]!.resolve(saved({ turn: 3 }, 't3'))
+    await flushPromises()
+    expect(fake.turnPhoto.mock.calls).toEqual([[PHOTO], [PHOTO], [PHOTO]])
+    expect(sheet.turnsOf(sheet.focused!)).toEqual({ drawn: 3, waiting: 0, picture: 3 })
+    expect(sheet.focusedId).toBe(PHOTO)
+    expect(sheet.focused).toMatchObject({ edited: true, edited_pictures: picture('t3') })
+  })
+
+  it('undoes in its place: Z right after R waits for the turn', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    fake.undo.mockResolvedValue({
+      roll: ROLL,
+      action: 'a',
+      restored: [],
+      edit: { shot_id: PHOTO, edited: false, edited_pictures: null },
+      counts: demoRoll().roll.counts,
+      undoable: 0,
+    })
+    const sheet = await opened()
+    void sheet.turnPhoto()
+    void sheet.undo()
+    await flushPromises()
+    expect(fake.undo).not.toHaveBeenCalled()
+    calls[0]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    expect(fake.undo).toHaveBeenCalledOnce()
+    expect(sheet.focused).toMatchObject({ edited: false, edited_pictures: null })
+  })
+
+  it('does not undo an older action when the turn before Z failed', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const sheet = await opened()
+    void sheet.turnPhoto()
+    void sheet.undo()
+    await flushPromises()
+    calls[0]!.reject(busy())
+    await flushPromises()
+    expect(fake.undo).not.toHaveBeenCalled()
+  })
+
+  it('puts the photo back when a press fails, says so, and sends the presses after it', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const sheet = await opened()
+    void sheet.turnPhoto()
+    void sheet.turnPhoto()
+    await flushPromises()
+    calls[0]!.reject(busy())
+    await flushPromises()
+    expect(sheet.turnsOf(sheet.focused!)).toMatchObject({ drawn: 1, waiting: 1 })
+    calls[1]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    // The second press was saved. The first one still was not.
+    expect(sheet.refusals).toMatchObject([
+      { kind: 'turn', retryLabel: 'Retry turn', copy: { reason: 'The catalogue is busy.' } },
+    ])
+    expect(sheet.notes.get(PHOTO)).toEqual({ refused: 'turn' })
+    expect(sheet.toast?.text).toBe('Turned DEMO0003 a quarter clockwise.')
+  })
+
+  it('counts the presses that failed as one message, and Retry sends them all', async () => {
+    fake.turnPhoto.mockRejectedValue(busy())
+    const sheet = await opened()
+    await Promise.all([sheet.turnPhoto(), sheet.turnPhoto()])
+    expect(sheet.toast).toBeNull()
+    expect(sheet.refusals).toHaveLength(1)
+    expect(sheet.refusals[0]!.copy.failed).toBe('2 turns of DEMO0003 weren’t saved.')
+    expect(sheet.turnsOf(sheet.focused!)).toMatchObject({ drawn: 0, waiting: 0 })
+
+    fake.turnPhoto.mockReset()
+    fake.turnPhoto.mockResolvedValueOnce(saved({ turn: 1 }, 't1'))
+    fake.turnPhoto.mockResolvedValueOnce(saved({ turn: 2 }, 't2'))
+    await sheet.retryRefusal(sheet.refusals[0]!.id)
+    expect(fake.turnPhoto).toHaveBeenCalledTimes(2)
+    expect(sheet.refusals).toEqual([])
+  })
+
+  it('offers no second turn after one that got no answer, for it may be saved', async () => {
+    fake.turnPhoto.mockRejectedValue(late())
+    const sheet = await opened()
+    await sheet.turnPhoto()
+    expect(sheet.refusals[0]!.retryLabel).toBeNull()
+    const words = mount(RefusedDecisions, { props: { refusals: sheet.refusals } })
+    expect(words.find('[data-action="retry"]').exists()).toBe(false)
+    expect(words.text()).toContain('It isn’t known whether the turn of DEMO0003 was saved.')
+    // What the server holds is read again.
+    expect(fake.getRoll).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a refused decision when a turn is saved, and a refused turn when a keep is', async () => {
+    fake.setDecision.mockRejectedValueOnce(busy())
+    const sheet = await opened()
+    await sheet.decide('keep')
+    fake.turnPhoto.mockResolvedValueOnce(saved({ turn: 1 }, 't1'))
+    await sheet.turnPhoto()
+    expect(sheet.refusals.map((each) => each.kind)).toEqual(['keep'])
+    fake.turnPhoto.mockRejectedValueOnce(busy())
+    await sheet.turnPhoto()
+    expect(sheet.refusals.map((each) => each.kind)).toEqual(['turn', 'keep'])
+    // A turn that is saved after it settles it.
+    fake.turnPhoto.mockResolvedValueOnce(saved({ turn: 2 }, 't2'))
+    await sheet.turnPhoto()
+    expect(sheet.refusals.map((each) => each.kind)).toEqual(['keep'])
+  })
+
+  it('does nothing on a video or past review, and says why', async () => {
+    const sheet = await opened()
+    sheet.focus(VIDEO)
+    await sheet.turnPhoto()
+    await sheet.autoExposure()
+    expect(sheet.toast).toMatchObject({ text: 'Videos aren’t edited.', undo: false })
+
+    setActivePinia(createPinia())
+    const past = demoRoll()
+    past.roll.reviewable = false
+    fake.getRoll.mockResolvedValue(past)
+    const closed = await opened()
+    await closed.turnPhoto()
+    expect(closed.toast?.undo).toBe(false)
+    expect(fake.turnPhoto).not.toHaveBeenCalled()
+    expect(fake.setAutoExposure).not.toHaveBeenCalled()
+  })
+
+  it('says that a roll approved elsewhere takes no edit, with nothing to retry', async () => {
+    fake.turnPhoto.mockRejectedValue(new ApiError(409, 'roll_not_reviewable', 'Approved.'))
+    const sheet = await opened()
+    await sheet.turnPhoto()
+    expect(sheet.problem?.copy.failed).toBe('The edit wasn’t saved.')
+    expect(sheet.refusals).toEqual([])
+    expect(sheet.turnsOf(sheet.focused!)).toMatchObject({ drawn: 0, waiting: 0 })
+  })
+
+  it('keeps out a picture read elsewhere while a turn is on its way', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const sheet = await opened()
+    void sheet.turnPhoto()
+    await flushPromises()
+    calls[0]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    void sheet.turnPhoto()
+    await flushPromises()
+    sheet.takePictures({ id: PHOTO, edited: true, edited_pictures: picture('t2') })
+    expect(sheet.focused!.edited_pictures).toEqual(picture('t1'))
+  })
+})
+
+describe('Auto exposure', () => {
+  it('says the figure once the server has it, with Undo, and stays on the shot', async () => {
+    const calls = byHand<AutoExposureResult>(fake.setAutoExposure)
+    const sheet = await opened()
+    void sheet.autoExposure()
+    await flushPromises()
+    expect(sheet.toast).toBeNull()
+    calls[0]!.resolve(exposed(13))
+    await flushPromises()
+    expect(sheet.toast).toMatchObject({
+      text: 'Set the exposure of DEMO0003 to +1.3 EV.',
+      undo: true,
+    })
+    expect(sheet.focused).toMatchObject({ edited: true, edited_pictures: { quick: true } })
+    expect(sheet.focusedId).toBe(PHOTO)
+  })
+
+  it('has no Undo when nothing was saved, and draws nothing anew', async () => {
+    fake.setAutoExposure.mockResolvedValue(exposed(13, false))
+    const sheet = await opened()
+    await sheet.autoExposure()
+    expect(sheet.toast).toMatchObject({
+      text: 'The exposure of DEMO0003 needed no change.',
+      undo: false,
+    })
+    expect(sheet.focused!.edited_pictures ?? null).toBeNull()
+  })
+
+  it('leaves the toast of a later change, whose Undo is its own', async () => {
+    const calls = byHand<AutoExposureResult>(fake.setAutoExposure)
+    fake.setDecision.mockResolvedValue({
+      roll: ROLL,
+      action: 'b',
+      decision: 'keep',
+      changed: [],
+      unchanged: [],
+      counts: demoRoll().roll.counts,
+      undoable: 2,
+    })
+    const sheet = await opened()
+    void sheet.autoExposure()
+    void sheet.decide('keep', [NEXT])
+    await flushPromises()
+    calls[0]!.resolve(exposed(13))
+    await flushPromises()
+    expect(sheet.toast?.text).toBe('Kept DEMO0004.')
+  })
+
+  it('stays refused until it is set, and can be sent again also after no answer', async () => {
+    fake.setAutoExposure.mockRejectedValueOnce(late())
+    const sheet = await opened()
+    await sheet.autoExposure()
+    expect(sheet.refusals).toMatchObject([
+      { kind: 'exposure', retryLabel: 'Retry auto exposure', shotIds: [PHOTO] },
+    ])
+    fake.setAutoExposure.mockResolvedValueOnce(exposed(13))
+    sheet.move(1)
+    await sheet.retryRefusal(sheet.refusals[0]!.id)
+    expect(fake.setAutoExposure).toHaveBeenLastCalledWith(PHOTO)
+    expect(sheet.refusals).toEqual([])
+  })
+})
+
+describe('the keys', () => {
+  it('act on R and A alone, and never with ⌘, Ctrl or Alt', async () => {
+    fake.turnPhoto.mockResolvedValue(saved({ turn: 1 }, 't1'))
+    fake.setAutoExposure.mockResolvedValue(exposed(13))
+    const { sheet } = screen()
+    await sheet.load(ROLL)
+    for (const held of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
+      await press('r', held)
+      await press('a', held)
+    }
+    expect(fake.turnPhoto).not.toHaveBeenCalled()
+    expect(fake.setAutoExposure).not.toHaveBeenCalled()
+    await press('r')
+    expect(fake.turnPhoto).toHaveBeenCalledOnce()
+    await press('a')
+    expect(fake.setAutoExposure).toHaveBeenCalledOnce()
+  })
+
+  it('take the layer of the overlay away, which lies on the photo as it was taken', async () => {
+    byHand<EditResult>(fake.turnPhoto)
+    const { sheet, overlays, drawn } = screen()
+    await sheet.load(ROLL)
+    overlays.layer = 'thirds' as typeof overlays.layer
+    await flushPromises()
+    await press('r')
+    expect(overlays.layer).toBeNull()
+    expect(drawn()).toEqual([PLAIN, 1])
+  })
+})
+
+describe('the photo while it is turned', () => {
+  it('turns at the press, and gives way to the turned picture in one step', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const { sheet, drawn, transform } = screen()
+    await sheet.load(ROLL)
+    expect(drawn()).toEqual([PLAIN, 0])
+    await press('r')
+    expect(drawn()).toEqual([PLAIN, 1])
+    expect(transform()).toContain('rotate(90deg)')
+    calls[0]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    // Saved, and its picture is on its way: the photo stays turned.
+    expect(drawn()).toEqual([PLAIN, 1])
+    expect(asked.map((each) => each.src)).toEqual([picture('t1').preview_url])
+    asked[0]!.onload()
+    await flushPromises()
+    expect(drawn()).toEqual([picture('t1').preview_url, 0])
+    expect(transform()).toBe('')
+  })
+
+  it('never draws a turn twice, whatever comes in between', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const { sheet, drawn } = screen()
+    await sheet.load(ROLL)
+    await press('r')
+    await press('r')
+    expect(drawn()).toEqual([PLAIN, 2])
+    calls[0]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    asked[0]!.onload()
+    await flushPromises()
+    // The picture has the first turn, so only the second one is drawn on it.
+    expect(drawn()).toEqual([picture('t1').preview_url, 1])
+    await press('r')
+    expect(drawn()).toEqual([picture('t1').preview_url, 2])
+    calls[1]!.resolve(saved({ turn: 2 }, 't2'))
+    await flushPromises()
+    calls[2]!.resolve(saved({ turn: 3 }, 't3'))
+    await flushPromises()
+    expect(drawn()).toEqual([picture('t1').preview_url, 2])
+    asked.at(-1)!.onload()
+    await flushPromises()
+    expect(drawn()).toEqual([picture('t3').preview_url, 0])
+  })
+
+  it('goes back when the turn is refused', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const { sheet, drawn } = screen()
+    await sheet.load(ROLL)
+    await press('r')
+    calls[0]!.reject(busy())
+    await flushPromises()
+    expect(drawn()).toEqual([PLAIN, 0])
+  })
+
+  it('never puts one shot’s picture or turn on the next one', async () => {
+    byHand<EditResult>(fake.turnPhoto)
+    const { sheet, drawn } = screen()
+    await sheet.load(ROLL)
+    await press('r')
+    sheet.move(1)
+    await flushPromises()
+    expect(drawn()).toEqual(['/api/shots/4/preview?size=preview', 0])
+    sheet.move(-1)
+    await flushPromises()
+    // Back before the answer: the photo as it was taken, and the turn that is on its way.
+    expect(drawn()).toEqual([PLAIN, 1])
+  })
+
+  it('stands the photo in, turned as the edit has it, when its picture is not there', async () => {
+    fake.turnPhoto.mockResolvedValue(saved({ turn: 1 }, 't1'))
+    const { sheet, drawn } = screen()
+    await sheet.load(ROLL)
+    await press('r')
+    sheet.move(1)
+    await flushPromises()
+    vi.useFakeTimers()
+    sheet.move(-1)
+    vi.advanceTimersByTime(1000)
+    vi.useRealTimers()
+    await flushPromises()
+    expect(drawn()).toEqual([PLAIN, 1])
+  })
+
+  it('holds the photo at the swap from the quick version to the exact picture', async () => {
+    fake.setAutoExposure.mockResolvedValue(exposed(13))
+    const { sheet, drawn } = screen()
+    await sheet.load(ROLL)
+    await press('a')
+    expect(drawn()).toEqual([PLAIN, 0])
+    asked[0]!.onload()
+    await flushPromises()
+    const quick = picture('e13').preview_url
+    expect(drawn()).toEqual([quick, 0])
+    sheet.takeEditedPictures(new Map([[PHOTO, quick]]), { [PHOTO]: picture('exact') })
+    await flushPromises()
+    expect(drawn()).toEqual([quick, 0])
+    asked.at(-1)!.onload()
+    await flushPromises()
+    expect(drawn()).toEqual([picture('exact').preview_url, 0])
+  })
+})
+
+describe('the tile', () => {
+  it('turns with the press, and says that the version is a quick one', async () => {
+    byHand<EditResult>(fake.turnPhoto)
+    const sheet = await opened()
+    sheet.takeEdit(PHOTO, true, { ...saved({ exposure: 5 }, 'q', true) })
+    const tile = mount(ShotTile, {
+      props: { shot: sheet.shot(PHOTO)!, focused: true, ranked: 3 },
+    })
+    asked[0]!.onload()
+    await flushPromises()
+    expect(tile.get('[data-tag="edited"]').text()).toBe('Quick version')
+    expect(tile.get('article').attributes('aria-label')).toMatch(/, edited, quick version/)
+    void sheet.turnPhoto()
+    await flushPromises()
+    expect(tile.get('img').attributes('data-turned')).toBe('1')
+  })
+})

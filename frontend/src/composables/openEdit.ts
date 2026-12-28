@@ -10,6 +10,7 @@ import type { EditCommands } from '@/lib/commands'
 import * as copy from '@/lib/copy'
 import { isVideo } from '@/lib/navigation'
 import { useEditStore } from '@/stores/edit'
+import { useOverlayStore } from '@/stores/overlay'
 import { useSheetStore } from '@/stores/sheet'
 
 import { useShortcuts } from './shortcuts'
@@ -39,14 +40,38 @@ export function useOpenEdit(router: Router = useRouter()): {
   return { canEdit, openEdit }
 }
 
-/** ⇧E on a screen where Keep shot works, the large view included. */
-export function useEditShortcut(): ReturnType<typeof useOpenEdit> {
-  const way = useOpenEdit()
-  useShortcuts({
-    'shift+e': (event) => {
+/**
+ * R and A: both change the edit of the focused shot at once (docs/frontend.md §18.6). A layer of the
+ * composition overlay lies on the photo as it was taken, so it goes: else nothing would seem to happen.
+ */
+export function useQuickEdits(): { turnPhoto: () => void; autoExposure: () => void } {
+  const sheet = useSheetStore()
+  const overlays = useOverlayStore()
+  const doing = (change: () => Promise<void>) => (): void => {
+    if (sheet.focused === null) return
+    if (sheet.reviewable && sheet.approval.step === 'idle') overlays.hide()
+    void change()
+  }
+  return {
+    turnPhoto: doing(() => sheet.turnPhoto()),
+    autoExposure: doing(() => sheet.autoExposure()),
+  }
+}
+
+/** ⇧E, R and A on a screen where Keep shot works, the large view included. */
+export function useEditShortcut(): ReturnType<typeof useOpenEdit> &
+  ReturnType<typeof useQuickEdits> {
+  const way = { ...useOpenEdit(), ...useQuickEdits() }
+  const taking =
+    (action: () => void) =>
+    (event: KeyboardEvent): void => {
       event.preventDefault()
-      way.openEdit()
-    },
+      action()
+    }
+  useShortcuts({
+    'shift+e': taking(way.openEdit),
+    r: taking(way.turnPhoto),
+    a: taking(way.autoExposure),
   })
   return way
 }

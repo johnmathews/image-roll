@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * What the Edit view's panel says above its controls (components/PanelNotice/README.md): a save or a
- * drawing that failed on every part, then why the presets or the tones of this part are off, or what
+ * drawing that failed on every part, an exposure that didn't come, then why the presets or the tones of this part are off, or what
  * to check about the presets or the crop.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -40,6 +40,13 @@ const notSaved = computed(() => {
     // The app's own words say what a conflict is, in the page's terms.
     reason: why === 'refused' ? reason : null,
   }
+})
+
+/** A works on every part, so its failure stands on every one. */
+const notExposed = computed(() => {
+  if (edit.autoError === null) return null
+  const reason = serverSays(edit.autoError)
+  return { copy: N.notExposed(edit.name, reason === null), reason }
 })
 
 const patient = ref(false)
@@ -123,6 +130,13 @@ const damaged = computed(
       copy.edit.drawAgain
     }}</AppButton>
   </PanelNotice>
+  <PanelNotice
+    v-if="notExposed"
+    id="edit-not-exposed"
+    kind="failure"
+    :copy="notExposed.copy"
+    :reason="notExposed.reason"
+  />
   <PanelNotice v-if="ownReason" kind="off" :copy="ownReason" />
   <PanelNotice
     v-if="damaged"

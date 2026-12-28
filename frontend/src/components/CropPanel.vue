@@ -36,6 +36,7 @@ const emit = defineEmits<{
   slide: [name: ShapeSlider, value: number]
   choose: [name: ShapeSlider]
   apply: []
+  turn: []
 }>()
 
 const edit = useEditStore()
@@ -78,6 +79,9 @@ const KEYS = { straighten: CAPS.s.k, vertical: CAPS.v.k, horizontal: CAPS.h.k } 
     <span class="code">{{ size }}</span>
   </p>
   <div class="grid gap-2 max-sm:grid-cols-2">
+    <AppButton size="tool" data-act="turn" @click="emit('turn')">
+      {{ copy.actions.turnPhoto }}<KeyCap v-if="!phone" :k="CAPS.r.k" />
+    </AppButton>
     <AppButton
       v-if="edit.document.ratio !== '1:1'"
       size="tool"

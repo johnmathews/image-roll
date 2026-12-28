@@ -491,7 +491,7 @@ describe('the rating controls', () => {
     expect(bar).not.toContain('Clear stars')
   })
 
-  it('gives the large view the stars, the control and 0 Clear stars', async () => {
+  it('gives the large view the stars, and the control, and leaves 0 out', async () => {
     const { sheet } = await screen('sheet', reviewed())
     sheet.focus(4)
     sheet.openLarge()
@@ -502,7 +502,8 @@ describe('the rating controls', () => {
       bar.querySelector('[data-part="state"] [data-part="stars"]')?.getAttribute('aria-label'),
     ).toBe('3 stars')
     expect(bar.querySelector('#large-stars')?.getAttribute('role')).toBe('radiogroup')
-    expect(bar.querySelector('#large-clear-stars')?.textContent).toContain('Clear stars')
+    // The key works without a hint in the bar (mockup 261228-turn-and-auto, 1B).
+    expect(bar.textContent).not.toContain('Clear stars')
 
     fake.setDecision.mockResolvedValue(answer())
     ;(bar.querySelector('#large-stars-5') as HTMLButtonElement).click()
@@ -520,6 +521,5 @@ describe('the rating controls', () => {
     const bar = document.querySelector('[data-part="large-bar"]')!
     expect(bar.querySelector('[data-part="stars"]')?.getAttribute('aria-label')).toBe('3 stars')
     expect(bar.querySelector('#large-stars')).toBeNull()
-    expect(bar.querySelector('#large-clear-stars')).toBeNull()
   })
 })

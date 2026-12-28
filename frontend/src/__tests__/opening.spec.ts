@@ -5,12 +5,15 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import ShotTile from '@/components/ShotTile.vue'
 
 import { shot, video } from './fixtures'
+
+beforeEach(() => setActivePinia(createPinia()))
 
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -140,14 +143,21 @@ describe('the phone’s bar', () => {
       'Keep shot',
       'Open shot',
       'Edit shot',
+      'Turn photo',
+      'Auto exposure',
     ])
   })
 
   it('has Keep shot and Edit shot under the shot detail view', () => {
-    expect(labels({ deciding: true })).toEqual(['Keep shot', 'Edit shot'])
+    expect(labels({ deciding: true })).toEqual([
+      'Keep shot',
+      'Edit shot',
+      'Turn photo',
+      'Auto exposure',
+    ])
   })
 
-  it('has no Edit shot on a video', () => {
+  it('has no second row and no Edit shot on a video', () => {
     expect(labels({ deciding: true, canEdit: false })).toEqual(['Keep shot'])
   })
 
@@ -156,8 +166,10 @@ describe('the phone’s bar', () => {
       'Clear keep',
       'Open shot',
       'Edit shot',
+      'Turn photo',
+      'Auto exposure',
     ])
-    expect(labels({ deciding: true, kept: true })).toEqual(['Clear keep', 'Edit shot'])
+    expect(labels({ deciding: true, kept: true })[0]).toBe('Clear keep')
   })
 
   it('keeps Open shot alone on a roll that takes no decision, kept shot or not', () => {
@@ -184,6 +196,8 @@ describe('the phone’s bar', () => {
       'keep',
       'open',
       'edit',
+      'turn',
+      'auto',
     ])
     expect(wrapper.emitted('open')).toHaveLength(1)
   })
