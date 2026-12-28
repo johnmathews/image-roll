@@ -3,6 +3,7 @@
 import type { Page } from '@playwright/test'
 
 import {
+  PHONE_EDITS,
   DEMO_ROLL,
   apiRoll,
   expect,
@@ -119,7 +120,12 @@ test.describe('on a phone, by touch', () => {
     const order = readingOrder(await apiRoll(demo)).map((shot) => shot.id)
     await openSheet(page, demo)
     const bar = page.locator('[data-part="phone-bar"]')
-    await expect(bar.getByRole('button')).toHaveText(['Keep shot', 'Open shot', /^Edit shot/])
+    await expect(bar.getByRole('button')).toHaveText([
+      'Keep shot',
+      'Open shot',
+      /^Edit shot/,
+      ...PHONE_EDITS,
+    ])
 
     await tile(page, order[3]!).tap()
     await bar.getByRole('button', { name: 'Open shot' }).tap()
@@ -150,17 +156,17 @@ test.describe('on a phone, by touch', () => {
     await expect(state).toHaveText('Undecided')
     // The bar's first button says what its press does: it keeps, then it clears the keep.
     const bar = page.locator('[data-part="phone-bar"]')
-    await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/])
+    await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/, ...PHONE_EDITS])
     await bar.getByRole('button', { name: 'Keep shot' }).tap()
     await expect(page).toHaveURL(shotUrl(third.id))
     await previous.tap()
     await expect(state).toHaveText('Kept')
-    await expect(bar.getByRole('button')).toHaveText(['Clear keep', /^Edit shot/])
+    await expect(bar.getByRole('button')).toHaveText(['Clear keep', /^Edit shot/, ...PHONE_EDITS])
     await bar.getByRole('button', { name: 'Clear keep' }).tap()
     await expect(page).toHaveURL(shotUrl(third.id))
     await previous.tap()
     await expect(state).toHaveText('Undecided')
-    await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/])
+    await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/, ...PHONE_EDITS])
 
     await expect
       .poll(async () => {
@@ -226,6 +232,7 @@ test.describe('on a phone, by touch', () => {
     await expect(page.locator('[data-part="phone-bar"]').getByRole('button')).toHaveText([
       'Keep shot',
       /^Edit shot/,
+      ...PHONE_EDITS,
     ])
   })
 

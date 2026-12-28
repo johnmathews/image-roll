@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 
 import { REPO, startDemo } from './support/demo.ts'
 import {
+  PHONE_EDITS,
   DEMO_ROLL,
   apiRoll,
   errorBanners,
@@ -240,12 +241,11 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
 
   await tile(page, order[1]!.id).click()
   const bar = page.locator('[data-part="phone-bar"]')
-  const second = ['Turn photo', 'Auto exposure']
   await expect(bar.getByRole('button')).toHaveText([
     'Keep shot',
     'Open shot',
     /^Edit shot/,
-    ...second,
+    ...PHONE_EDITS,
   ])
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
@@ -256,7 +256,7 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
     'Clear keep',
     'Open shot',
     /^Edit shot/,
-    ...second,
+    ...PHONE_EDITS,
   ])
   await page.getByRole('button', { name: 'Clear keep' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
@@ -269,14 +269,14 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
     'Keep shot',
     'Open shot',
     /^Edit shot/,
-    ...second,
+    ...PHONE_EDITS,
   ])
   await tile(page, order[1]!.id).click()
   await expect(bar.getByRole('button')).toHaveText([
     'Clear keep',
     'Open shot',
     /^Edit shot/,
-    ...second,
+    ...PHONE_EDITS,
   ])
   const edit = page.getByRole('button', { name: /Edit shot/ })
   await expect(edit).toBeEnabled()
