@@ -689,7 +689,7 @@ describe('undo', () => {
     await sheet.undo()
 
     expect(sheet.shot(4)?.decision).toBe('keep')
-    expect(sheet.problem?.copy.failed).toBe('The last decision wasn’t undone.')
+    expect(sheet.problem?.copy.failed).toBe('The last action wasn’t undone.')
   })
 })
 
@@ -1109,7 +1109,7 @@ describe('the write queue', () => {
     srv.sent[1]!.lose(late())
     await settle()
 
-    expect(sheet.problem?.copy.failed).toBe('It isn’t known whether the last decision was undone.')
+    expect(sheet.problem?.copy.failed).toBe('It isn’t known whether the last action was undone.')
     expect(sheet.shot(3)?.decision).toBe('undecided')
     expect(onScreen(sheet)).toEqual(srv.decisions())
   })
@@ -1687,7 +1687,7 @@ describe('a refused decision', () => {
     srv.sent[2]!.accept()
     await settle()
 
-    expect(sheet.problem?.copy.failed).toBe('The last decision wasn’t undone.')
+    expect(sheet.problem?.copy.failed).toBe('The last action wasn’t undone.')
     expect(sheet.blocked).toBe(1)
     sheet.beginApprove()
     expect(sheet.approval.step).toBe('idle')

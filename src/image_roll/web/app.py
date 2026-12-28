@@ -14,7 +14,7 @@ server set, the app checks it at startup, beside the startup (``search/check.py`
 from __future__ import annotations
 
 import threading
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -326,7 +326,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     )
     app.state.paths = paths
     pages = DEFAULT_STATIC_DIR if static_dir is None else static_dir
-    # One at a time for everything that writes: a decision, an undo, a tuning write and an
+    # One at a time for everything that writes: a decision, an undo or redo, a tuning write and an
     # approve each read the roll and then change it in several catalogue transactions.
     writing = threading.Lock()
 
@@ -494,7 +494,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             "changed": [change.as_json() for change in result.changed],
             "unchanged": list(result.unchanged),
             "counts": payloads.counts(catalogue.list_shots(roll.id)),
-            "undoable": review.undoable(catalogue, roll),
+            **review.steps(catalogue, roll),
         }
 
     # The two decision routes change a roll under review only, so their counts need no file.
@@ -579,19 +579,26 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
 
     @app.post("/api/rolls/{name}/undo", dependencies=json_only)
     def undo(name: str, body: EmptyBody) -> Json:
+        return stepped(name, review.undo)
+
+    @app.post("/api/rolls/{name}/redo", dependencies=json_only)
+    def redo(name: str, body: EmptyBody) -> Json:
+        return stepped(name, review.redo)
+
+    def stepped(name: str, step: Callable[[Catalogue, Roll], review.Stepped]) -> Json:
         with writing, open_catalogue() as catalogue:
             roll = catalogue.get_roll(name)
-            undone = review.undo(catalogue, roll)
-            prepare_the_kept(catalogue, undone.restored)
-            answer = undone.as_json()
-            if undone.edit_of is not None:
-                shot = catalogue.get_shot(undone.edit_of)
+            made = step(catalogue, roll)
+            prepare_the_kept(catalogue, made.restored)
+            answer = made.as_json()
+            if made.edit_of is not None:
+                shot = catalogue.get_shot(made.edit_of)
                 answer["edit"]["edited_pictures"] = pictures_after(catalogue, shot)
             return {
                 "roll": roll.name,
                 **answer,
                 "counts": payloads.counts(catalogue.list_shots(roll.id)),
-                "undoable": review.undoable(catalogue, roll),
+                **review.steps(catalogue, roll),
             }
 
     @app.get("/api/tuning")

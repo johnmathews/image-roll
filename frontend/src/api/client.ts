@@ -70,6 +70,7 @@ export const ENDPOINTS = [
   { method: 'POST', path: '/api/shots/{shot_id}/raw' },
   { method: 'PUT', path: '/api/rolls/{name}/decisions' },
   { method: 'POST', path: '/api/rolls/{name}/undo' },
+  { method: 'POST', path: '/api/rolls/{name}/redo' },
   { method: 'POST', path: '/api/rolls/{name}/approve' },
   { method: 'POST', path: '/api/rolls/{name}/finished-photos/retry' },
   { method: 'GET', path: '/api/rolls/{name}/ready-to-edit' },
@@ -259,7 +260,10 @@ export interface Client {
   getRaw(id: number, signal?: AbortSignal): Promise<RawFile>
   /** Asks the server to prepare it, also again after a failure. One that is ready stays as it is. */
   askRaw(id: number, signal?: AbortSignal): Promise<RawFile>
+  /** Takes back the roll's last action (§4.7). */
   undo(roll: string): Promise<UndoResult>
+  /** Brings back the action that was undone last. */
+  redo(roll: string): Promise<UndoResult>
   /** Puts the roll's failed finished photos back, but for those it can't help. Safe to send twice (§4.22). */
   retryFinishedPhotos(roll: string): Promise<FinishedPhotosRetried>
   /** How many kept photos Edit opens at once. Null when there is nothing to say (§4.23). */
@@ -698,6 +702,7 @@ export function createClient(
     askRaw: (id, signal) =>
       request<RawFile>('POST', `/api/shots/${id}/raw`, {}, TIMEOUTS_MS.write, signal),
     undo: (name) => request<UndoResult>('POST', `${roll(name)}/undo`, {}),
+    redo: (name) => request<UndoResult>('POST', `${roll(name)}/redo`, {}),
     getReadyToEdit: (name) => request<ReadyToEdit | null>('GET', `${roll(name)}/ready-to-edit`),
     getEditedPictures: (name, ids) =>
       request<EditedPicturesNow>('GET', `${roll(name)}/edited-pictures?shots=${ids.join()}`),

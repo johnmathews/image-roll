@@ -183,6 +183,7 @@ def test_no_write_from_another_site_changes_anything(
     writes = [
         client.post(f"/api/rolls/{roll.name}/approve", json={"keep_all": True}, headers=headers),
         client.post(f"/api/rolls/{roll.name}/undo", json={}, headers=headers),
+        client.post(f"/api/rolls/{roll.name}/redo", json={}, headers=headers),
         client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"}, headers=headers),
         client.put(
             f"/api/rolls/{roll.name}/decisions",
@@ -300,7 +301,7 @@ def write_routes(client: TestClient) -> list[tuple[str, str]]:
 
 
 def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
-    """The eight writes of the review, logging in and out, changing the password, setting a
+    """The nine writes of the review, logging in and out, changing the password, setting a
     preference, saving a preset's look, asking for a RAW file, having the server set a photo's
     exposure, another try for the finished photos, and a question to the docs.
 
@@ -312,6 +313,7 @@ def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
         ("POST", "/api/account/password"),
         ("POST", "/api/rolls/anything/approve"),
         ("POST", "/api/rolls/anything/finished-photos/retry"),
+        ("POST", "/api/rolls/anything/redo"),
         ("POST", "/api/rolls/anything/undo"),
         ("POST", "/api/search/ask"),
         ("POST", "/api/session"),
@@ -338,7 +340,7 @@ def test_every_write_takes_json_only(reader: TestClient, content_type: str | Non
 
     # A DELETE takes no body, and no page on another site can send one without a preflight.
     writes = [(method, path) for method, path in write_routes(reader) if method != "DELETE"]
-    assert len(writes) == 16
+    assert len(writes) == 17
     for method, path in writes:
         response = reader.request(method, path, headers=headers, content=b'{"keep_all": true}')
 
@@ -400,11 +402,14 @@ def test_approve_and_undo_take_an_empty_object_and_refuse_no_body(
         assert client.post(path, json={}).status_code == 200
 
 
-def test_undo_refuses_a_key_it_does_not_know(client: TestClient, dataset: Settings) -> None:
+@pytest.mark.parametrize("step", ["undo", "redo"])
+def test_undo_and_redo_refuse_a_key_they_do_not_know(
+    client: TestClient, dataset: Settings, step: str
+) -> None:
     roll = roll_of(dataset)
 
     error = error_of(
-        client.post(f"/api/rolls/{roll.name}/undo", json={"all": True}), 422, "invalid_request"
+        client.post(f"/api/rolls/{roll.name}/{step}", json={"all": True}), 422, "invalid_request"
     )
 
     assert "all" in error["message"]

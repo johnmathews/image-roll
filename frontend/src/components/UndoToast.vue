@@ -11,7 +11,8 @@ export const toastHome = shallowRef<HTMLElement | null>(null)
 
 <script setup lang="ts">
 /**
- * One sentence about what just changed, with Undo beside it (components/Toast/README.md).
+ * One sentence about what just changed, with Undo beside it, or Redo when an undo changed it
+ * (components/Toast/README.md).
  * One toast at a time, for 8 seconds. It sits at the bottom right of the sheet, above the bar
  * at its foot, and spans the width below 640px. A screen with a panel there moves it clear of the
  * panel with `--toast-up` and `--toast-in`. An error is a toast in one case: a save of a photo's
@@ -28,6 +29,7 @@ export const toastHome = shallowRef<HTMLElement | null>(null)
 import { ToastAction, ToastDescription, ToastProvider, ToastRoot, ToastViewport } from 'reka-ui'
 
 import * as copy from '@/lib/copy'
+import { redoCap, undoCap } from '@/lib/keymap'
 import type { Toast } from '@/stores/sheet'
 
 import AppButton from './AppButton.vue'
@@ -36,14 +38,16 @@ import KeyCap from './KeyCap.vue'
 withDefaults(
   defineProps<{
     toast: Toast | null
-    /** Whether Z does what the button does. It does not where Z is the photo's own step back. */
+    /** Whether the key does what the button does. It does not where it is the photo's own step back. */
     byKey?: boolean
   }>(),
   { byKey: true },
 )
-const emit = defineEmits<{ undo: []; dismiss: [id: number] }>()
+const emit = defineEmits<{ undo: []; redo: []; dismiss: [id: number] }>()
 
 const SECONDS = 8
+const undoKey = undoCap()
+const redoKey = redoCap()
 </script>
 
 <template>
@@ -61,7 +65,18 @@ const SECONDS = 8
         <ToastDescription as="span" class="min-w-0 flex-1">{{ toast.text }}</ToastDescription>
         <ToastAction v-if="toast.undo" as-child :alt-text="toast.label ?? copy.toast.undoAlt">
           <AppButton size="small" @click="emit('undo')">
-            {{ toast.label ?? copy.keys.undo }}<KeyCap v-if="byKey && !toast.label" k="Z" />
+            {{ toast.label ?? copy.keys.undo
+            }}<KeyCap
+              v-if="byKey && !toast.label"
+              class="max-sm:hidden"
+              :k="undoKey.k"
+              :name="undoKey.name"
+            />
+          </AppButton>
+        </ToastAction>
+        <ToastAction v-else-if="toast.redo" as-child :alt-text="copy.toast.redoAlt">
+          <AppButton size="small" @click="emit('redo')">
+            {{ copy.keys.redo }}<KeyCap class="max-sm:hidden" :k="redoKey.k" :name="redoKey.name" />
           </AppButton>
         </ToastAction>
       </ToastRoot>

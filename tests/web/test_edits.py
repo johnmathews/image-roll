@@ -159,7 +159,15 @@ def test_a_save_is_there_on_the_next_read_and_marks_the_shot(
     before = sheet(client, dataset)["roll"]
     body = saved(client, both, SHAPE)
 
-    assert set(body) == {"roll", "shot_id", "action", "edit", "edited_pictures", "undoable"}
+    assert set(body) == {
+        "roll",
+        "shot_id",
+        "action",
+        "edit",
+        "edited_pictures",
+        "undoable",
+        "redoable",
+    }
     assert (body["roll"], body["shot_id"]) == (roll_of(dataset).name, both)
     assert body["edit"]["document"] == SHAPE
     assert body["edit"]["version"] is not None
@@ -269,7 +277,15 @@ def test_a_turn_is_a_saved_edit_and_four_are_none(
     before = sheet(client, dataset)["roll"]["undoable"]
     for quarters in (1, 2, 3):
         body = turn(client, both).json()
-        assert set(body) == {"roll", "shot_id", "action", "edit", "edited_pictures", "undoable"}
+        assert set(body) == {
+            "roll",
+            "shot_id",
+            "action",
+            "edit",
+            "edited_pictures",
+            "undoable",
+            "redoable",
+        }
         assert body["edit"] == edit_in(client, both)
         assert body["edit"]["document"] == {**NOTHING, "turn": quarters}
         # A turn alone needs no RAW, so its picture can be made at once.
@@ -559,7 +575,7 @@ def test_an_undo_whose_record_fails_leaves_the_edit(dataset: Settings, both: int
         with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
             review.undo(catalogue, roll)
         assert catalogue.edit_of(both) == edit
-        assert review.undoable(catalogue, roll) == 1
+        assert review.steps(catalogue, roll)["undoable"] == 1
 
 
 # --- which shots, which file ------------------------------------------------------------------

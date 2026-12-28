@@ -159,8 +159,11 @@ describe('the Edit view', () => {
     await press('s')
     await press('ArrowLeft')
     expect(store.document.straighten).toBe(-1)
-    // Z and the tabs rest here.
-    await press('z')
+    // ⌘Z takes back the crop's own last move, and ⇧⌘Z brings it back. The tabs rest here.
+    await press('z', { metaKey: true })
+    expect(store.document.straighten).toBe(0)
+    expect(store.document.vertical).toBe(5)
+    await press('Z', { metaKey: true, shiftKey: true })
     await press('t')
     expect(store.document.straighten).toBe(-1)
     await press('Enter')

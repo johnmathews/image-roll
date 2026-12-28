@@ -140,6 +140,8 @@
 
 - When a person asks for it, the server works out an exposure from the photo's light and saves it as the edit's own, up or down. At most 8% of the photo turns plain white, and a fine photo is left alone. While the RAW of an edit without a preset is not ready, the app shows a quick version made from the JPG or HEIC, and marks it. Edited photos are prepared before kept ones. ([edit.md](../edit.md) §2 and §3, [render.md](../render.md) §10.6.) (0054, which adds to 0040 and 0043)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0048, 0052, 0053, 0054
+- Undo takes back a roll's last action, whatever it was, and redo brings back what was undone last. A redo is a new action in the event log, and a new action that is no redo ends what a redo can reach. A press that changed nothing and moved on to the next shot counts as an action on screen alone. In Edit, in crop mode and in the preset's sliders the steps are that screen's own. An approval is never undone. ([api.md](../api.md) §5, [frontend.md](../frontend.md) §6.) (0055)
+
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0048, 0052, 0053, 0054, 0055
 - **In force in part:** 0034
 - **Superseded:** 0024

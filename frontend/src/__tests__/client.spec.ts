@@ -191,12 +191,14 @@ describe('the API client', () => {
     const api = createClient(fetcher)
 
     await api.undo('2026-12-11_demo_01')
+    await api.redo('2026-12-11_demo_01')
     await api.approve('2026-12-11_demo_01')
     await api.setDecision('2026-12-11_demo_01', [4], 'keep')
     await api.setDecision('2026-12-11_demo_01', [4, 5], 'keep')
 
     expect(fetcher.mock.calls.map((call) => [call[0], call[1]?.method, call[1]?.body])).toEqual([
       ['/api/rolls/2026-12-11_demo_01/undo', 'POST', '{}'],
+      ['/api/rolls/2026-12-11_demo_01/redo', 'POST', '{}'],
       ['/api/rolls/2026-12-11_demo_01/approve', 'POST', '{}'],
       ['/api/shots/4/decision', 'PUT', '{"decision":"keep"}'],
       ['/api/rolls/2026-12-11_demo_01/decisions', 'PUT', '{"decision":"keep","shot_ids":[4,5]}'],
@@ -323,6 +325,7 @@ describe('the API client', () => {
       'POST /api/shots/{shot_id}/raw',
       'PUT /api/rolls/{name}/decisions',
       'POST /api/rolls/{name}/undo',
+      'POST /api/rolls/{name}/redo',
       'POST /api/rolls/{name}/approve',
       'POST /api/rolls/{name}/finished-photos/retry',
       'GET /api/rolls/{name}/ready-to-edit',

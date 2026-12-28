@@ -254,7 +254,7 @@ def test_a_roll_carries_its_summary_and_how_much_can_be_undone(
     (listed,) = reader.get("/api/rolls").json()["rolls"]
 
     assert set(detail) == {"roll", "groups", "not_scored"}
-    assert detail["roll"] == {**listed, "undoable": 0, "cannot_be_finished": []}
+    assert detail["roll"] == {**listed, "undoable": 0, "redoable": 0, "cannot_be_finished": []}
 
 
 def test_groups_come_in_display_order_with_kind_time_and_pick(

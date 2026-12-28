@@ -141,6 +141,32 @@ describe('the keyboard', () => {
     expect(resolve(held, press('E', { repeat: true, shiftKey: true }))).toBeNull()
   })
 
+  it('takes ⌘Z and Ctrl+Z as Z, and with Shift as ⇧Z, but not with Alt or in a text field', () => {
+    const keys = { z: vi.fn(), 'shift+z': vi.fn(), a: vi.fn() }
+    for (const held of [{}, { metaKey: true }, { ctrlKey: true }]) {
+      expect(resolve(keys, press('z', held))).toBe(keys.z)
+      expect(resolve(keys, press('Z', { ...held, shiftKey: true }))).toBe(keys['shift+z'])
+    }
+    expect(resolve(keys, press('z', { metaKey: true, altKey: true }))).toBeNull()
+    expect(resolve(keys, press('a', { metaKey: true }))).toBeNull()
+    expect(resolve({ a: vi.fn() }, press('z', { metaKey: true }))).toBeNull()
+    const field = document.createElement('input')
+    document.body.append(field)
+    let typed: KeyboardEvent | null = null
+    field.addEventListener('keydown', (event) => (typed = event))
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }))
+    expect(resolve(keys, typed!)).toBeNull()
+    field.remove()
+  })
+
+  it('keeps a held ⌘Z from the browser and does nothing with it', () => {
+    const z = vi.fn()
+    const repeat = press('z', { metaKey: true, repeat: true })
+    resolve({ z }, repeat)!(repeat)
+    expect(repeat.defaultPrevented).toBe(true)
+    expect(z).not.toHaveBeenCalled()
+  })
+
   it('toggles the palette once for a held ⌘K, and keeps the key from the browser', () => {
     const first = press('k', { metaKey: true })
     onPaletteKey(first)

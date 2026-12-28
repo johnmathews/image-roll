@@ -21,12 +21,15 @@
  *    roll cannot be approved while it does.
  * 7. A rating is a keep of one shot with its stars (mockup 261216-star-ratings): it goes through
  *    the same queue, draws its stars as a decision draws its state, and is undone with it.
- * 8. R turns the photo and A sets its exposure (mockup 261228-turn-and-auto): each is an edit that is
+ * 8. A press that had nothing to change and moved on, X on an undecided shot say, is an action too, and
+ *    ⌘Z goes back to its shot. The server knows nothing of it: `movedOn` keeps it in its place among
+ *    the server's own actions, until the roll is left or the page is loaded again.
+ * 9. R turns the photo and A sets its exposure (mockup 261228-turn-and-auto): each is an edit that is
  *    saved at once, through the same queue. A turn shows at the press, `PhotoTurns` says by how much,
  *    and a picture is drawn turned for it until the server's own has come (`shotPicture.ts`).
  */
 import { defineStore } from 'pinia'
-import { computed, reactive, ref, shallowReactive, watch } from 'vue'
+import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
 
 import { type ApiError, api, asApiError, isNotFound, isTimeout, isUnreachable } from '@/api/client'
 import type {
@@ -42,6 +45,7 @@ import type {
   RollSummary,
   Shot,
   ShotFull,
+  UndoResult,
 } from '@/api/types'
 import * as copy from '@/lib/copy'
 import {
@@ -64,7 +68,9 @@ export interface Toast {
   text: string
   /** True when the toast offers Undo. */
   undo: boolean
-  /** What its Undo and Z do in place of the roll's undo: the way back to an edit. */
+  /** True when it offers Redo: it says what an undo took back. */
+  redo?: true
+  /** What its Undo and ⌘Z do in place of the roll's undo: the way back to an edit. */
   act?: () => void
   /** The button's words when it is not Undo. No key does what such a button does. */
   label?: string
@@ -144,12 +150,25 @@ interface Write {
   edits?: number
   /** False once a write of the same roll that was waiting ahead of it has failed. */
   clean: boolean
+  /** Its place in the order they were made. `inTurn` sets it. */
+  made: number
   /** True when the write right ahead of it was answered and had changed nothing. */
   afterNothing?: boolean
 }
 
 /** What became of a write: it worked or failed, or it worked and there was nothing to change. */
 type Outcome = boolean | 'nothing'
+
+/** A press that moved on with nothing to change. */
+interface Moved {
+  /** The shot it was for, and the one that got the focus. */
+  from: number
+  to: number
+  /** How many of the server's actions came before it. */
+  after: number
+  /** Which write it was, in the order they were made. */
+  made: number
+}
 
 /** What a decision or a rating sets. `rating` absent leaves a keeper's stars as they are. */
 interface Sets {
@@ -265,6 +284,13 @@ export const useSheetStore = defineStore('sheet', () => {
   let lastWrite: Promise<void> = Promise.resolve()
   /** Counts every write made, so a read can tell that a write began after it was asked. */
   let writesMade = 0
+  /** Which write was the last to fail. */
+  let lastFailed = 0
+  /** The presses that moved on, for an undo, and those that were undone, for a redo. */
+  const movedOn = shallowRef<readonly Moved[]>([])
+  const movedBack = shallowRef<readonly Moved[]>([])
+  /** How many of the server's actions to redo are older than a press that moved on. It ended them. */
+  const ended = ref(0)
   /** True when the screen may not be the server's: the roll is read when no write is waiting. */
   let stale = false
   /** Each shot's decision and stars as the server last confirmed them: in a read, or an answer. */
@@ -298,6 +324,12 @@ export const useSheetStore = defineStore('sheet', () => {
     approval.showing === 'all' ? all.value : sections.value.flatMap((section) => section.shots),
   )
   const reviewable = computed(() => roll.value?.reviewable ?? false)
+  /** The server's count, as far as nothing ended them here. */
+  const serverRedoes = computed(() => Math.max(0, (roll.value?.redoable ?? 0) - ended.value))
+  /** True when ⇧⌘Z has something to bring back. */
+  const canRedo = computed(
+    () => reviewable.value && (serverRedoes.value > 0 || nextOf(movedBack.value) !== null),
+  )
   const focused = computed<Shot | null>(() =>
     focusedId.value === null ? null : (byId.value.get(focusedId.value) ?? null),
   )
@@ -383,10 +415,31 @@ export const useSheetStore = defineStore('sheet', () => {
   const ratingOf = (each: Shot): number | null =>
     each.decision === 'keep' ? (each.rating ?? null) : null
 
-  function show(text: string, undo: boolean): number {
+  function show(text: string, offers: boolean | 'redo'): number {
     toastId += 1
-    toast.value = { id: toastId, text, undo }
+    toast.value = { id: toastId, text, undo: offers === true }
+    if (offers === 'redo') toast.value.redo = true
     return toastId
+  }
+
+  /**
+   * How many actions the server can take back and bring back now. `action` is null when it had
+   * nothing to change. With a new one nothing that was undone before it comes back.
+   */
+  function takeSteps(
+    now: { undoable: number; redoable?: number; action?: string | null },
+    isNew: boolean,
+  ): void {
+    if (roll.value === null) return
+    roll.value.undoable = now.undoable
+    // A server from before redo sends none.
+    roll.value.redoable = now.redoable ?? 0
+    if (isNew && now.action != null) {
+      movedBack.value = []
+      // Another window can have undone the actions before one of these.
+      movedOn.value = movedOn.value.filter(({ after }) => after < now.undoable)
+    }
+    ended.value = Math.min(ended.value, roll.value.redoable)
   }
 
   /** A toast from outside the sheet: what became of an edit. `act` is what its Undo does. */
@@ -401,14 +454,16 @@ export const useSheetStore = defineStore('sheet', () => {
     edited: boolean,
     answer: {
       roll: string
+      action: string | null
       undoable: number
+      redoable?: number
       edited_pictures?: EditedPictures | null
       edit?: { document: Pick<EditDocument, 'turn'> }
     },
   ): void {
     if (answer.edited_pictures && answer.edit) knowTurn(answer.edited_pictures, answer.edit)
     if (answer.roll !== name.value) return
-    if (roll.value !== null) roll.value.undoable = answer.undoable
+    takeSteps(answer, true)
     drawEdit(id, edited, answer.edited_pictures)
   }
   /**
@@ -552,6 +607,7 @@ export const useSheetStore = defineStore('sheet', () => {
   /** Shows a roll as the server answered it, with the decisions still waiting drawn over it. */
   function take(detail: RollDetail): void {
     roll.value = detail.roll
+    ended.value = Math.min(ended.value, detail.roll.redoable ?? 0)
     groups.value = detail.groups
     notScored.value = detail.not_scored
     confirmed.clear()
@@ -604,6 +660,14 @@ export const useSheetStore = defineStore('sheet', () => {
     roll.value = { ...roll.value, ...now }
   }
 
+  /** A write that draws nothing. */
+  const writeOf = (rollName: string): Write => ({
+    roll: rollName,
+    sets: null,
+    clean: true,
+    made: 0,
+  })
+
   /**
    * Sends a write once every write made before it has been answered. `send` is told whether
    * all of those worked, and answers whether this one did. When the last write has been
@@ -613,6 +677,7 @@ export const useSheetStore = defineStore('sheet', () => {
     waiting.push(write)
     unanswered.value = waiting.length
     writesMade += 1
+    write.made = writesMade
     if (write.sets) draw(write.sets.ids)
 
     const run = async (): Promise<void> => {
@@ -624,6 +689,7 @@ export const useSheetStore = defineStore('sheet', () => {
         const next = waiting.find((each) => each.roll === write.roll)
         if (next !== undefined) next.afterNothing = worked === 'nothing'
         if (!worked) {
+          lastFailed = Math.max(lastFailed, write.made)
           for (const later of waiting) if (later.roll === write.roll) later.clean = false
         }
         // Its shots now show the next waiting decision, or what the server confirmed.
@@ -686,6 +752,9 @@ export const useSheetStore = defineStore('sheet', () => {
       confirmed.clear()
       presetOf.value = new Map()
       toast.value = null
+      movedOn.value = []
+      movedBack.value = []
+      ended.value = 0
       problem.value = null
       refused.value = []
       saidReadOnly = false
@@ -729,7 +798,7 @@ export const useSheetStore = defineStore('sheet', () => {
     )
   }
 
-  /** P, U and Z on a roll past review do nothing, and say why the first time. */
+  /** P, U and ⌘Z on a roll past review do nothing, and say why the first time. */
   function sayReadOnly(): void {
     if (saidReadOnly) return
     saidReadOnly = true
@@ -756,6 +825,12 @@ export const useSheetStore = defineStore('sheet', () => {
     await send({ ids: targets.map((each) => each.id), decision }, text)
   }
 
+  /** True when the shot has these stars already: 0 on one without, or its own again. */
+  function ratesNothing(target: Shot, stars: number): boolean {
+    const before = ratingOf(target)
+    return stars === 0 ? before === null : before === stars
+  }
+
   /**
    * 1 to 5, and 0 for none: the stars of one shot, which keep it too (mockup 261216-star-ratings).
    * The rating a shot already has changes nothing, and so does 0 on a shot with no stars: no
@@ -765,10 +840,10 @@ export const useSheetStore = defineStore('sheet', () => {
     if (!canDecide()) return
     const target = byId.value.get(id ?? focusedId.value ?? -1)
     if (target === undefined || !Number.isInteger(stars) || stars < 0 || stars > 5) return
+    if (ratesNothing(target, stars)) return
     const rating = stars === 0 ? null : stars
     const wasKept = target.decision === 'keep'
     const before = ratingOf(target)
-    if (rating === null ? before === null : wasKept && before === rating) return
     const text = copy.toast.rated(target.name, wasKept, before, rating)
     await send({ ids: [target.id], decision: 'keep', rating }, text)
   }
@@ -804,7 +879,7 @@ export const useSheetStore = defineStore('sheet', () => {
     const targetIds = sets.ids
     const shown = show(text, true)
 
-    await inTurn({ roll: rollName, sets, clean: true }, async () => {
+    await inTurn({ ...writeOf(rollName), sets }, async () => {
       try {
         const result =
           sets.rating !== undefined
@@ -820,10 +895,8 @@ export const useSheetStore = defineStore('sheet', () => {
             rating: change?.to_rating !== undefined ? change.to_rating : ratingAfter(sets, before),
           })
         }
-        if (roll.value) {
-          roll.value.undoable = result.undoable
-          roll.value.counts = result.counts
-        }
+        takeSteps(result, true)
+        if (roll.value) roll.value.counts = result.counts
         // The shots now hold a decision the reviewer made after any refusal for them.
         resolveRefusals(targetIds)
         readForEdits(targetIds)
@@ -855,13 +928,16 @@ export const useSheetStore = defineStore('sheet', () => {
   /**
    * P and U, and every control that stands for them: decide the focused shot, then move focus to
    * the next shot in order, across groups, as J does (mockup 261213-keyboard-review-flow, 1A). A
-   * shot that already has the decision is left alone, with no toast, and focus still moves. On
-   * the last shot focus stays. When no decision can be taken (a roll past review, the confirm
-   * step, an approval on its way) focus stays where it is and the toast says why.
+   * shot that already has the decision is left alone, with no toast, and focus still moves, which
+   * an undo takes back (`moveOn`). On the last shot focus stays. When no decision can be taken (a
+   * roll past review, the confirm step, an approval on its way) focus stays where it is and the
+   * toast says why.
    */
   function decideAndMove(decision: Decision): void {
-    if (focusedId.value === null || !canDecide()) return
-    void decide(decision, [focusedId.value])
+    const target = focused.value
+    if (target === null || !canDecide()) return
+    if (target.decision === decision) return moveOn(target.id)
+    void decide(decision, [target.id])
     move(1)
   }
 
@@ -870,10 +946,36 @@ export const useSheetStore = defineStore('sheet', () => {
    * does (mockup 261216-star-ratings, question 4). The rating it already has moves on too.
    */
   function rateAndMove(stars: number): void {
-    if (focusedId.value === null || !canDecide()) return
-    void rate(stars, focusedId.value)
+    const target = focused.value
+    if (target === null || !canDecide()) return
+    if (ratesNothing(target, stars)) return moveOn(target.id)
+    void rate(stars, target.id)
     move(1)
   }
+
+  /**
+   * A press with nothing to change, which moves on. It waits for the writes ahead of it, for its place
+   * is among the actions that they turn out to be.
+   */
+  function moveOn(from: number): void {
+    const rollName = name.value
+    if (rollName === null) return
+    move(1)
+    const to = focusedId.value ?? from
+    const write = writeOf(rollName)
+    void inTurn(write, async () => {
+      if (name.value !== rollName || roll.value === null) return true
+      const after = roll.value.undoable
+      const before = movedOn.value.filter((each) => each.after <= after)
+      movedOn.value = [...before, { from, to, after, made: write.made }]
+      movedBack.value = []
+      ended.value = roll.value.redoable ?? 0
+      return true
+    })
+  }
+  /** The press that moved on and comes next, or null when an action of the server does. */
+  const nextOf = (list: readonly Moved[]): Moved | null =>
+    list.filter(({ after }) => after === roll.value?.undoable).at(-1) ?? null
 
   /** The shot that R or A is for, or null: then a toast says why, where there is something to say. */
   function toEdit(id: number | null): Shot | null {
@@ -956,7 +1058,7 @@ export const useSheetStore = defineStore('sheet', () => {
     if (rollName === null) return
     const mine = (): boolean => name.value === rollName
     const made = writesMade + 1
-    await inTurn({ roll: rollName, sets: null, edits: target.id, clean: true }, async () => {
+    await inTurn({ ...writeOf(rollName), edits: target.id }, async () => {
       try {
         const { action } = await run(mine, made)
         return action === null ? 'nothing' : true
@@ -1049,83 +1151,65 @@ export const useSheetStore = defineStore('sheet', () => {
     problem.value = null
   }
 
-  /** Z: undo the last decision action, whichever shots it changed. */
+  /** ⌘Z: takes back the last action, whatever it was, and focuses its shot. */
   async function undo(): Promise<void> {
     const act = toast.value?.act
     if (act !== undefined) {
       dismissToast()
       return act()
     }
+    await stepInTurn('undo')
+  }
+  /** ⇧⌘Z: brings back what the last undo took back, and moves on where its key did. */
+  async function redo(): Promise<void> {
+    await stepInTurn('redo')
+  }
+
+  async function stepInTurn(way: 'undo' | 'redo'): Promise<void> {
     const rollName = name.value
     if (rollName === null || roll.value === null) return
     if (!reviewable.value) return sayReadOnly()
     if (approval.step === 'approving') return
     if (approval.step !== 'idle') return sayConfirming()
 
-    const write: Write = { roll: rollName, sets: null, clean: true }
+    const undoing = way === 'undo'
+    const words = undoing ? copy.toast.noUndo : copy.toast.noRedo
+    const write = writeOf(rollName)
     await inTurn(write, async (clean) => {
       if (name.value !== rollName || roll.value === null) return false
-      if (!clean) {
-        // The undo was pressed to follow a change that was never saved. Sending it would
-        // take back an older action.
-        show(copy.toast.undoDropped, false)
+      const moved = nextOf(undoing ? movedOn.value : movedBack.value)
+      // A press that moved on after the failed change is the last action all the same.
+      if (!clean && !(undoing && moved !== null && moved.made > lastFailed)) {
+        // It was pressed to follow a change that was never saved. Sending it would take back, or
+        // bring back, another action.
+        show(words.dropped, false)
         return false
       }
       if (write.afterNothing) {
         // The same for a change that turned out to be none, which has no action to take back.
-        show(copy.toast.undoNeedless, false)
+        show(words.needless, false)
         return 'nothing'
       }
-      if (roll.value.undoable === 0) {
-        show(copy.toast.nothingToUndo, false)
+      if (moved !== null) {
+        stepMoved(moved, undoing)
+        return true
+      }
+      if (undoing ? roll.value.undoable === 0 : serverRedoes.value === 0) {
+        show(words.nothing, false)
         return true
       }
       try {
-        const result = await api.undo(rollName)
-        if (name.value !== rollName) return true
-        for (const change of result.restored) {
-          confirmed.set(change.shot_id, {
-            decision: change.to,
-            rating: change.to === 'keep' ? (change.to_rating ?? null) : null,
-          })
-        }
-        draw(result.restored.map((change) => change.shot_id))
-        if (roll.value) {
-          roll.value.undoable = result.undoable
-          roll.value.counts = result.counts
-        }
-        problem.value = null
-        readForEdits(result.restored.map((change) => change.shot_id))
-        if (result.edit) {
-          const { shot_id, edited, edited_pictures } = result.edit
-          drawEdit(shot_id, edited, edited_pictures)
-          readForEdits([shot_id], true)
-          const whose = byId.value.get(shot_id)
-          if (whose === undefined) return true
-          show(copy.edit.toast.undone(whose.name, edited), false)
-          focusedId.value = whose.id
-          return true
-        }
-        const [first] = result.restored
-        if (first === undefined) return true
-        const restoredTo = result.restored.every((change) => change.to === first.to)
-          ? first.to
-          : null
-        const firstShot = byId.value.get(first.shot_id)
-        show(
-          result.restored.length === 1 && firstShot
-            ? copy.toast.undoneOne(firstShot.name, first.to, first.to_rating ?? null)
-            : copy.toast.undoneMany(result.restored.length, restoredTo),
-          false,
-        )
-        if (firstShot) focusedId.value = firstShot.id
+        const result = undoing ? await api.undo(rollName) : await api.redo(rollName)
+        if (name.value === rollName) takeStep(result, undoing)
         return true
       } catch (failure) {
         if (name.value !== rollName) return false
         const error = asApiError(failure)
-        if (error.code === 'nothing_to_undo') {
-          if (roll.value) roll.value.undoable = 0
-          show(copy.toast.nothingToUndo, false)
+        if (error.code === 'nothing_to_undo' || error.code === 'nothing_to_redo') {
+          // Another window was there first.
+          stale = true
+          if (roll.value) roll.value[undoing ? 'undoable' : 'redoable'] = 0
+          show(words.nothing, false)
           return true
         }
         stale = true
@@ -1133,14 +1217,15 @@ export const useSheetStore = defineStore('sheet', () => {
           sayReadOnly()
         } else if (isTimeout(error)) {
           dismissToast()
-          // No retry: if the server did undo, a second undo would take back one action more.
-          problem.value = { copy: copy.errors.undoUnknown, retryLabel: null, retry: null }
+          // No retry: if the server did it, a second one would go one action further.
+          const unknown = undoing ? copy.errors.undoUnknown : copy.errors.redoUnknown
+          problem.value = { copy: unknown, retryLabel: null, retry: null }
         } else {
           dismissToast()
           problem.value = {
-            copy: copy.errors.undo(serverSays(error)),
-            retryLabel: copy.errors.retryUndo,
-            retry: undo,
+            copy: (undoing ? copy.errors.undo : copy.errors.redo)(serverSays(error)),
+            retryLabel: undoing ? copy.errors.retryUndo : copy.errors.retryRedo,
+            retry: undoing ? undo : redo,
           }
         }
         return false
@@ -1148,7 +1233,63 @@ export const useSheetStore = defineStore('sheet', () => {
     })
   }
 
-  /** P, U or Z between the two presses of Approve roll: nothing changes, and a toast says why. */
+  /** A press that only moved on is gone back over, or gone over again. */
+  function stepMoved(moved: Moved, undoing: boolean): void {
+    const whose = byId.value.get(moved.from)
+    const [from, to] = undoing ? [movedOn, movedBack] : [movedBack, movedOn]
+    from.value = from.value.filter((each) => each !== moved)
+    to.value = [...to.value, moved]
+    problem.value = null
+    focus(undoing ? moved.from : moved.to)
+    if (whose === undefined) return
+    if (undoing) show(copy.toast.backTo(whose.name, whose.decision, ratingOf(whose)), 'redo')
+    else show(copy.toast.movedOn(whose.name), true)
+  }
+
+  /** The roll as an undo or a redo left it, with the words and the focus that go with it. */
+  function takeStep(result: UndoResult, undoing: boolean): void {
+    const { restored } = result
+    const ids = restored.map((change) => change.shot_id)
+    for (const change of restored) {
+      confirmed.set(change.shot_id, {
+        decision: change.to,
+        rating: change.to === 'keep' ? (change.to_rating ?? null) : null,
+      })
+    }
+    draw(ids)
+    takeSteps(result, false)
+    if (roll.value) roll.value.counts = result.counts
+    problem.value = null
+    readForEdits(ids)
+    const offers = undoing ? 'redo' : true
+    if (result.edit) {
+      const { shot_id, edited, edited_pictures } = result.edit
+      drawEdit(shot_id, edited, edited_pictures)
+      readForEdits([shot_id], true)
+      const whose = byId.value.get(shot_id)
+      if (whose === undefined) return
+      const { undone, redone } = copy.edit.toast
+      show((undoing ? undone : redone)(whose.name, edited), offers)
+      focusedId.value = whose.id
+      return
+    }
+    const [first] = restored
+    if (first === undefined) return
+    const one = restored.length === 1 ? byId.value.get(first.shot_id) : undefined
+    const same = restored.every((change) => change.to === first.to) ? first.to : null
+    const { undoneOne, undoneMany } = copy.toast
+    show(
+      one
+        ? undoneOne(one.name, first.to, first.to_rating ?? null, !undoing)
+        : undoneMany(restored.length, same, !undoing),
+      offers,
+    )
+    // The keys that decide on one shot move on from it, and "Keep picks" stays where it was.
+    if (undoing || one !== undefined) focus(first.shot_id)
+    if (!undoing && one !== undefined) move(1)
+  }
+
+  /** P, U or ⌘Z between the two presses of Approve roll: nothing changes, and a toast says why. */
   function sayConfirming(): void {
     show(copy.toast.confirming, false)
   }
@@ -1272,7 +1413,7 @@ export const useSheetStore = defineStore('sheet', () => {
         ? await api.approve(rollName, { keepNothing: true })
         : await api.approve(rollName)
       if (name.value !== rollName) return true
-      roll.value = { ...result.roll, undoable: 0 }
+      roll.value = { ...result.roll, undoable: 0, redoable: 0 }
       // The decisions were read a moment ago and are what the server approved: a shot marked
       // keep is kept, and every other shot is not (the app never asks to keep everything).
       // The next read of the roll brings the server's own answer.
@@ -1328,7 +1469,7 @@ export const useSheetStore = defineStore('sheet', () => {
     approval.showing = 'all'
     askNothing = false
 
-    await inTurn({ roll: rollName, sets: null, clean: true }, async (clean) => {
+    await inTurn(writeOf(rollName), async (clean) => {
       try {
         return await approveInTurn(rollName, confirmedFigures, clean, keepNothing)
       } finally {
@@ -1393,6 +1534,8 @@ export const useSheetStore = defineStore('sheet', () => {
     openLarge,
     closeLarge,
     undo,
+    redo,
+    canRedo,
     retryRefusal,
     dismissRefusal,
     showRefusal,

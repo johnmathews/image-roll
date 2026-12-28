@@ -407,6 +407,27 @@ describe('the Curve tab', () => {
     expect(useSlidersStore().values).toEqual(CURVED)
     await press('z')
     expect(useSlidersStore().values).toEqual(CURVED)
+    expect(said(one('toast'))).toContain('Nothing to undo.')
+    expect(() => button('Undo')).toThrow()
+  })
+
+  it('brings each move back with ⇧Z, until a new one is made', async () => {
+    await open('/presets/warm/define', check(CURVED))
+    await toTab('Curve')
+    point(1).focus()
+    await press('Delete')
+    const removed = useSlidersStore().values
+    await press('z')
+    await press('Z', { shiftKey: true })
+    expect(useSlidersStore().values).toEqual(removed)
+    expect(all('toast')).toHaveLength(0)
+    await press('Z', { shiftKey: true })
+    expect(useSlidersStore().values).toEqual(removed)
+    expect(said(one('toast'))).toContain('Nothing to redo.')
+    await press('z')
+    await toTab('Sliders')
+    await move('highlights', -15)
+    expect(useSlidersStore().canStepForward).toBe(false)
   })
 
   it('keeps the focus on a point when Undo takes away the one that had it', async () => {

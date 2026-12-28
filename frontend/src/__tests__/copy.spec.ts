@@ -852,6 +852,17 @@ describe('the sentences the design system gives', () => {
     expect(copy.toast.undoneOne('DSCF4129', 'keep')).toBe('Undone. DSCF4129 is kept again.')
     expect(copy.toast.undoneMany(3, 'keep')).toBe('Undone. 3 shots are kept again.')
     expect(copy.toast.undoneMany(3, null)).toBe('Undone. 3 shots are back as they were.')
+    expect(copy.toast.undoneOne('DSCF4129', 'keep', 3, true)).toBe(
+      'Redone. DSCF4129 is kept with 3 stars again.',
+    )
+    expect(copy.toast.undoneMany(3, 'keep', true)).toBe('Redone. 3 shots are kept again.')
+    expect(copy.toast.backTo('DSCF4136', 'undecided', null)).toBe(
+      'Back to DSCF4136. It was undecided already.',
+    )
+    expect(copy.toast.backTo('DSCF4136', 'keep', 1)).toBe(
+      'Back to DSCF4136. It was kept with 1 star already.',
+    )
+    expect(copy.toast.movedOn('DSCF4136')).toBe('Moved on from DSCF4136.')
   })
 
   it('says what a star key did, as the mockup’s words table does (W13)', () => {
@@ -1129,19 +1140,20 @@ describe('every message with several facts, as a heading and a list', () => {
       'The 2 shots show what the server last confirmed.',
     ])
     expect(copy.errors.undo(null)).toEqual({
-      failed: 'The last decision wasn’t undone.',
-      items: [SILENT, 'Every decision is as it was.'],
+      failed: 'The last action wasn’t undone.',
+      items: [SILENT, 'Every decision and edit is as it was.'],
       closing: 'Check that the server is running, then try again.',
     })
+    expect(copy.errors.redo(null).failed).toBe('The last action wasn’t redone.')
     expect(copy.errors.undo('Locked.')).toEqual({
-      failed: 'The last decision wasn’t undone.',
-      items: ['Every decision is as it was.'],
+      failed: 'The last action wasn’t undone.',
+      items: ['Every decision and edit is as it was.'],
       reason: 'Locked.',
     })
     expect(copy.errors.undoUnknown).toEqual({
-      failed: 'It isn’t known whether the last decision was undone.',
+      failed: 'It isn’t known whether the last action was undone.',
       items: [LATE, 'The shots show what the server last confirmed.'],
-      closing: 'Check them, then press Z again if the decision is still there.',
+      closing: 'Check them, then undo again if the change is still there.',
     })
   })
 

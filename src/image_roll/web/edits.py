@@ -203,7 +203,7 @@ def save(
         "shot_id": shot.id,
         "action": action,
         "edit": edit_json(settings, roll.name, shot, files, catalogue.edit_of(shot.id)),
-        "undoable": review.undoable(catalogue, roll),
+        **review.steps(catalogue, roll),
     }
 
 

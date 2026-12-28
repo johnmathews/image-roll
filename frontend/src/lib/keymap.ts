@@ -43,6 +43,7 @@ export type ShortcutId =
   | 'clearStars'
   | 'clear'
   | 'undo'
+  | 'redo'
   | 'approve'
   | 'edit'
   | 'turn'
@@ -70,6 +71,7 @@ export type ShortcutId =
   | 'editCrop'
   | 'editOriginal'
   | 'editUndo'
+  | 'editRedo'
   | 'editReset'
   | 'editSave'
   | 'editCancel'
@@ -97,6 +99,7 @@ export type ShortcutId =
   | 'defineSide'
   | 'defineClipping'
   | 'defineUndo'
+  | 'defineRedo'
   | 'curveMove'
   | 'curveRemove'
   | 'shortcuts'
@@ -151,6 +154,7 @@ export const CAPS = {
   u: { k: 'U' },
   x: { k: 'X' },
   z: { k: 'Z' },
+  shiftZ: { k: '⇧Z', name: 'Shift Z' },
   e: { k: 'E' },
   o: { k: 'O' },
   d: { k: 'D' },
@@ -183,10 +187,18 @@ export const CAPS = {
   shiftT: { k: '⇧T', name: 'Shift T' },
 } as const satisfies Record<string, Keycap>
 
+const onMac = (): boolean => /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
+
 /** What the palette's keycap shows on this machine. */
 export function paletteCap(): Keycap {
-  const mac = /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
-  return mac ? { k: '⌘K', name: 'Command K' } : { k: 'Ctrl K', name: 'Control K' }
+  return onMac() ? { k: '⌘K', name: 'Command K' } : { k: 'Ctrl K', name: 'Control K' }
+}
+/** The keycaps of undo and redo on this machine: a button shows them, though Z and ⇧Z work too. */
+export function undoCap(): Keycap {
+  return onMac() ? { k: '⌘Z', name: 'Command Z' } : { k: 'Ctrl Z', name: 'Control Z' }
+}
+export function redoCap(): Keycap {
+  return onMac() ? { k: '⇧⌘Z', name: 'Shift Command Z' } : { k: 'Ctrl ⇧Z', name: 'Control Shift Z' }
 }
 
 const GROUPS: readonly GroupId[] = [
@@ -205,6 +217,8 @@ const GROUPS: readonly GroupId[] = [
 export function shortcutList(context: KeymapContext): Shortcut[] {
   const { notes } = copy.shortcuts
   const E = copy.edit
+  const undoWays: readonly KeyWay[] = [[undoCap()], [CAPS.z]]
+  const redoWays: readonly KeyWay[] = [[redoCap()], [CAPS.shiftZ]]
   const rows: Shortcut[] = [
     {
       id: 'nextShot',
@@ -255,7 +269,14 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       note: notes.clearKeep,
       ways: [[CAPS.u], [CAPS.x]],
     },
-    { id: 'undo', group: 'deciding', label: copy.actions.undoLast, ways: [[CAPS.z]] },
+    {
+      id: 'undo',
+      group: 'deciding',
+      label: copy.actions.undo,
+      note: notes.undo,
+      ways: undoWays,
+    },
+    { id: 'redo', group: 'deciding', label: copy.actions.redo, ways: redoWays },
     {
       id: 'approve',
       group: 'deciding',
@@ -379,7 +400,14 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
     { id: 'editClipping', group: 'editing', label: E.actions.clipping, ways: [[CAPS.c]] },
     { id: 'editCrop', group: 'editing', label: E.cropPhoto, ways: [[CAPS.r]] },
     { id: 'editOriginal', group: 'editing', label: E.actions.original, ways: [[CAPS.backslash]] },
-    { id: 'editUndo', group: 'editing', label: E.actions.undo, ways: [[CAPS.z]] },
+    {
+      id: 'editUndo',
+      group: 'editing',
+      label: copy.actions.undo,
+      note: E.notes.undo,
+      ways: undoWays,
+    },
+    { id: 'editRedo', group: 'editing', label: copy.actions.redo, ways: redoWays },
     { id: 'editReset', group: 'editing', label: E.reset, ways: [[CAPS.shiftR]] },
     { id: 'editSave', group: 'editing', label: E.save, ways: [[CAPS.enter]] },
     {
@@ -494,9 +522,10 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
     {
       id: 'defineUndo',
       group: 'define',
-      label: copy.presets.actions.undo,
-      ways: [[CAPS.z]],
+      label: copy.actions.undo,
+      ways: undoWays,
     },
+    { id: 'defineRedo', group: 'define', label: copy.actions.redo, ways: redoWays },
     {
       id: 'curveMove',
       group: 'define',
