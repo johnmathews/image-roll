@@ -266,6 +266,61 @@ describe('the queue of turns', () => {
     expect(sheet.refusals.map((each) => each.kind)).toEqual(['keep'])
   })
 
+  it('says of one failed turn among saved ones only what is so', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const sheet = await opened()
+    for (let i = 0; i < 3; i += 1) void sheet.turnPhoto()
+    await flushPromises()
+    calls[0]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    calls[1]!.reject(busy())
+    await flushPromises()
+    calls[2]!.resolve(saved({ turn: 2 }, 't2'))
+    await flushPromises()
+    expect(sheet.refusals.map((each) => each.copy)).toEqual([
+      {
+        failed: 'The turn of DEMO0003 wasn’t saved.',
+        items: ['DEMO0003 shows only the changes that were saved.'],
+        reason: 'The catalogue is busy.',
+      },
+    ])
+  })
+
+  it('counts a turn whose answer comes after its roll was left', async () => {
+    const calls = byHand<EditResult>(fake.turnPhoto)
+    const sheet = await opened()
+    void sheet.turnPhoto()
+    await flushPromises()
+    const other = demoRoll()
+    other.roll.name = 'other'
+    fake.getRoll.mockResolvedValueOnce(other)
+    await sheet.load('other')
+    calls[0]!.resolve(saved({ turn: 1 }, 't1'))
+    await flushPromises()
+    const turned = demoRoll()
+    Object.assign(
+      turned.groups.flatMap((group) => group.shots).find(({ id }) => id === PHOTO)!,
+      {
+        edited: true,
+        edited_pictures: picture('t1'),
+      },
+    )
+    fake.getRoll.mockResolvedValueOnce(turned)
+    await sheet.load(ROLL)
+    // Nothing is on its way any more, so the photo is not held back from its new pictures.
+    expect(sheet.turnsOf(sheet.shot(PHOTO)!).waiting).toBe(0)
+  })
+
+  it('reads the roll again once the turn of a kept photo is saved', async () => {
+    const roll = demoRoll()
+    roll.groups.flatMap((group) => group.shots).find(({ id }) => id === PHOTO)!.decision = 'keep'
+    fake.getRoll.mockResolvedValue(roll)
+    fake.turnPhoto.mockResolvedValue(saved({ turn: 1 }, 't1'))
+    const sheet = await opened()
+    await sheet.turnPhoto()
+    expect(fake.getRoll).toHaveBeenCalledTimes(2)
+  })
+
   it('does nothing on a video or past review, and says why', async () => {
     const sheet = await opened()
     sheet.focus(VIDEO)
@@ -304,6 +359,67 @@ describe('the queue of turns', () => {
     await flushPromises()
     sheet.takePictures({ id: PHOTO, edited: true, edited_pictures: picture('t2') })
     expect(sheet.focused!.edited_pictures).toEqual(picture('t1'))
+    // Nor the exact picture of a quick version, that was asked for before this turn.
+    const asked = new Map([[PHOTO, picture('t1').preview_url]])
+    sheet.takeEditedPictures(asked, { [PHOTO]: picture('exact') })
+    expect(sheet.focused!.edited_pictures).toEqual(picture('t1'))
+  })
+})
+
+describe('Z right behind a press that changes nothing', () => {
+  const nothing = {
+    roll: ROLL,
+    action: null,
+    decision: 'keep' as const,
+    changed: [],
+    unchanged: [PHOTO],
+    counts: demoRoll().roll.counts,
+    undoable: 1,
+  }
+  type Sheet = Awaited<ReturnType<typeof opened>>
+  it.each<[string, () => void, (sheet: Sheet) => Promise<void>]>([
+    [
+      'an exposure that needs no change',
+      () => fake.setAutoExposure.mockResolvedValue(exposed(13, false)),
+      (sheet) => sheet.autoExposure(),
+    ],
+    [
+      'a dark photo that is left dark',
+      () => fake.setAutoExposure.mockResolvedValue({ ...exposed(0, false), held_back: true }),
+      (sheet) => sheet.autoExposure(),
+    ],
+    [
+      'a turn that saves nothing',
+      () => fake.turnPhoto.mockResolvedValue({ ...saved({}, 't0'), action: null }),
+      (sheet) => sheet.turnPhoto(),
+    ],
+    [
+      'a keep that the server had already',
+      () => fake.setDecision.mockResolvedValue(nothing),
+      (sheet) => sheet.decide('keep'),
+    ],
+  ])('undoes no older action: %s', async (_, answers, act) => {
+    answers()
+    const sheet = await opened()
+    sheet.roll!.undoable = 1
+    await Promise.all([act(sheet), sheet.undo(), sheet.undo()])
+    expect(fake.undo).not.toHaveBeenCalled()
+    expect(sheet.toast).toMatchObject({
+      text: 'Nothing was undone, because the press before it changed nothing.',
+      undo: false,
+    })
+    expect(sheet.focusedId).toBe(PHOTO)
+    // The next press is a new one: it undoes the last action there is.
+    await sheet.undo()
+    expect(fake.undo).toHaveBeenCalledOnce()
+  })
+
+  it('undoes the change made in between', async () => {
+    fake.setAutoExposure.mockResolvedValue(exposed(13, false))
+    fake.setDecision.mockResolvedValue({ ...nothing, action: 'b', unchanged: [] })
+    const sheet = await opened()
+    await Promise.all([sheet.autoExposure(), sheet.decide('keep', [NEXT]), sheet.undo()])
+    expect(fake.undo).toHaveBeenCalledOnce()
   })
 })
 

@@ -899,7 +899,7 @@ describe('the sentences the design system gives', () => {
     expect(copy.errors.retryRefused('exposure')).toBe('Retry auto exposure')
     expect(copy.errors.refusedDecision('turn', ['DSCF4133'], 'keep', 'Busy.')).toEqual({
       failed: 'The turn of DSCF4133 wasn’t saved.',
-      items: ['DSCF4133 is as it was.'],
+      items: ['DSCF4133 shows only the changes that were saved.'],
       reason: 'Busy.',
     })
     expect(copy.errors.refusedDecision('turn', ['DSCF4133'], 'keep', null, 2).failed).toBe(
@@ -907,7 +907,7 @@ describe('the sentences the design system gives', () => {
     )
     expect(copy.errors.refusedDecision('exposure', ['DSCF4133'], 'keep', null)).toEqual({
       failed: 'The exposure of DSCF4133 wasn’t set.',
-      items: ['DSCF4133 is as it was.', 'The server didn’t answer.'],
+      items: ['DSCF4133 shows only the changes that were saved.', 'The server didn’t answer.'],
       closing: 'Check that it is running, then retry.',
     })
     expect(copy.errors.refusedUnknown('turn', ['DSCF4133'])).toEqual({

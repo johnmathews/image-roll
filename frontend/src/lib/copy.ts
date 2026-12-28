@@ -1240,6 +1240,8 @@ export const toast = {
   nothingToUndo: 'Nothing to undo.',
   /** Z pressed after a decision or an undo that then failed: the undo was meant to follow it. */
   undoDropped: 'Nothing was undone, because the change before it wasn’t saved.',
+  /** Z pressed before the answer to an A, say, that then had nothing to change. */
+  undoNeedless: 'Nothing was undone, because the press before it changed nothing.',
   readOnly: 'Decisions on this roll can no longer change.',
   /** P, U or Z between the two presses of Approve roll. The confirm line stays as it was read. */
   confirming: 'Approve roll is waiting for its second press. Cancel it to change a decision.',
@@ -1920,7 +1922,8 @@ export const errors = {
     const one = names.length === 1 && now !== null
     const still =
       decision === 'turn' || decision === 'exposure'
-        ? `${names[0]} is as it was.`
+        ? // Other turns of the photo may be saved, and so may a turn when its exposure is not.
+          `${names[0]} shows only the changes that were saved.`
         : one
           ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
           : `The ${shots(names.length)} are as the server has them.`

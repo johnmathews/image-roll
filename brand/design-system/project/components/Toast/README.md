@@ -12,6 +12,7 @@ One sentence about what just changed, with Undo beside it.
 | A | "Set the exposure of DSCF4129 to +1.3 EV." The figure is the slider's own: a sign and one place, and "0.0 EV" | The same |
 | A, and nothing changed | "The exposure of DSCF4135 needed no change." | None |
 | A on a dark photo that stays dark | "DSCF4135 stays as it is: a lighter exposure would turn too much of it white." | None |
+| Z pressed before the answer to an A that then changed nothing | "Nothing was undone, because the press before it changed nothing." An older change is left alone | None |
 
 - The button is a secondary Button, 26px tall, "Undo" with the Z Keycap.
 - It sits at the bottom right of the sheet, above the ShortcutBar, and in the LargeView above its bar. Below 640px it spans the width above the PhoneActionBar. On the contact sheet the focused shot scrolls clear of it.
@@ -30,7 +31,7 @@ One sentence about what just changed, with Undo beside it.
 | Every tone back at 0 | "DSCF4116 shows the camera’s JPG again." | None: the reader's own change did it |
 
 - **Without a key:** a button that Z does not press has no keycap. That is "Open edits" everywhere, and in the EditView the Undo of another photo's Cancel, for Z there is the photo's own step back.
-- **Near a panel** it stands clear of it: at its left, or above a panel at the foot. It never covers a button that the reader may press next.
+- **Near a panel** it stands clear of it: at its left, or above a panel at the foot. In the ShotDetail that is the side panel, from the width at which it stands beside the photo. It never covers a button that the reader may press next.
 - A press that changes nothing has no toast: P on a kept shot, U on an undecided one, a star key on a shot that already has that rating, 0 on a shot with no stars. Focus still moves on. A is the exception: the shot stays, so only the toast can say that the key was heard.
 - It stays for 8 seconds. Z still undoes the last decision after the toast has gone.
 

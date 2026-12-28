@@ -234,6 +234,34 @@ test('every quick press counts, on a photo with a crop too, and Z right after R 
   await expect.poll(() => portrait(large(page))).toBe(true)
 })
 
+test('Z before the answer to an A that changes nothing leaves the older decisions', async ({
+  page,
+  freshDemo,
+}) => {
+  await openSheet(page, freshDemo)
+  // The exposure is set already, so the A of this test has nothing to change.
+  await tile(page, PAIR).click()
+  await page.keyboard.press('a')
+  await expect(toast(page)).toContainText('Set the exposure of DEMO0001')
+  await tile(page, JPG).click()
+  await page.keyboard.press('p')
+  await expect(toast(page)).toContainText('Kept DEMO0009.')
+  await tile(page, PAIR).click()
+  await page.route('**/edit/auto-exposure', async (route) => {
+    await new Promise((wait) => setTimeout(wait, 500))
+    await route.continue()
+  })
+  await page.keyboard.press('a')
+  await page.keyboard.press('z')
+  await expect(toast(page)).toContainText(
+    'Nothing was undone, because the press before it changed nothing.',
+  )
+  await expect(tile(page, JPG)).toHaveAttribute('aria-label', /, kept/i)
+  expect(await focusedId(page)).toBe(PAIR)
+  const { shot } = await (await freshDemo.fetch(`/api/shots/${JPG}`)).json()
+  expect(shot.decision).toBe('keep')
+})
+
 test('R and then the next shot leaves each photo its own turn', async ({ page, freshDemo }) => {
   await openSheet(page, freshDemo)
   await tile(page, JPG).click()
@@ -284,7 +312,7 @@ test('a refused turn puts the photo back and stays said until Retry turns it', a
   await page.keyboard.press('r')
   await expect(lines(refusal(page))).toHaveText([
     'The turn of DEMO0009 wasn’t saved.',
-    'DEMO0009 is as it was.',
+    'DEMO0009 shows only the changes that were saved.',
   ])
   await expect(refusal(page)).toContainText('The catalogue is busy.')
   await expect(tile(page, JPG)).toContainText('Turn wasn’t saved')
@@ -426,6 +454,7 @@ test('in Edit, A moves the slider, R opens the crop and then turns, and Save kee
   await page.keyboard.press('r')
   await expect(page.getByRole('button', { name: 'Turn photo' })).toBeVisible()
   await page.keyboard.press('r')
+  await expect(page.locator('[data-part="heard"]')).toHaveText(/^Turned 90° clockwise\. Crop, \d/)
   await page.keyboard.press('Backspace')
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter')
@@ -433,6 +462,68 @@ test('in Edit, A moves the slider, R opens the crop and then turns, and Save kee
   expect(await stored(freshDemo, JPG)).toMatchObject({ turn: 1, exposure: figure })
   await arrived(small(page, JPG))
   expect(await portrait(small(page, JPG))).toBe(true)
+})
+
+test('in Edit, a corner dragged on a turned photo holds the corner across it, in a ratio too', async ({
+  page,
+  freshDemo,
+}) => {
+  await save(freshDemo, JPG, { turn: 1 })
+  await openSheet(page, freshDemo)
+  await tile(page, JPG).click()
+  await page.keyboard.press('Shift+E')
+  await expect(page.locator('[data-part="edit-view"]')).toHaveAttribute('data-drawn', /ready/)
+  await page.keyboard.press('r')
+  await page.getByRole('radio', { name: '1:1' }).click()
+  const sides = async (): Promise<number[]> =>
+    (await page.locator('[data-part="crop-size"]').innerText()).match(/\d+/g)!.map(Number)
+  const [before] = await sides()
+  await settled(page)
+  const middle = async (handle: string): Promise<[number, number]> => {
+    const part = page.locator(`[data-part="crop-handle"][data-handle="${handle}"]`)
+    const box = (await part.boundingBox())!
+    return [box.x + box.width / 2, box.y + box.height / 2]
+  }
+  const across = await middle('nw')
+  const [x, y] = await middle('se')
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 80, y - 80, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await sides())[0]!).toBeLessThan(before! * 0.95)
+  const [width, height] = await sides()
+  expect(Math.abs(width! - height!)).toBeLessThanOrEqual(1)
+  const held = await middle('nw')
+  for (const at of [0, 1] as const) expect(Math.abs(held[at] - across[at])).toBeLessThan(1)
+})
+
+test('the buttons of the side panel and of full screen turn the photo and set its exposure, and no toast lies on them', async ({
+  page,
+  freshDemo,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await openSheet(page, freshDemo)
+  await tile(page, JPG).click()
+  await page.keyboard.press('Enter')
+  const side = page.getByRole('complementary', { name: 'About this shot' })
+  await side.getByRole('button', { name: 'Turn photo' }).click()
+  await expect(toast(page)).toContainText('Turned DEMO0009 a quarter clockwise.')
+  await expect.poll(async () => (await stored(freshDemo, JPG)).turn).toBe(1)
+  await settled(page)
+  const [said, panel] = [(await toast(page).boundingBox())!, (await side.boundingBox())!]
+  expect(said.x + said.width).toBeLessThanOrEqual(panel.x)
+  await side.getByRole('button', { name: 'Auto exposure' }).click()
+  await expect(toast(page)).toContainText('Set the exposure of DEMO0009 to')
+  const { exposure } = await stored(freshDemo, JPG)
+  expect(exposure).not.toBe(0)
+
+  await save(freshDemo, JPG, { exposure: 0 })
+  await page.keyboard.press('e')
+  await expect(large(page)).toBeVisible()
+  await page.getByRole('dialog').getByRole('button', { name: 'Auto exposure' }).click()
+  await expect.poll(async () => (await stored(freshDemo, JPG)).exposure).toBe(exposure)
+  await page.getByRole('dialog').getByRole('button', { name: 'Turn' }).click()
+  await expect.poll(async () => (await stored(freshDemo, JPG)).turn).toBe(2)
 })
 
 test('nothing acts with ⌘, Ctrl or Alt held', async ({ page, demo }) => {
@@ -497,5 +588,18 @@ test.describe('on a phone', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
     await tile(page, VIDEO).click()
     await expect(row).toHaveCount(0)
+  })
+
+  test('so does the second row in the shot view', async ({ page, freshDemo }) => {
+    await openSheet(page, freshDemo)
+    await tile(page, JPG).click()
+    await page.keyboard.press('Enter')
+    await expect(detail(page)).toBeVisible()
+    const row = page.locator('[data-part="phone-edits"]')
+    await row.getByRole('button', { name: 'Turn photo' }).click()
+    await expect.poll(async () => (await stored(freshDemo, JPG)).turn).toBe(1)
+    await arrived(detail(page))
+    await row.getByRole('button', { name: 'Auto exposure' }).click()
+    await expect.poll(async () => (await stored(freshDemo, JPG)).exposure).not.toBe(0)
   })
 })

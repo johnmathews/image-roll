@@ -144,7 +144,12 @@ interface Write {
   edits?: number
   /** False once a write of the same roll that was waiting ahead of it has failed. */
   clean: boolean
+  /** True when the write right ahead of it was answered and had changed nothing. */
+  afterNothing?: boolean
 }
+
+/** What became of a write: it worked or failed, or it worked and there was nothing to change. */
+type Outcome = boolean | 'nothing'
 
 /** What a decision or a rating sets. `rating` absent leaves a keeper's stars as they are. */
 interface Sets {
@@ -604,18 +609,20 @@ export const useSheetStore = defineStore('sheet', () => {
    * all of those worked, and answers whether this one did. When the last write has been
    * answered and the screen may differ from the server, the roll is read again.
    */
-  function inTurn(write: Write, send: (clean: boolean) => Promise<boolean>): Promise<void> {
+  function inTurn(write: Write, send: (clean: boolean) => Promise<Outcome>): Promise<void> {
     waiting.push(write)
     unanswered.value = waiting.length
     writesMade += 1
     if (write.sets) draw(write.sets.ids)
 
     const run = async (): Promise<void> => {
-      let worked = false
+      let worked: Outcome = false
       try {
         worked = await send(write.clean)
       } finally {
         waiting = waiting.filter((each) => each !== write)
+        const next = waiting.find((each) => each.roll === write.roll)
+        if (next !== undefined) next.afterNothing = worked === 'nothing'
         if (!worked) {
           for (const later of waiting) if (later.roll === write.roll) later.clean = false
         }
@@ -820,7 +827,7 @@ export const useSheetStore = defineStore('sheet', () => {
         // The shots now hold a decision the reviewer made after any refusal for them.
         resolveRefusals(targetIds)
         readForEdits(targetIds)
-        return true
+        return result.action === null ? 'nothing' : true
       } catch (failure) {
         if (name.value !== rollName) return false
         const error = asApiError(failure)
@@ -904,10 +911,11 @@ export const useSheetStore = defineStore('sheet', () => {
       }
       // First the count and then the picture, for a picture that is there already shows at once.
       turnAnswered(target.id, true)
-      if (!mine()) return
+      if (!mine()) return answer
       takeEdit(target.id, isEdited(answer.edit.document), answer)
       resolveRefusals([target.id], 'turn', refusedBefore)
       readForEdits([target.id], true)
+      return answer
     })
   }
 
@@ -921,18 +929,19 @@ export const useSheetStore = defineStore('sheet', () => {
     if (target === null) return
     await sendEdit(target, 'exposure', null, async (mine, made) => {
       const answer = await api.setAutoExposure(target.id)
-      if (!mine()) return
+      if (!mine()) return answer
       resolveRefusals([target.id], 'exposure')
       const { toast: T } = copy.edit
       const last = writesMade === made
       if (!answer.changed) {
         const words = answer.held_back ? T.exposedNot : T.exposedAlready
         if (last) show(words(target.name), false)
-        return
+        return answer
       }
       takeEdit(target.id, isEdited(answer.edit.document), answer)
       readForEdits([target.id], true)
       if (last) show(T.exposed(target.name, stops(answer.exposure)), true)
+      return answer
     })
   }
 
@@ -941,7 +950,7 @@ export const useSheetStore = defineStore('sheet', () => {
     target: Shot,
     kind: 'turn' | 'exposure',
     shown: number | null,
-    run: (mine: () => boolean, made: number) => Promise<void>,
+    run: (mine: () => boolean, made: number) => Promise<EditResult>,
   ): Promise<void> {
     const rollName = name.value
     if (rollName === null) return
@@ -949,8 +958,8 @@ export const useSheetStore = defineStore('sheet', () => {
     const made = writesMade + 1
     await inTurn({ roll: rollName, sets: null, edits: target.id, clean: true }, async () => {
       try {
-        await run(mine, made)
-        return true
+        const { action } = await run(mine, made)
+        return action === null ? 'nothing' : true
       } catch (failure) {
         if (!mine()) return false
         const error = asApiError(failure)
@@ -1053,13 +1062,19 @@ export const useSheetStore = defineStore('sheet', () => {
     if (approval.step === 'approving') return
     if (approval.step !== 'idle') return sayConfirming()
 
-    await inTurn({ roll: rollName, sets: null, clean: true }, async (clean) => {
+    const write: Write = { roll: rollName, sets: null, clean: true }
+    await inTurn(write, async (clean) => {
       if (name.value !== rollName || roll.value === null) return false
       if (!clean) {
         // The undo was pressed to follow a change that was never saved. Sending it would
         // take back an older action.
         show(copy.toast.undoDropped, false)
         return false
+      }
+      if (write.afterNothing) {
+        // The same for a change that turned out to be none, which has no action to take back.
+        show(copy.toast.undoNeedless, false)
+        return 'nothing'
       }
       if (roll.value.undoable === 0) {
         show(copy.toast.nothingToUndo, false)
