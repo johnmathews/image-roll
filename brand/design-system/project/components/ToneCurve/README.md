@@ -45,7 +45,7 @@ On the EditView's Curve tab (mockups `261225-tone-curve` and `261226-edit-raw-an
 
 - A press takes the nearest point within 14px, or 22px with a finger or on a phone, so a target is 44px wide.
 - A press anywhere else adds a point on the curve at that tone, and the same press drags it. Its own tone stays as it is. Beside other points the curve bends anew through all of them, which can move tones between them by up to 23 of 255.
-- A drag ends when the curve changes in another way, such as Z. The next press starts a new one.
+- A drag ends when the curve changes in another way, such as by Undo or Redo. The next press starts a new one.
 - With five points, a press takes the nearest one from anywhere.
 
 ## By keyboard and by ear

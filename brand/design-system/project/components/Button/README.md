@@ -4,9 +4,9 @@ The button, in three kinds: primary for the one main action, secondary for the r
 
 - All three are 28px tall with `space-3` of padding at the sides, `radius-sm` corners and the `label` type style.
 - **Primary:** an `accent` fill with `on-accent` text. One per screen: "Approve roll" on the contact sheet, "Log in" on the LoginScreen.
-- **Secondary:** a 1px `control-border`, `ink` text, no fill. "Retry preview", "Undo", "Keep shot".
+- **Secondary:** a 1px `control-border`, `ink` text, no fill. "Retry preview", "Undo", "Redo", "Keep shot".
 - **Quiet:** no border and no fill, `ink` text. "Back to contact sheet", and "Rolls" and "Commands" in the top bar.
-- **With a key:** the Keycap follows the label, `space-2` away. "Undo" with Z.
+- **With a key:** the Keycap follows the label, `space-2` away. "Undo" with ⌘Z, "Redo" with ⇧⌘Z. On a phone the Toast's two have no Keycap.
 - **On the CardProgress band**, a `notice` fill: the text is `on-notice`, and the secondary's border is `on-notice` too. "Open roll" and "Dismiss message", 26px tall.
 - The label is a verb and its object, in sentence case.
 - Three other heights exist: 26px inside a Toast and on a ShotTile, 36px in the PhoneActionBar, and 44px for "Log in" under 640px, where it is as wide as its panel.

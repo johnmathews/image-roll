@@ -338,6 +338,11 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   await expect(heading).toContainText(third!.name)
   await drawn()
   expect(writes.slice(opened)).toEqual([clear])
+  // Z takes back each press: the X that only moved on first, and then the one that cleared the keep.
+  await page.keyboard.press('z')
+  await expect(heading).toContainText(second!.name)
+  await expect(toast(page)).toContainText('It was undecided already.')
+  expect(writes.slice(opened)).toEqual([clear])
   await page.keyboard.press('z')
   await expect(heading).toContainText(first!.name)
   await expect(state).toHaveText('Kept')

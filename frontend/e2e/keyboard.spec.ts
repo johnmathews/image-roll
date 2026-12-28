@@ -157,7 +157,7 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   await expect(page.locator('[data-part="toast"]')).toContainText(
     `Undone. ${second.name} is kept again.`,
   )
-  await expect(page.locator('[data-part="toast"]').getByRole('button')).toHaveCount(0)
+  await expect(page.locator('[data-part="toast"]').getByRole('button')).toHaveText(/^Redo/)
 
   await page.keyboard.press('z')
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Undecided')

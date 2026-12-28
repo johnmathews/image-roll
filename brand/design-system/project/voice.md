@@ -2,7 +2,7 @@
 
 image-roll writes in plain words: short, exact and calm. The screen says what a thing is, what just happened and what to do next, in the words the owner uses for his own files: roll, group, shot, keep. The darkroom is drawn on the screen. It is never written on it.
 
-The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 they added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`). On 2026-12-16 a kept shot gained stars, 1 to 5 (the mockup `261216-star-ratings`): the verb is Rate, the thing is stars. On 2026-12-26 the Edit view got its words (the mockups `261216-edit-view`, `261225-tone-curve` and `261226-edit-raw-and-presets`). On 2026-12-28 two keys joined, Turn and Auto exposure, and the words for a quick version (the mockup `261228-turn-and-auto`).
+The owner chose this voice on 2026-12-12 from three options ("plain words (b)"). The screen says Group, shot, Edit and Retry preview. On 2026-12-13 they added two decisions: a message with several facts is a heading and a list, not prose, and a shot that is not marked keep is "discarded" while its roll is in review and "rejected" once the roll is approved (the mockup `261213-lists-not-prose`). On 2026-12-16 a kept shot gained stars, 1 to 5 (the mockup `261216-star-ratings`): the verb is Rate, the thing is stars. On 2026-12-26 the Edit view got its words (the mockups `261216-edit-view`, `261225-tone-curve` and `261226-edit-raw-and-presets`). On 2026-12-28 two keys joined, Turn and Auto exposure, and the words for a quick version (the mockup `261228-turn-and-auto`), and Undo got Redo beside it (the mockup `261228-undo-and-redo`).
 
 ## The choices
 
@@ -20,7 +20,7 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 
 - **One name for each thing.** A roll is a roll. A shot is a shot, whatever files it holds. A group is a group. The contact sheet is the review screen. Never a second word for the same thing.
 - **Drawn and never named.** The film band, its sprocket holes, the number under each photo and the pencil marks are pictures. No label, toast or message names them. A message names a shot by its file name: "The preview for DSCF4138 didn't load."
-- **A button is a verb and its object.** "Approve roll", "Keep shot", "Clear keep", "Clear stars", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Clear", "Rate", "Edit", "Turn". "Auto exposure" is the one name without a verb, the same on the key, the button and the command. Beside the slider that is named Exposure it is "Auto".
+- **A button is a verb and its object.** "Approve roll", "Keep shot", "Clear keep", "Clear stars", "Retry preview". A shortcut label is the verb alone, because the key acts on the focused shot: "Keep", "Clear", "Rate", "Edit", "Turn". "Auto exposure" is the one name without a verb, the same on the key, the button and the command. Beside the slider that is named Exposure it is "Auto". "Undo" and "Redo" stand alone everywhere, on the button, the key and the command: the toast says what they did.
 - **The same verb all the way through.** The key says Keep, the button says "Keep shot", the state says Kept, the toast says "Kept DSCF4135." A toast about one shot names it; one about many at once counts them: "Kept 3 shots." Stars follow the same rule: the key says Rate, the shortcut sheet "Rate shot", the toast "Rated DSCF4128 3 stars." or, on a shot not kept before, "Kept DSCF4128 with 3 stars.", and 0 "Clear stars" with the toast "Cleared the stars on DSCF4128." The key says Turn, the button "Turn photo", the list of edits "Turned", the toast "Turned DSCF4133 a quarter clockwise."
 - **Stars are a degree of Kept, never a state.** A rating is 1 to 5 stars and only a kept shot has one: a star keeps the shot, and clearing the keep clears its stars ("Cleared the keep and the 3 stars on DSCF4128."). A keeper with no stars is simply kept. In words it is always a figure and "stars", "1 star" for one: "3 stars", never "3/5" or "three stars".
 - **A state is one word.** Kept, Undecided. There are two, and every shot starts undecided. A shot the reviewer did not keep is "discarded" while its roll is in review ("31 discarded shots are deleted 14 days after the upload finishes.", "Show discarded") and "rejected" once the roll is approved: its state line then reads Rejected, and the header's third count "rejected". Neither word is a decision: no key, button or command marks a shot discarded or rejected. A shot is kept, or it is left undecided. The header's count in review stays "undecided". A roll's state is a short phrase after its count: "48 shots · in review".
@@ -32,8 +32,9 @@ The owner chose this voice on 2026-12-12 from three options ("plain words (b)").
 - **What is not saved is counted.** "3 changes not saved", "1 change not saved", "No changes". Leaving never asks: the toast says "Discarded 3 changes on DSCF4133." and offers Undo.
 - **A thing that waits says what still works.** "Presets and tones wait. Crop works now." A part that is off for good says why, and never that something failed: "Presets need a RAW file".
 - **A hint names what a move does,** and which way: "Right makes the dark parts lighter." It never says what a photo should look like.
-- **Undo in place of a question.** A decision happens at once and a toast offers Undo. The app never asks "Are you sure?" about something Undo reverses.
-- **A toast is one sentence, a fact in the past tense.** "Kept 3 shots." It never becomes a list. The caption under each photo holds the same fact, so nothing is lost when the toast goes.
+- **Undo in place of a question.** A decision happens at once and a toast offers Undo. After an undo the toast offers Redo. The app never asks "Are you sure?" about something Undo reverses.
+- **A toast is one sentence, a fact in the past tense.** "Kept 3 shots." It never becomes a list. After an undo or a redo one word stands before the fact: "Undone. DSCF4135 is undecided again.", "Redone. DSCF4135 is kept again."
+- **A press that changed nothing is not called undone.** "Back to DSCF4136. It was undecided already.", and after a redo "Moved on from DSCF4136." The caption under each photo holds the same fact, so nothing is lost when the toast goes.
 - **Progress says what is happening, with figures.** "Analysing 64 of 112 shots", "Approving…", "Copying the card · 81 of 1,844 files · 4.8 of 109 GB". The words keep full colour.
 - **The time left is said as people say it.** "The card can be removed in about 22 minutes", down to "about 1 minute" and "under a minute". Until there is a speed it says "Measuring the speed". It is never a clock and never a promise to the second.
 - **Sentence case, full stops on sentences, none on labels.** Contractions are welcome: "didn't", "wasn't".
@@ -52,6 +53,10 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | The preview for frame 33 didn't develop. | The preview for DSCF4138 didn't load. |
 | Develop preview again | Retry preview |
 | Are you sure you want to clear the keep? | Cleared the keep on DSCF4135. (With an Undo button.) |
+| Undo last decision, Undo last change, Revert | Undo |
+| Redo last action, Repeat, Reapply | Redo |
+| Action reverted | Undone. DSCF4135 is undecided again. (With a Redo button.) |
+| Nothing more to undo, No history | Nothing to undo. (In crop mode: "Nothing to undo in this crop.") |
 | Rating: 3/5 saved | Rated DSCF4128 3 stars. |
 | Remove rating, Unrate | Clear stars |
 | ★★★ (with no words, for a screen reader) | 3 stars |
@@ -148,6 +153,8 @@ The left column holds the darkroom wording from the brand mockup and the wording
 | Ratio | The shape of a crop: Free, Original, 3:2, 4:3, 1:1, 16:9. "Swap to portrait" and "Swap to landscape" turn it, and never the photo. |
 | Straighten, Vertical, Horizontal | Level the photo by up to 15°, and correct walls that lean and lines that run away. "+2.6°" for the first, a whole number for the other two. |
 | Reset | Take off what is set: "Reset edits", "Reset crop", "Reset curve". The file of the photo is not touched. |
+| Undo, Undone | Take back the last action, whatever it was, one at a time: a decision, a turn, a saved edit, or one change in Edit. |
+| Redo, Redone | Put back what Undo took back. A new action ends it. |
 | Log in, log out | Start and end a session with the one user name and password set on the server. "Login" is the noun: "The login didn't work." |
 
 ## Banned words

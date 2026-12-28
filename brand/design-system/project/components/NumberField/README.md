@@ -12,7 +12,7 @@ One whole number in a small field, with its name before it.
 
 - A number counts at once, so the photos follow while it is typed.
 - A number with no room, such as one past the next point, counts as the nearest one that has. The field keeps what was typed until the reader leaves it or presses Enter. Then it shows the number that counts.
-- When the number changes in another way, such as by Z, the field shows the new one at once.
+- When the number changes in another way, such as by Undo or Redo, the field shows the new one at once.
 - An empty field changes nothing.
 
 ## States
@@ -24,7 +24,7 @@ One whole number in a small field, with its name before it.
 
 - The up and down arrows change the number by 1.
 - The field's name says the whole thing, because a listener doesn't see what it stands beside: "Point 1 of 2, in".
-- A letter goes to the screen, for no number has one: Z still takes back the last change.
+- A letter goes to the screen, for no number has one: ⌘Z or Z still takes back the last change, and ⇧⌘Z or ⇧Z puts it back.
 
 ## Never
 

@@ -109,6 +109,8 @@ export const useEditStore = defineStore('edit', () => {
   const ahead = shallowRef<readonly Step[]>([])
   /** A figure for A is on its way. */
   let exposing = false
+  /** Counts the presses of A, and an undo that takes one back before its figure has come. */
+  let asked = 0
   let last: { kind: ChangeKind | 'preset'; at: number } | null = null
   /** What a change did, said in the view. */
   const toast = shallowRef<Toast | null>(null)
@@ -132,8 +134,8 @@ export const useEditStore = defineStore('edit', () => {
   let visit = 0
   /** The edit as crop mode began, or null outside it. */
   const beforeCrop = shallowRef<EditDocument | null>(null)
-  /** How everything stood then. Reset edits moves the one above and not this. */
-  let cropFrom: Standing | null = null
+  /** How everything stood then, steps too. Reset edits moves the one above and not this. */
+  let cropFrom: (Standing & { past: readonly Step[]; ahead: readonly Step[] }) | null = null
 
   /** What the server last said of the RAW file. Null before its first answer. */
   const raw = shallowRef<RawFile | null>(null)
@@ -406,11 +408,13 @@ export const useEditStore = defineStore('edit', () => {
     if (shotId === null || !takesTones() || exposing) return null
     const mine = visit
     const before = document.value.exposure
+    const mineIs = (asked += 1)
     exposing = true
     autoError.value = null
     try {
       const { exposure, held_back } = await api.getAutoExposure(shotId)
-      if (mine !== visit || !takesTones() || document.value.exposure !== before) return null
+      if (mine !== visit || mineIs !== asked || !takesTones() || document.value.exposure !== before)
+        return null
       if (exposure === before) {
         const { exposedNot, exposedAlready } = copy.edit.toast
         say((held_back ? exposedNot : exposedAlready)(name.value), false)
@@ -419,10 +423,10 @@ export const useEditStore = defineStore('edit', () => {
       change({ exposure }, 'press')
       return exposure
     } catch (failure) {
-      if (mine === visit) autoError.value = asApiError(failure)
+      if (mine === visit && mineIs === asked) autoError.value = asApiError(failure)
       return null
     } finally {
-      if (mine === visit) exposing = false
+      if (mine === visit && mineIs === asked) exposing = false
     }
   }
   const takesTones = (): boolean =>
@@ -466,6 +470,12 @@ export const useEditStore = defineStore('edit', () => {
     if (cropping.value) beforeCrop.value = there.crop
   }
   const stepBack = (): void => {
+    if (exposing && !cropping.value) {
+      // The last press was an A that still waits for its figure: that is what is taken back.
+      asked += 1
+      exposing = false
+      return
+    }
     const { nothingToUndoInCrop } = copy.edit.toast
     go(past, ahead, cropping.value ? nothingToUndoInCrop : copy.toast.noUndo.nothing)
   }
@@ -479,21 +489,27 @@ export const useEditStore = defineStore('edit', () => {
     toast.value = null
     last = null
     beforeCrop.value = document.value
-    cropFrom = { document: document.value, typed: typed.value }
+    cropFrom = {
+      document: document.value,
+      typed: typed.value,
+      past: past.value,
+      ahead: ahead.value,
+    }
   }
   /** A whole visit to crop mode is one step. With a Reset edits in it that is one, and so is what
    * came before it and after it. */
   function endCrop(): void {
     if (cropFrom === null) return
-    const stood = [cropFrom]
+    const stood: Standing[] = [cropFrom]
     for (const one of past.value) {
       if (one.crop !== null && one.reset) stood.push(one, { ...one, document: NO_EDIT })
     }
     const steps = stood
       .filter((one, at) => !sameEdit(one.document, stood[at + 1]?.document ?? document.value))
       .map((one): Step => ({ document: one.document, typed: one.typed, crop: null }))
-    past.value = [...past.value.filter((one) => one.crop === null), ...steps]
-    ahead.value = ahead.value.filter((one) => one.crop === null)
+    // Its many moves push nothing out, and one that left nothing behind ends no redo.
+    past.value = [...cropFrom.past, ...steps].slice(-MOST_STEPS)
+    ahead.value = steps.length === 0 ? cropFrom.ahead : []
     last = null
     beforeCrop.value = null
     cropFrom = null

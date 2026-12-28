@@ -1253,12 +1253,12 @@ export const toast = {
    */
   noUndo: {
     nothing: 'Nothing to undo.',
-    dropped: 'Nothing was undone, because the change before it wasn’t saved.',
+    dropped: 'Nothing was undone, because a change before it wasn’t saved.',
     needless: 'Nothing was undone, because the press before it changed nothing.',
   },
   noRedo: {
     nothing: 'Nothing to redo.',
-    dropped: 'Nothing was redone, because the change before it wasn’t saved.',
+    dropped: 'Nothing was redone, because a change before it wasn’t saved.',
     needless: 'Nothing was redone, because the press before it changed nothing.',
   },
   readOnly: 'Decisions on this roll can no longer change.',

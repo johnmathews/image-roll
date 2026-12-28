@@ -1,4 +1,4 @@
-<!-- @dsCard group="Messages" height=1244 subtitle="What just changed, with Undo" -->
+<!-- @dsCard group="Messages" height=2266 subtitle="What just changed, with Undo or Redo" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -28,31 +28,76 @@
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
   body { padding-bottom: var(--space-8); }
   .start { justify-items: start; }
+  .groups { display: grid; gap: var(--space-8); }
+  .is-phone { max-width: 366px; }
+  .is-phone .stack { justify-items: stretch; }
+  .is-phone .toast { justify-content: space-between; }
 </style>
 </head>
 <body>
+<div class="groups">
+<div class="eg-block"><p class="eg caption">After a press</p>
 <div class="stack start">
-<div class="toast" role="status"><span>Kept DSCF4135.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Cleared the keep on DSCF4135.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Kept 3 shots.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Kept DSCF4128 with 3 stars.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Rated DSCF4128 4 stars.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Cleared the stars on DSCF4128.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Cleared the keep and the 3 stars on DSCF4128.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Turned DSCF4133 a quarter clockwise.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Set the exposure of DSCF4129 to +1.3 EV.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
+<div class="toast" role="status"><span>Kept DSCF4135.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Cleared the keep on DSCF4135.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Kept 3 shots.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Kept DSCF4128 with 3 stars.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Rated DSCF4128 4 stars.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Cleared the stars on DSCF4128.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Cleared the keep and the 3 stars on DSCF4128.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Turned DSCF4133 a quarter clockwise.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Set the exposure of DSCF4129 to +1.3 EV.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
 <div class="toast" role="status"><span>The exposure of DSCF4135 needed no change.</span></div>
-<div class="toast" role="status"><span>Removed point 1 of 2.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Left Warm evening’s changes unsaved.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Undone. DSCF4129 is undecided again.</span></div>
-<div class="toast" role="status"><span>Undone. DSCF4128 is kept with 3 stars again.</span></div>
-<div class="toast" role="status"><span>Saved the edits on DSCF4133.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
-<div class="toast" role="status"><span>Discarded 3 changes on DSCF4133.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">After an undo: Redo</p>
+<div class="stack start">
+<div class="toast" role="status"><span>Undone. DSCF4135 is undecided again.</span><button class="btn btn-secondary label" type="button">Redo<kbd>⇧⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Undone. DSCF4128 is kept with 3 stars again.</span><button class="btn btn-secondary label" type="button">Redo<kbd>⇧⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Undone. 3 shots are undecided again.</span><button class="btn btn-secondary label" type="button">Redo<kbd>⇧⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Undone. DSCF4133 has its earlier edits again.</span><button class="btn btn-secondary label" type="button">Redo<kbd>⇧⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Undone. DSCF4133 has no edits again.</span><button class="btn btn-secondary label" type="button">Redo<kbd>⇧⌘Z</kbd></button></div>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">After a redo: Undo</p>
+<div class="stack start">
+<div class="toast" role="status"><span>Redone. DSCF4135 is kept again.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Redone. 3 shots are kept again.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Redone. DSCF4133 has its later edits again.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">A press that only moved on, undone and redone</p>
+<div class="stack start">
+<div class="toast" role="status"><span>Back to DSCF4136. It was undecided already.</span><button class="btn btn-secondary label" type="button">Redo<kbd>⇧⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Moved on from DSCF4136.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">Nothing left</p>
+<div class="stack start">
+<div class="toast" role="status"><span>Nothing to undo.</span></div>
+<div class="toast" role="status"><span>Nothing to redo.</span></div>
+<div class="toast" role="status"><span>Nothing to undo in this crop.</span></div>
+<div class="toast" role="status"><span>Nothing to redo in this crop.</span></div>
+</div>
+</div>
+<div class="eg-block"><p class="eg caption">On the DefineScreen, and in and after the EditView</p>
+<div class="stack start">
+<div class="toast" role="status"><span>Removed point 1 of 2.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Left Warm evening’s changes unsaved.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Saved the edits on DSCF4133.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
+<div class="toast" role="status"><span>Discarded 3 changes on DSCF4133.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
 <div class="toast" role="status"><span>The edits on DSCF4133 weren’t saved. The server didn’t answer.</span><button class="btn btn-secondary label" type="button">Open edits</button></div>
-<div class="toast" role="status"><span>DSCF4116 now uses its RAW file, without the camera’s look.</span><button class="btn btn-secondary label" type="button">Undo<kbd>Z</kbd></button></div>
+<div class="toast" role="status"><span>DSCF4116 now uses its RAW file, without the camera’s look.</span><button class="btn btn-secondary label" type="button">Undo<kbd>⌘Z</kbd></button></div>
 <div class="toast" role="status"><span>DSCF4116 shows the camera’s JPG again.</span></div>
-<div class="toast" role="status"><span>Undone. DSCF4133 has its earlier edits again.</span></div>
 <div class="toast" role="status"><span>Videos aren’t edited.</span></div>
+</div>
+</div>
+<div class="eg-block is-phone"><p class="eg caption">On a phone, without keys</p>
+<div class="stack start">
+<div class="toast" role="status"><span>Kept DSCF4135.</span><button class="btn btn-secondary label" type="button">Undo</button></div>
+<div class="toast" role="status"><span>Undone. DSCF4133 has its earlier edits again.</span><button class="btn btn-secondary label" type="button">Redo</button></div>
+</div>
+</div>
 </div>
 <script></script>
 </body>

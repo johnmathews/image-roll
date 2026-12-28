@@ -284,6 +284,10 @@ export const useSheetStore = defineStore('sheet', () => {
   let lastWrite: Promise<void> = Promise.resolve()
   /** Counts every write made, so a read can tell that a write began after it was asked. */
   let writesMade = 0
+  /** True after an A that had nothing to change, until an undo has said so or something changed. */
+  let needless = false
+  /** Counts the presses that moved on with nothing to change: an older toast gives way to them. */
+  const quietPresses = ref(0)
   /** Which write was the last to fail. */
   let lastFailed = 0
   /** The presses that moved on, for an undo, and those that were undone, for a redo. */
@@ -435,6 +439,7 @@ export const useSheetStore = defineStore('sheet', () => {
     // A server from before redo sends none.
     roll.value.redoable = now.redoable ?? 0
     if (isNew && now.action != null) {
+      needless = false
       movedBack.value = []
       // Another window can have undone the actions before one of these.
       movedOn.value = movedOn.value.filter(({ after }) => after < now.undoable)
@@ -670,10 +675,13 @@ export const useSheetStore = defineStore('sheet', () => {
 
   /**
    * Sends a write once every write made before it has been answered. `send` is told whether
-   * all of those worked, and answers whether this one did. When the last write has been
+   * all of those worked and which write it is, and answers whether this one did. When the last write has been
    * answered and the screen may differ from the server, the roll is read again.
    */
-  function inTurn(write: Write, send: (clean: boolean) => Promise<Outcome>): Promise<void> {
+  function inTurn(
+    write: Write,
+    send: (clean: boolean, made: number) => Promise<Outcome>,
+  ): Promise<void> {
     waiting.push(write)
     unanswered.value = waiting.length
     writesMade += 1
@@ -683,7 +691,7 @@ export const useSheetStore = defineStore('sheet', () => {
     const run = async (): Promise<void> => {
       let worked: Outcome = false
       try {
-        worked = await send(write.clean)
+        worked = await send(write.clean, write.made)
       } finally {
         waiting = waiting.filter((each) => each !== write)
         const next = waiting.find((each) => each.roll === write.roll)
@@ -738,6 +746,13 @@ export const useSheetStore = defineStore('sheet', () => {
 
   async function load(rollName: string, focus?: number): Promise<void> {
     const sameRoll = name.value === rollName && status.value === 'ready'
+    // A roll that failed to load and is tried again keeps the presses that moved on.
+    if (name.value !== rollName) {
+      movedOn.value = []
+      movedBack.value = []
+      ended.value = 0
+      needless = false
+    }
     name.value = rollName
     let failure: ApiError | null = null
     if (sameRoll) {
@@ -752,9 +767,6 @@ export const useSheetStore = defineStore('sheet', () => {
       confirmed.clear()
       presetOf.value = new Map()
       toast.value = null
-      movedOn.value = []
-      movedBack.value = []
-      ended.value = 0
       problem.value = null
       refused.value = []
       saidReadOnly = false
@@ -797,6 +809,13 @@ export const useSheetStore = defineStore('sheet', () => {
       delta,
     )
   }
+  /** Where a key that decides on this shot moves on to. */
+  const nextAfter = (id: number): number =>
+    step(
+      order.value.map((each) => each.id),
+      id,
+      1,
+    ) ?? id
 
   /** P, U and ⌘Z on a roll past review do nothing, and say why the first time. */
   function sayReadOnly(): void {
@@ -879,7 +898,7 @@ export const useSheetStore = defineStore('sheet', () => {
     const targetIds = sets.ids
     const shown = show(text, true)
 
-    await inTurn({ ...writeOf(rollName), sets }, async () => {
+    await inTurn({ ...writeOf(rollName), sets }, async (_clean, made) => {
       try {
         const result =
           sets.rating !== undefined
@@ -900,7 +919,17 @@ export const useSheetStore = defineStore('sheet', () => {
         // The shots now hold a decision the reviewer made after any refusal for them.
         resolveRefusals(targetIds)
         readForEdits(targetIds)
-        return result.action === null ? 'nothing' : true
+        if (result.action !== null) return true
+        // Another window had done it already. An undo then goes back to the shot, and leaves the
+        // action before alone.
+        const [only, another] = targetIds
+        if (only !== undefined && another === undefined) {
+          recordMove(only, nextAfter(only), made)
+          return true
+        }
+        dismissToast(shown)
+        needless = true
+        return 'nothing'
       } catch (failure) {
         if (name.value !== rollName) return false
         const error = asApiError(failure)
@@ -962,16 +991,23 @@ export const useSheetStore = defineStore('sheet', () => {
     if (rollName === null) return
     move(1)
     const to = focusedId.value ?? from
-    const write = writeOf(rollName)
-    void inTurn(write, async () => {
-      if (name.value !== rollName || roll.value === null) return true
-      const after = roll.value.undoable
-      const before = movedOn.value.filter((each) => each.after <= after)
-      movedOn.value = [...before, { from, to, after, made: write.made }]
-      movedBack.value = []
-      ended.value = roll.value.redoable ?? 0
+    // What a toast on screen offers to take back is no longer the last thing done.
+    dismissToast()
+    quietPresses.value += 1
+    void inTurn(writeOf(rollName), async (_clean, made) => {
+      if (name.value === rollName) recordMove(from, to, made)
       return true
     })
+  }
+  /** Gives a press that changed nothing its place after the server's actions so far. */
+  function recordMove(from: number, to: number, made: number): void {
+    if (roll.value === null) return
+    const after = roll.value.undoable
+    const before = movedOn.value.filter((each) => each.after <= after)
+    movedOn.value = [...before, { from, to, after, made }]
+    movedBack.value = []
+    ended.value = roll.value.redoable ?? 0
+    needless = false
   }
   /** The press that moved on and comes next, or null when an action of the server does. */
   const nextOf = (list: readonly Moved[]): Moved | null =>
@@ -1061,7 +1097,9 @@ export const useSheetStore = defineStore('sheet', () => {
     await inTurn({ ...writeOf(rollName), edits: target.id }, async () => {
       try {
         const { action } = await run(mine, made)
-        return action === null ? 'nothing' : true
+        if (action !== null) return true
+        if (mine()) needless = true
+        return 'nothing'
       } catch (failure) {
         if (!mine()) return false
         const error = asApiError(failure)
@@ -1165,7 +1203,8 @@ export const useSheetStore = defineStore('sheet', () => {
     await stepInTurn('redo')
   }
 
-  async function stepInTurn(way: 'undo' | 'redo'): Promise<void> {
+  /** `again`: a retry of one that the server refused, whatever was pressed since. */
+  async function stepInTurn(way: 'undo' | 'redo', again = false): Promise<void> {
     const rollName = name.value
     if (rollName === null || roll.value === null) return
     if (!reviewable.value) return sayReadOnly()
@@ -1177,7 +1216,7 @@ export const useSheetStore = defineStore('sheet', () => {
     const write = writeOf(rollName)
     await inTurn(write, async (clean) => {
       if (name.value !== rollName || roll.value === null) return false
-      const moved = nextOf(undoing ? movedOn.value : movedBack.value)
+      const moved = again ? null : nextOf(undoing ? movedOn.value : movedBack.value)
       // A press that moved on after the failed change is the last action all the same.
       if (!clean && !(undoing && moved !== null && moved.made > lastFailed)) {
         // It was pressed to follow a change that was never saved. Sending it would take back, or
@@ -1185,8 +1224,9 @@ export const useSheetStore = defineStore('sheet', () => {
         show(words.dropped, false)
         return false
       }
-      if (write.afterNothing) {
+      if (write.afterNothing || (undoing && needless && !again)) {
         // The same for a change that turned out to be none, which has no action to take back.
+        needless = false
         show(words.needless, false)
         return 'nothing'
       }
@@ -1225,7 +1265,7 @@ export const useSheetStore = defineStore('sheet', () => {
           problem.value = {
             copy: (undoing ? copy.errors.undo : copy.errors.redo)(serverSays(error)),
             retryLabel: undoing ? copy.errors.retryUndo : copy.errors.retryRedo,
-            retry: undoing ? undo : redo,
+            retry: () => stepInTurn(way, true),
           }
         }
         return false
@@ -1536,6 +1576,7 @@ export const useSheetStore = defineStore('sheet', () => {
     undo,
     redo,
     canRedo,
+    quietPresses,
     retryRefusal,
     dismissRefusal,
     showRefusal,

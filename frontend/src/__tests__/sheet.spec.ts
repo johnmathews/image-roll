@@ -969,7 +969,7 @@ describe('the write queue', () => {
     expect(srv.decisions()[7]).toBe('keep')
     expect(sheet.shot(7)?.decision).toBe('keep')
     expect(sheet.toast).toMatchObject({
-      text: 'Nothing was undone, because the change before it wasn’t saved.',
+      text: 'Nothing was undone, because a change before it wasn’t saved.',
       undo: false,
     })
     expect(sheet.refusals[0]?.copy.failed).toBe('The keep for DEMO0003 wasn’t saved.')
@@ -1093,7 +1093,7 @@ describe('the write queue', () => {
     expect(srv.whats()).toEqual(['keep 3'])
     expect(srv.decisions()[3]).toBe('keep')
     expect(onScreen(sheet)).toEqual(srv.decisions())
-    expect(sheet.toast?.text).toBe('Nothing was undone, because the change before it wasn’t saved.')
+    expect(sheet.toast?.text).toBe('Nothing was undone, because a change before it wasn’t saved.')
   })
 
   it('says it isn’t known whether an undo happened when the answer is too late', async () => {

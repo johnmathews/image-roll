@@ -156,7 +156,7 @@ test('in crop mode they are the crop’s own moves, and one step in all after it
   await page.keyboard.press(UNDO)
   await page.keyboard.press(REDO)
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(`${sheetUrl(freshDemo)}/shots/${JPG}`)
+  await expect(page).toHaveURL(sheetUrl(freshDemo))
   const { turn, straighten: by } = (await shotOf(freshDemo, JPG)).edit.document
   expect(turn).toBe(1)
   expect(by).toBeGreaterThan(0)

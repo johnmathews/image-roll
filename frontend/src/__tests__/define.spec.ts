@@ -931,6 +931,37 @@ describe('leaving', () => {
     expect(document.activeElement).toBe(one('define-title'))
   })
 
+  it('steps back in the preset on screen after “Nothing to redo.”, and goes to no other', async () => {
+    await open('/presets/warm/define')
+    await moveAll()
+    await go('/presets/mono/define')
+    const store = useSlidersStore()
+    store.dismiss(store.toast!.id)
+    await flushPromises()
+    await move('shadows', 10)
+    await press('Z', { shiftKey: true })
+    expect(said(one('toast'))).toContain('Nothing to redo.')
+    await press('z')
+    expect(router.currentRoute.value.path).toBe('/presets/mono/define')
+    expect(store.values.shadows).toBe(0)
+    await press('z')
+    await press('z')
+    expect(said(one('toast'))).toContain('Nothing to undo.')
+    expect(router.currentRoute.value.path).toBe('/presets/mono/define')
+  })
+
+  it('gives way to a press on a roll that only moved on', async () => {
+    await open('/presets/warm/define')
+    await moveAll()
+    await go('/')
+    expect(all('toast')).toHaveLength(1)
+    useSheetStore().quietPresses += 1
+    await flushPromises()
+    expect(all('toast')).toHaveLength(0)
+    await press('z')
+    expect(router.currentRoute.value.name).toBe('home')
+  })
+
   it('undoes with Z on the Presets page, also after the toast has gone', async () => {
     await open('/presets/warm/define')
     await moveAll()

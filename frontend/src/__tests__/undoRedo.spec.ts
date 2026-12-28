@@ -18,6 +18,7 @@ const fake = vi.hoisted(() => ({
   undo: vi.fn(),
   redo: vi.fn(),
   turnPhoto: vi.fn(),
+  setAutoExposure: vi.fn(),
 }))
 vi.mock('@/api/client', async (original) => ({
   ...(await original<typeof import('@/api/client')>()),
@@ -271,6 +272,40 @@ describe('a press that had nothing to change and moved on', () => {
     expect(sheet.toast?.text).toMatch(/^Back to /)
   })
 
+  it('takes the toast of the action before it away, for its button would do something else', async () => {
+    const { sheet } = await opened()
+    sheet.decideAndMove('keep')
+    await flushPromises()
+    expect(sheet.toast?.undo).toBe(true)
+    sheet.decideAndMove('undecided')
+    expect(sheet.toast).toBeNull()
+    await flushPromises()
+
+    // The way back to discarded edits goes as well: Z is this press's.
+    const act = vi.fn()
+    sheet.toast = { id: 99, text: 'Discarded 2 changes to DEMO0003.', undo: true, act }
+    sheet.decideAndMove('undecided')
+    await flushPromises()
+    await sheet.undo()
+    expect(act).not.toHaveBeenCalled()
+    expect(sheet.toast?.text).toMatch(/^Back to /)
+  })
+
+  it('stays while the roll fails to load and is tried again', async () => {
+    const { srv, sheet } = await opened()
+    sheet.decideAndMove('keep')
+    await flushPromises()
+    sheet.decideAndMove('undecided')
+    await flushPromises()
+    fake.getRoll.mockRejectedValueOnce(busy())
+    await sheet.load(ROLL)
+    expect(sheet.status).toBe('failed')
+    await sheet.load(ROLL)
+    await sheet.undo()
+    expect(srv.decision(3)).toBe('keep')
+    expect(sheet.toast?.text).toMatch(/^Back to /)
+  })
+
   it('is forgotten with the roll', async () => {
     const { sheet } = await opened()
     sheet.decideAndMove('undecided')
@@ -298,6 +333,57 @@ describe('a press that had nothing to change and moved on', () => {
     expect(srv.decision(18)).toBe('undecided')
     await sheet.undo()
     expect(sheet.toast?.text).toBe('Nothing to undo.')
+  })
+})
+
+describe('a press that the server found to be no change', () => {
+  it('goes back to its shot when another window had kept it already', async () => {
+    const { srv, sheet } = await opened()
+    await sheet.decide('keep', [2])
+    srv.elsewhere([7], 'keep')
+    sheet.focus(7)
+    sheet.decideAndMove('keep')
+    await flushPromises()
+    expect(sheet.toast).toMatchObject({ text: 'Kept DEMO0007.', undo: true })
+    await sheet.undo()
+    expect(sheet.toast?.text).toBe('Back to DEMO0007. It was kept already.')
+    expect(srv.decision(2)).toBe('keep')
+    expect(fake.undo).not.toHaveBeenCalled()
+  })
+
+  it('offers no Undo for a batch of them', async () => {
+    const { srv, sheet } = await opened()
+    await sheet.decide('keep', [2])
+    srv.elsewhere([4, 7], 'keep')
+    await sheet.decide('keep', [4, 7])
+    expect(sheet.toast).toBeNull()
+    await sheet.undo()
+    expect(srv.decision(2)).toBe('keep')
+    expect(fake.undo).not.toHaveBeenCalled()
+  })
+
+  it('stops one undo after an A that set nothing, and the next one goes on', async () => {
+    const { srv, sheet } = await opened()
+    await sheet.decide('keep', [3])
+    fake.setAutoExposure.mockResolvedValue({
+      roll: ROLL,
+      shot_id: 4,
+      action: null,
+      edit: shotEdit({}),
+      edited_pictures: null,
+      undoable: 1,
+      exposure: 0,
+      held_back: false,
+      changed: false,
+    })
+    await sheet.autoExposure(4)
+    await sheet.undo()
+    expect(srv.decision(3)).toBe('keep')
+    expect(sheet.toast?.text).toBe(
+      'Nothing was undone, because the press before it changed nothing.',
+    )
+    await sheet.undo()
+    expect(srv.decision(3)).toBe('undecided')
   })
 })
 
@@ -331,7 +417,7 @@ describe('with writes on their way', () => {
     await flushPromises()
     srv.gates[0]!.fail(busy())
     await flushPromises()
-    expect(sheet.toast?.text).toBe('Nothing was undone, because the change before it wasn’t saved.')
+    expect(sheet.toast?.text).toBe('Nothing was undone, because a change before it wasn’t saved.')
     expect(fake.undo).not.toHaveBeenCalled()
     expect(srv.decision(4)).toBe('keep')
   })
@@ -346,8 +432,21 @@ describe('with writes on their way', () => {
     srv.gates[0]!.fail(busy())
     await flushPromises()
     expect(fake.redo).not.toHaveBeenCalled()
-    expect(sheet.toast?.text).toBe('Nothing was redone, because the change before it wasn’t saved.')
+    expect(sheet.toast?.text).toBe('Nothing was redone, because a change before it wasn’t saved.')
     expect(sheet.problem?.copy.failed).toBe('The last action wasn’t undone.')
+  })
+
+  it('retries the undo that failed, and not a press that moved on since', async () => {
+    const { srv, sheet } = await opened()
+    await sheet.decide('keep', [3])
+    fake.undo.mockRejectedValueOnce(busy())
+    await sheet.undo()
+    sheet.focus(4)
+    sheet.decideAndMove('undecided')
+    await flushPromises()
+    await sheet.problem!.retry!()
+    expect(srv.decision(3)).toBe('undecided')
+    expect(sheet.problem).toBeNull()
   })
 
   it('offers a retry after a refused redo, and none after one that was answered too late', async () => {

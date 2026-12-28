@@ -339,6 +339,29 @@ describe('the steps of a crop', () => {
     expect(store.document).toEqual(edit({ exposure: 3 }))
   })
 
+  it('push out no step made before the crop, however many there are', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.beginCrop()
+    for (let by = 1; by <= 210; by += 1) store.change({ straighten: by / 10 }, 'press')
+    store.applyCrop()
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    store.stepBack()
+    expect(store.document).toEqual(edit())
+  })
+
+  it('end no redo when Esc takes them all back', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.stepBack()
+    store.beginCrop()
+    store.change({ turn: 1 }, 'press')
+    store.cancelCrop()
+    store.stepForward()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+  })
+
   it('leave no step behind when Esc puts the crop back', async () => {
     const store = await opened()
     store.beginCrop()

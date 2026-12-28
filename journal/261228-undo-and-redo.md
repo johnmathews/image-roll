@@ -24,4 +24,5 @@ One ⌘Z that takes back the last action, whatever it was: the exposure that A s
 
 - A redo of one shot's decision moves on to the next shot, as its key did. A redo of many leaves the focus alone.
 - The server counts what can be redone, and does not know of a press that only moved on. Such a press ends redo all the same, so the store notes how many of the server's redos it put out of reach.
+- The review found that a keep which another window had made already left ⌘Z pointing at an older decision. It is now a step of its own. The first ⌘Z after an A that changed nothing says so and stops.
 - A held ⌘Z in Safari would reopen a closed tab. The repeats are kept from the browser and do nothing.

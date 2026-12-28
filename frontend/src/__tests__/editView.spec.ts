@@ -404,6 +404,22 @@ describe('Auto exposure', () => {
     expect(store.document.exposure).toBe(-4)
   })
 
+  it('takes back an A that still waits for its figure, and not the change before it', async () => {
+    const { store } = await view()
+    store.change({ straighten: 2 }, 'press')
+    let done: (value: object) => void = () => undefined
+    fake.getAutoExposure.mockReturnValueOnce(new Promise((resolve) => (done = resolve)))
+    await press('a')
+    await press('z', { metaKey: true })
+    done({ exposure: 13 })
+    await flushPromises()
+    expect(store.document).toEqual(edit({ straighten: 2 }))
+    // And A works again.
+    fake.getAutoExposure.mockResolvedValueOnce({ exposure: 13 })
+    await press('a')
+    expect(store.document.exposure).toBe(13)
+  })
+
   it('says that nothing had to change, and leaves a move made meanwhile', async () => {
     fake.getAutoExposure.mockResolvedValueOnce({ exposure: 0 })
     const { store } = await view()

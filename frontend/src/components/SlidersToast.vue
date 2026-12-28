@@ -49,7 +49,8 @@ function goBack(): void {
 /** What Undo and Z do now, or null when there is nothing to take back. */
 const undo = computed(() => {
   if (editLeft.value !== null) return () => void sheet.undo()
-  if (sliders.stepToast?.undo) return sliders.stepBack
+  // The words of a step can stand over that toast: ⌘Z then stays with the preset on screen.
+  if (sliders.stepToast !== null) return sliders.stepBack
   if (sliders.toast !== null || (props.always && sliders.canUndo)) return goBack
   return sliders.canStepBack || defining.value ? sliders.stepBack : null
 })
@@ -65,12 +66,9 @@ function run(pressed: boolean): void {
 }
 
 // One toast at a time: a decision on the sheet is the newer one, and Z is its again.
-watch(
-  () => sheet.toast,
-  (newer) => {
-    if (newer !== null && sliders.toast !== null) sliders.giveWay()
-  },
-)
+watch([() => sheet.toast, () => sheet.quietPresses], ([newer, presses], [, before]) => {
+  if ((newer !== null || presses !== before) && sliders.toast !== null) sliders.giveWay()
+})
 
 /** Heard before the screen's own keys: on the sheet Z undoes a decision. */
 function onKeydown(event: KeyboardEvent): void {
