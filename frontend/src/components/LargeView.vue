@@ -9,8 +9,9 @@
  * Esc is the view's own: Reka UI's dialog closes it, and the screen under it leaves Esc alone
  * while the view is open.
  *
- * It takes the palette's layer, z-10, over the sheet's own z-10 pieces because it comes later in
- * the page; the palette, opened over it, comes later still.
+ * It takes z-10, over the sheet's own z-10 pieces because it comes later in the page. The app's own
+ * windows (the palette, the search panel, the shortcut sheet) open over it and take z-20: their
+ * place in the page can be before this view's or after it, by how the reader came to the roll.
  *
  * A modal dialog named by the shot's file name. The shot's words in the bar are the dialog's
  * live description, so a move reads the next shot's name.

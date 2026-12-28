@@ -52,6 +52,52 @@ test('E opens the large view, P keeps and shows the next shot large, Esc goes ba
   await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Kept')
 })
 
+/** The dialog whose pixels show at the middle of the window's upper half. */
+async function onTop(page: Page): Promise<string | null> {
+  // A modal under another takes no pointer, and `elementFromPoint` looks through it, so the page
+  // gives every element the pointer back first: what is asked here is what covers what.
+  await page.addStyleTag({ content: '* { pointer-events: auto !important; }' })
+  return page.evaluate(
+    () =>
+      document
+        .elementFromPoint(innerWidth / 2, innerHeight * 0.3)
+        ?.closest('[role="dialog"]')
+        ?.getAttribute('data-part') ?? null,
+  )
+}
+
+for (const [key, part] of [
+  ['?', 'shortcut-sheet'],
+  ['Control+k', 'palette'],
+  ['/', 'search'],
+] as const) {
+  // The page is opened on Settings and the roll from there, as a person does. The large view
+  // then comes last in the document, after the app's own windows, and once covered them.
+  test(`${key} opens its window over the large view of a roll reached from the app`, async ({
+    page,
+    demo,
+  }) => {
+    await openSheet(page, demo)
+    await page.goto(`${demo.url}/settings`)
+    await expect(page.getByText(DEMO_ROLL).first()).toBeVisible()
+    await page.keyboard.press('Shift+J')
+    await expect(page.locator('[data-shot-id]').first()).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/shots\/\d+$/)
+    await page.keyboard.press('e')
+    await expect(large(page)).toBeVisible()
+
+    await page.keyboard.press(key)
+    await expect(page.locator(`[data-part="${part}"]`)).toBeVisible()
+    expect(await onTop(page)).toBe(part)
+
+    await page.keyboard.press('Escape')
+    await expect(page.locator(`[data-part="${part}"]`)).toHaveCount(0)
+    await expect(large(page)).toBeVisible()
+    expect(await onTop(page)).toBe('large-view')
+  })
+}
+
 test('L and H move without deciding, E goes back, and Z shows the shot it undid', async ({
   page,
   freshDemo,

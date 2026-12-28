@@ -66,7 +66,7 @@ function onCloseAutoFocus(event: Event): void {
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <DialogContent
-        class="bg-panel border-control-border fixed top-[12dvh] left-1/2 z-10 flex max-h-[76dvh] w-[min(calc(100%-24px),520px)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border shadow-(--shadow-overlay)"
+        class="bg-panel border-control-border fixed top-[12dvh] left-1/2 z-20 flex max-h-[76dvh] w-[min(calc(100%-24px),520px)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border shadow-(--shadow-overlay)"
         :aria-describedby="undefined"
         data-part="palette"
         @close-auto-focus="onCloseAutoFocus"

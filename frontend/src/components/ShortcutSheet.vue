@@ -67,7 +67,7 @@ function onCloseAutoFocus(event: Event): void {
     <DialogPortal>
       <DialogContent
         id="shortcut-sheet"
-        class="bg-panel text-ink border-control-border fixed inset-x-6 top-14 z-10 mx-auto flex max-h-[calc(100dvh-80px)] max-w-[1240px] flex-col overflow-hidden rounded-lg border shadow-(--shadow-overlay) max-lg:inset-x-4 max-lg:top-12 max-lg:max-h-[calc(100dvh-64px)] max-sm:inset-2 max-sm:max-h-none"
+        class="bg-panel text-ink border-control-border fixed inset-x-6 top-14 z-20 mx-auto flex max-h-[calc(100dvh-80px)] max-w-[1240px] flex-col overflow-hidden rounded-lg border shadow-(--shadow-overlay) max-lg:inset-x-4 max-lg:top-12 max-lg:max-h-[calc(100dvh-64px)] max-sm:inset-2 max-sm:max-h-none"
         :aria-describedby="undefined"
         data-part="shortcut-sheet"
         @open-auto-focus="onOpenAutoFocus"
