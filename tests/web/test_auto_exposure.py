@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from image_roll.quiet_hours import QuietHours
 from image_roll.render.queue import WAKE_AHEAD, Queue
 from image_roll.web import review
 from image_roll.web.app import create_app
+from image_roll.web.auto_exposure import set_auto_exposure
 from tests.lut.icc import WIDE_GAMUTS
 from tests.web.support import Json, error_of, events, keep_shots, logged_in, roll_of
 from tests.web.test_edits import (
@@ -74,7 +76,7 @@ def told(client: TestClient, shot_id: int) -> int:
     answer = client.get(f"/api/shots/{shot_id}/auto-exposure")
     assert answer.status_code == 200, answer.text
     body = answer.json()
-    assert set(body) == {"exposure"}
+    assert set(body) == {"exposure", "held_back"}
     return int(body["exposure"])
 
 
@@ -89,9 +91,9 @@ def test_a_dark_photo_gets_its_exposure_in_one_press(
     assert body["edit"]["document"] == {**NOTHING, "exposure": 22}
     assert body["edited_pictures"] == shot_json(client, both)["edited_pictures"]
     assert body["edited_pictures"]["quick"] is True
-    # But for the two, it is the answer to a save.
+    # But for the three, it is the answer to a save.
     answer = saved(client, both, {**NOTHING, "exposure": 5})
-    assert set(body) == {*answer, "exposure", "changed"}
+    assert set(body) == {*answer, "exposure", "held_back", "changed"}
     assert answer["undoable"] == body["undoable"] + 1
     (first, _) = events(dataset, review.EDIT_ACTION)
     assert first.detail["id"] == body["action"]
@@ -122,6 +124,37 @@ def test_a_photo_that_is_fine_is_left_alone(
     assert (body["exposure"], body["changed"], body["action"]) == (0, False, None)
     assert body["edit"] == before == edit_in(client, both)
     assert body["undoable"] == 1
+
+
+def test_a_dark_photo_that_would_turn_white_is_left_alone_and_the_answer_says_so(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    dark = Image.new("RGB", (900, 600), (20, 20, 20))
+    dark.paste((255, 255, 255), (0, 0, 90, 600))
+    dark.save(preview_of(dataset, both), "JPEG")
+    body = press(client, both)
+    assert (body["exposure"], body["held_back"], body["changed"]) == (0, True, False)
+    answer = client.get(f"/api/shots/{both}/auto-exposure").json()
+    assert answer == {"exposure": 0, "held_back": True}
+    looks(dataset, both, 118)
+    assert press(client, both)["held_back"] is False
+
+
+def test_a_save_that_comes_just_before_it_is_kept(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    """The edit is read once nobody else can write, and not while the photo was looked at."""
+    looks(dataset, both, 40)
+
+    @contextmanager
+    def after_another_save() -> Iterator[None]:
+        saved(client, both, SHAPE)
+        yield
+
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        shot = catalogue.get_shot(both)
+        set_auto_exposure(dataset, catalogue, shot, after_another_save())
+    assert edit_in(client, both)["document"] == {**SHAPE, "exposure": 22}
 
 
 def test_a_second_press_changes_nothing(client: TestClient, dataset: Settings, both: int) -> None:

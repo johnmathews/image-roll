@@ -804,3 +804,15 @@ def test_the_camera_is_that_of_the_raw(client: TestClient, dataset: Settings, bo
         assert edit_in(client, both)["presets"] == ["Warm"]
         plain.execute("UPDATE files SET model = 'Another' WHERE kind = ?", (FileKind.RAW,))
         assert edit_in(client, both)["presets_off"] == "no_preset_fits"
+
+
+def test_a_page_from_before_the_turn_can_still_save(client: TestClient, both: int) -> None:
+    """A photo that was open in Edit while the server was upgraded."""
+    before = saved(client, both, SHAPE)["edit"]
+    old = {name: value for name, value in {**SHAPE, **TONES}.items() if name != "turn"}
+    answer = put(client, both, before["version"], old)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["edit"]["document"] == {**old, "turn": 0}
+    # A turn that another tab made meanwhile is not lost.
+    turn(client, both)
+    error_of(put(client, both, answer.json()["edit"]["version"], old), 409, "edit_conflict")

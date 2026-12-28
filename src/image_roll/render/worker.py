@@ -1,6 +1,7 @@
 """Work off the queue: prepare the RAW files the app asked for, the last one first. Then make the
 finished photos of closed rolls that can be made now (``image_roll.finished.make``), and last
-prepare the RAW files of kept photos that nobody has opened yet (``image_roll.render.ahead``).
+prepare the RAW files of edited and kept photos that nobody has opened yet
+(``image_roll.render.ahead``).
 
 ``image-roll render-queue`` runs this, started by systemd. It ends when there is nothing left to do,
 and leaves no request behind that it did not answer: systemd would start it again at once. Each
@@ -49,7 +50,7 @@ class _NotNeededError(Exception):
 
 def work_off(settings: Settings, say: Callable[[str], None] = lambda line: None) -> None:
     """Prepare every RAW file in the queue, and those asked for meanwhile, then make the finished
-    photos that are due, then prepare the kept photos. Before each photo it looks again for one
+    photos that are due, then prepare the edited and kept photos. Before each it looks again for one
     that goes first.
 
     ``say`` hears one line about each. A second run waits until the first has ended. Raises
@@ -186,7 +187,7 @@ def _prepare_ahead(
     turn: int,
     say: Callable[[str], None],
 ) -> None:
-    """Prepare the RAW file of one kept photo that nobody waits for."""
+    """Prepare the RAW file of one edited or kept photo that nobody waits for."""
     began = perf_counter()
     request = Request(kept.sha256, kept.roll)
     what = f"{request.sha256[:12]} of roll {request.roll}, ahead of time"

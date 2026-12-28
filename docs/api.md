@@ -1061,7 +1061,7 @@ While the disk does not give the LUTs, `presets` is empty, `presets_off` is `nul
  "edited_pictures": {"…": "§4.5.1"}, "undoable": 2}
 ```
 
-1. **All or none.** A field too few, another name, `2.5`, `"20"` or `true` for a number, or a value out of its range is `422 edit_invalid`. The message names the field.
+1. **All or none.** A field too few (only `turn` may be missing, and is 0 then: a page from before that field can still save), another name, `2.5`, `"20"` or `true` for a number, or a value out of its range is `422 edit_invalid`. The message names the field.
 2. **Two tabs.** When the stored edit has another version than the one sent, the answer is `409 edit_conflict`. `version` is `null` for a photo that had no edit. Saving what is stored already answers `200` whatever the version, so a request can be sent again after a lost answer.
 3. **When.** Only while the roll is under review, else `409 roll_not_reviewable`. A video is `422 no_edit_possible`. Saving does not keep the shot.
 4. **Presets.** A preset is one of `presets`, else `422 edit_invalid`. The preset that the edit has already is taken too when it is gone, so the rest of the edit can still change. The roll's state and the version are checked first. Nothing changes the preset of an edit by itself.
@@ -1218,24 +1218,24 @@ What is left to prepare is `of` less `ready` and `given_up`.
 
 The server works out an exposure that brings an obviously dark or bright photo to a good one ([edit.md](edit.md) §3). It goes by the photo without its edit, so the same photo always gets the same figure.
 
-`POST`, with the body `{}`, sets `exposure` in the shot's edit as it is stored then, and leaves the rest. It needs no version. The answer is that of a save (§4.20) with two more fields:
+`POST`, with the body `{}`, sets `exposure` in the shot's edit as it is stored then, and leaves the rest. It needs no version. The answer is that of a save (§4.20) with three more fields:
 
 ```json
 {"roll": "2026-12-11_demo_01", "shot_id": 4, "action": "3f9c1a2b4d5e", "edit": {"…": "§4.20"},
- "edited_pictures": {"…": "§4.5.1"}, "undoable": 2, "exposure": 13, "changed": true}
+ "edited_pictures": {"…": "§4.5.1"}, "undoable": 2, "exposure": 13, "held_back": false, "changed": true}
 ```
 
-`GET` answers `{"exposure": 13}` and saves nothing. It is for a page with changes that are not saved yet.
+`GET` answers `{"exposure": 13, "held_back": false}` and saves nothing. It is for a page with changes that are not saved yet.
 
-1. **`exposure`** is in tenths of a stop, from -20 to 30. 0 is a photo that is fine.
-2. **`changed` is false** when the edit had that exposure already, or none for a photo that is fine. Nothing is saved then, and `action` is `null`.
+1. **`exposure`** is in tenths of a stop, from -20 to 30. 0 leaves the photo alone: it is fine, or `held_back` is true. Then it is dark, and a lighter exposure would turn more than 8% of it white.
+2. **`changed` is false** when the edit had that exposure already, or none for a photo that is left alone. Nothing is saved then, and `action` is `null`.
 3. **An exposure that a person set is replaced,** also by 0. The undo (§4.7) gives it back.
 4. **Refused as a save is,** `GET` too: `409 roll_not_reviewable`, `422 no_edit_possible` for a video, `404 unknown_shot`.
 5. **Without a preview** that can be read the answer is `404 no_preview`, and `503 dataset_not_ready` when the disk does not give it.
 
 ### 4.25 `GET /api/rolls/{name}/edited-pictures?shots=1,2,3`
 
-For a page that shows quick versions and waits for the exact ones. It reads only.
+For a page that shows quick versions, or edits whose RAW file is not ready, and waits for the exact pictures. It reads only.
 
 ```json
 {"edited_pictures": {"1": {"…": "§4.5.1"}, "2": null}, "ask_again_after": 15}
@@ -1249,10 +1249,10 @@ For a page that shows quick versions and waits for the exact ones. It reads only
    | 5 | the server is on one of these RAW files, or one just got ready |
    | 15 | it is on another one or about to start, or someone opened one of these in Edit |
    | 60 | it starts within 15 minutes, by its timer |
-   | `null` | none of the shots is quick, or nothing changes soon: the quiet hours, the preparing switched off or held up (§4.23), every quick one given up, or a roll past review |
+   | `null` | none of the shots waits for its RAW file, or nothing changes soon: the quiet hours, the preparing switched off or held up (§4.23), every one of them given up, or a roll past review |
 
 3. **Do not ask again after `null`** until something changed on the page: each question about an edited shot reads the dataset, and can keep its disks awake.
-4. **Ask for the quick ones only,** 1 to 500 ids. Another list is `422 invalid_request`, and so is a shot of another roll. An id that no shot has is `404 unknown_shot`.
+4. **Ask only for the quick ones and those with the problem `raw_not_ready`,** 1 to 500 ids. Another list is `422 invalid_request`, and so is a shot of another roll. An id that no shot has is `404 unknown_shot`.
 5. 200 quick versions took about 0.1 s on a busy Mac. The question makes no picture: the address does.
 
 ### 4.26 `POST /api/shots/{id}/edit/turn`

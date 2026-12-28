@@ -11,6 +11,7 @@ the 61 dark photos got lighter. The same with lifted shadows on top looked flat.
 from __future__ import annotations
 
 from math import log2
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -44,8 +45,18 @@ _MOST_UP, _MOST_DOWN = 3.0, 2.0
 _FINE = 0.35
 
 
-def exposure_for(photo: Photo) -> int:
-    """The exposure for a photo, in tenths of a stop as an edit has it. 0 for one that is fine.
+class Figure(NamedTuple):
+    """What :func:`exposure_for` finds for a photo."""
+
+    #: In tenths of a stop, as an edit has it. 0 leaves the photo alone.
+    exposure: int
+    #: Whether a dark photo is left alone because too much of it would turn white. Any other 0 is
+    #: a photo that is fine.
+    held_back: bool = False
+
+
+def exposure_for(photo: Photo) -> Figure:
+    """The exposure for a photo.
 
     ``photo`` has 8 bits a channel, sRGB-encoded, :data:`LONG_SIDE` on its long side and no edit.
     """
@@ -57,7 +68,7 @@ def exposure_for(photo: Photo) -> int:
     colours = srgb_decode(np.arange(256) / 255)[photo]
     tones = np.log2(colours @ _LIGHT + _BLACK)
     middle = float(np.clip(tones, *np.percentile(tones, (_DARKEST, _LIGHTEST))).mean())
-    stops = _SHARE * (_MIDDLE - middle)
+    stops = wanted = _SHARE * (_MIDDLE - middle)
     if stops > 0:
         # The lightest colour counts, for that is the first to lose its detail.
         bright = float(np.percentile(colours.max(axis=2), 100 - _MAY_TURN_WHITE))
@@ -65,4 +76,6 @@ def exposure_for(photo: Photo) -> int:
         stops = min(stops, room, _MOST_UP)
     else:
         stops = max(stops, -_MOST_DOWN)
-    return 0 if abs(stops) < _FINE else round(stops * 10)
+    if abs(stops) < _FINE:
+        return Figure(0, held_back=wanted >= _FINE)
+    return Figure(round(stops * 10))
