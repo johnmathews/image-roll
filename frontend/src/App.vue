@@ -302,7 +302,8 @@ const sections = computed(() =>
 )
 
 /**
- * After the palette closes, focus goes back to the shot that had it, unless a command moved it.
+ * After the palette closes, focus goes back to the shot that had it, or to the large view when
+ * that is open, unless a command moved it.
  * The dialog is still on the page when it says it is closing, so this waits for it to go.
  */
 function restoreFocus(): void {
@@ -311,7 +312,11 @@ function restoreFocus(): void {
     if (sheetOpen.value) return
     const active = document.activeElement
     if (active instanceof HTMLElement && active !== document.body) return
-    document.querySelector<HTMLElement>('[data-shot-id][tabindex="0"], [data-focus-home]')?.focus()
+    // The large view covers the shot, so it takes the focus itself.
+    const home = sheet.large
+      ? '[data-part="large-view"]'
+      : '[data-shot-id][tabindex="0"], [data-focus-home]'
+    document.querySelector<HTMLElement>(home)?.focus()
   }, 0)
 }
 

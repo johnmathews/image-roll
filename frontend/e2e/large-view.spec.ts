@@ -71,9 +71,10 @@ for (const [key, part] of [
   ['Control+k', 'palette'],
   ['/', 'search'],
 ] as const) {
-  // The page is opened on Settings and the roll from there, as a person does. The large view
-  // then comes last in the document, after the app's own windows, and once covered them.
-  test(`${key} opens its window over the large view of a roll reached from the app`, async ({
+  // The page is opened on Settings and the roll from there, as a person does. The large view then
+  // comes after the app's own windows in the document, as it does on every screen but the first one
+  // opened, and once covered them.
+  test(`${key} opens its window over the large view, on a roll opened from another page`, async ({
     page,
     demo,
   }) => {
@@ -95,6 +96,8 @@ for (const [key, part] of [
     await expect(page.locator(`[data-part="${part}"]`)).toHaveCount(0)
     await expect(large(page)).toBeVisible()
     expect(await onTop(page)).toBe('large-view')
+    // The focus is back in the view too, not on the shot under it.
+    await expect(large(page)).toBeFocused()
   })
 }
 
