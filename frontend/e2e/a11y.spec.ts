@@ -673,12 +673,11 @@ test.describe('touch targets at 390px', () => {
     // A phone has no E: the palette is its way into the large view.
     await page.getByRole('button', { name: 'Commands' }).click()
     await page.getByRole('option', { name: 'View full screen' }).click()
-    // The stars and Clear stars are hidden below 640px: a phone rates under the shot detail.
+    // The stars are hidden below 640px: a phone rates under the shot detail.
     await expect(page.locator('#large-stars')).toBeHidden()
-    await expect(page.locator('#large-clear-stars')).toBeHidden()
     const keys = page.locator('[data-part="large-bar"] button:visible')
-    // Next, Previous, Keep, Clear, Edit and Back.
-    await expect(keys).toHaveCount(6)
+    // Next, Previous, Keep, Clear, Turn, Auto exposure, Edit and Back.
+    await expect(keys).toHaveCount(8)
     await settled(page)
     expect(await smallTargets(page, '[data-part="large-bar"] button')).toEqual([])
     // A press 21px above or below a key's middle still lands on that key.

@@ -1312,6 +1312,8 @@ export const edit = {
 
   /** The button beside the name "Exposure". Its name for a screen reader is that of A. */
   auto: 'Auto',
+  /** What it is for, heard after it: beside the slider the eye has the word already. */
+  autoOf: 'exposure',
 
   names: {
     exposure: 'Exposure',

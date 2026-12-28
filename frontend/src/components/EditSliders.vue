@@ -62,11 +62,13 @@ const wordsOf = (name: EditSlider): ((value: number) => string) =>
           size="small"
           class="mr-auto -ml-1 max-sm:h-9 max-sm:px-3 max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-[5px]"
           :disabled="off"
-          :aria-label="copy.actions.autoExposure"
           data-act="auto-exposure"
           @click="emit('auto')"
         >
-          {{ copy.edit.auto }}<KeyCap class="max-sm:hidden" :k="CAPS.a.k" />
+          <span
+            >{{ copy.edit.auto }} <span class="sr-only">{{ copy.edit.autoOf }}</span></span
+          >
+          <KeyCap class="max-sm:hidden" :k="CAPS.a.k" />
         </AppButton>
       </template>
     </WeightSlider>

@@ -480,6 +480,16 @@ describe('the photo while it is turned', () => {
     expect(drawn()).toEqual([PLAIN, 1])
   })
 
+  it('stands in as it was taken for an edit that can’t be shown, as the server’s picture is', async () => {
+    const problem = { code: 'raw_not_ready' as const, message: 'Not ready.', hint: '' }
+    const answer = saved({ turn: 1, preset: 'Warm evening' }, 't1')
+    answer.edited_pictures = { ...picture('t1'), problem }
+    fake.turnPhoto.mockResolvedValue(answer)
+    const sheet = await opened()
+    await sheet.turnPhoto()
+    expect(sheet.turnsOf(sheet.focused!)).toEqual({ drawn: 1, waiting: 0, picture: 0 })
+  })
+
   it('holds the photo at the swap from the quick version to the exact picture', async () => {
     fake.setAutoExposure.mockResolvedValue(exposed(13))
     const { sheet, drawn } = screen()

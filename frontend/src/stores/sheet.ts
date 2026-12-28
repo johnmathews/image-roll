@@ -434,8 +434,10 @@ export const useSheetStore = defineStore('sheet', () => {
     pictures: EditedPictures,
     edit: { document: Pick<EditDocument, 'turn'> },
   ): void {
-    turnOf.set(pictures.thumb_url, edit.document.turn)
-    turnOf.set(pictures.preview_url, edit.document.turn)
+    // One with a problem is the photo as it was taken.
+    const turn = pictures.problem === null ? edit.document.turn : 0
+    turnOf.set(pictures.thumb_url, turn)
+    turnOf.set(pictures.preview_url, turn)
   }
   /** How a picture of the shot has to be turned. */
   function turnsOf({ id, edited_pictures }: Pick<Shot, 'id' | 'edited_pictures'>): PhotoTurns {
