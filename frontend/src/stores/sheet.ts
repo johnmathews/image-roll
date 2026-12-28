@@ -434,20 +434,20 @@ export const useSheetStore = defineStore('sheet', () => {
     pictures: EditedPictures,
     edit: { document: Pick<EditDocument, 'turn'> },
   ): void {
-    // One with a problem is the photo as it was taken.
-    const turn = pictures.problem === null ? edit.document.turn : 0
-    turnOf.set(pictures.thumb_url, turn)
-    turnOf.set(pictures.preview_url, turn)
+    turnOf.set(pictures.thumb_url, edit.document.turn)
+    turnOf.set(pictures.preview_url, edit.document.turn)
   }
   /** How a picture of the shot has to be turned. */
   function turnsOf({ id, edited_pictures }: Pick<Shot, 'id' | 'edited_pictures'>): PhotoTurns {
     const { drawn, waiting: left } = turns.get(id) ?? { drawn: 0, waiting: 0 }
-    const picture = edited_pictures ? (turnOf.get(edited_pictures.preview_url) ?? null) : 0
+    // Without an edit, or with a problem, it is the photo as it was taken.
+    const plain = !edited_pictures || edited_pictures.problem !== null
+    const picture = plain ? 0 : (turnOf.get(edited_pictures.preview_url) ?? null)
     return { drawn, waiting: left, picture }
   }
 
   /**
-   * What the server said of the pictures of quick versions (`quickPictures.ts`). `asked` is the
+   * What the server said of the pictures that wait for a RAW file (`quickPictures.ts`). `asked` is the
    * address that each shot had as the question was sent: a shot whose edit changed since keeps its own.
    */
   function takeEditedPictures(
@@ -464,10 +464,11 @@ export const useSheetStore = defineStore('sheet', () => {
         drawEdit(id, false, null)
         continue
       }
-      // The same edit, so it is turned as the quick version was.
+      if (pictures.preview_url === address) continue
+      // The same edit, so it has the same turn.
       const turn = turnOf.get(address)
       if (turn !== undefined) knowTurn(pictures, { document: { turn } })
-      if (pictures.preview_url !== address || !pictures.quick) drawn.edited_pictures = pictures
+      drawn.edited_pictures = pictures
     }
   }
 
@@ -925,7 +926,8 @@ export const useSheetStore = defineStore('sheet', () => {
       const { toast: T } = copy.edit
       const last = writesMade === made
       if (!answer.changed) {
-        if (last) show(T.exposedAlready(target.name), false)
+        const words = answer.held_back ? T.exposedNot : T.exposedAlready
+        if (last) show(words(target.name), false)
         return
       }
       takeEdit(target.id, isEdited(answer.edit.document), answer)

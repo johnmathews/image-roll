@@ -33,6 +33,7 @@ import PhotoTag from '@/components/PhotoTag.vue'
 import RatingControl from '@/components/RatingControl.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
+import ShotImage from '@/components/ShotImage.vue'
 import ShotStars from '@/components/ShotStars.vue'
 import StateGlyph from '@/components/StateGlyph.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
@@ -116,8 +117,7 @@ const previewAttempt = ref(0)
 /** The photo's width over its height once it has loaded: the overlay lies on it exactly. */
 const photoAspect = ref<number | null>(null)
 
-function photoLoaded(event: Event): void {
-  const image = event.target as HTMLImageElement
+function photoLoaded(image: HTMLImageElement): void {
   photoAspect.value = image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null
 }
 
@@ -190,7 +190,7 @@ const picture = useShotPicture(() => shot.value, 'preview_url', {
   plain: () => overlay.value !== null && overlays.layer !== null,
   turns: () => shot.value && { id: shot.value.id, ...sheet.turnsOf(shot.value) },
 })
-const { image } = picture
+const { drawn } = picture
 function pictureMissed(): void {
   if (!picture.missed()) previewFailed.value = true
 }
@@ -404,15 +404,14 @@ onBeforeUnmount(() => {
           @click="viewLarge"
         >
           <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
-            <img
+            <ShotImage
               v-if="shot.preview_url"
               :key="`${shot.id}-${previewAttempt}`"
-              v-bind="image"
+              :picture="drawn"
               :alt="shot.name"
-              draggable="false"
               class="block size-full object-contain"
-              @load="photoLoaded"
-              @error="pictureMissed"
+              @loaded="photoLoaded"
+              @missed="pictureMissed"
             />
             <CompositionOverlay
               v-if="overlay && overlays.layer"

@@ -9,6 +9,7 @@ import { computed, defineComponent, h } from 'vue'
 import { ApiError } from '@/api/client'
 import type { AutoExposureResult, EditResult, EditedPictures } from '@/api/types'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
+import ShotImage from '@/components/ShotImage.vue'
 import ShotTile from '@/components/ShotTile.vue'
 import { useEditShortcut } from '@/composables/openEdit'
 import { useShotPicture } from '@/composables/shotPicture'
@@ -60,6 +61,7 @@ const exposed = (exposure: number, changed = true): AutoExposureResult => ({
   ...saved({ exposure }, `e${exposure}`, true),
   action: changed ? 'a' : null,
   exposure,
+  held_back: false,
   changed,
 })
 
@@ -78,18 +80,20 @@ function byHand<T>(call: ReturnType<typeof vi.fn>): Call<T>[] {
 const busy = () => new ApiError(503, 'catalogue_busy', 'The catalogue is busy.')
 const late = () => new ApiError(0, 'timeout', 'no answer in time')
 
-const asked: { src: string; onload: () => void; onerror: () => void }[] = []
-class FakeImage {
-  onload: () => void = () => {}
-  onerror: () => void = () => {}
-  #src = ''
-  get src(): string {
-    return this.#src
-  }
-  set src(to: string) {
-    this.#src = to
-    if (to !== '') asked.push(this)
-  }
+const asked: HTMLImageElement[] = []
+/** A picture that the test lets come or fail. It is a real element, for the page puts it in. */
+function FakeImage(): HTMLImageElement {
+  const image = document.createElement('img')
+  let src = ''
+  Object.defineProperty(image, 'src', {
+    get: () => src,
+    set: (to: string) => {
+      src = to
+      image.setAttribute('src', to)
+      if (to !== '') asked.push(image)
+    },
+  })
+  return image
 }
 
 async function opened() {
@@ -107,11 +111,11 @@ function screen() {
       setup() {
         useEditShortcut()
         const shot = computed(() => sheet.focused)
-        const { image } = useShotPicture(() => shot.value, 'preview_url', {
+        const { drawn } = useShotPicture(() => shot.value, 'preview_url', {
           plain: () => overlays.layer !== null,
           turns: () => shot.value && { id: shot.value.id, ...sheet.turnsOf(shot.value) },
         })
-        return () => h('img', image.value)
+        return () => h(ShotImage, { picture: drawn.value, alt: '' })
       },
     }),
     { attachTo: document.body },
@@ -331,6 +335,26 @@ describe('Auto exposure', () => {
     expect(sheet.focused!.edited_pictures ?? null).toBeNull()
   })
 
+  it('says why a dark photo is left dark, without Undo', async () => {
+    fake.setAutoExposure.mockResolvedValue({ ...exposed(0, false), held_back: true })
+    const sheet = await opened()
+    await sheet.autoExposure()
+    expect(sheet.toast).toMatchObject({
+      text: 'DEMO0003 stays as it is: a lighter exposure would turn too much of it white.',
+      undo: false,
+    })
+  })
+
+  it.each([false, true])('says that an exposure of one’s own became 0 (%s)', async (held_back) => {
+    fake.setAutoExposure.mockResolvedValue({ ...exposed(0), held_back })
+    const sheet = await opened()
+    await sheet.autoExposure()
+    expect(sheet.toast).toMatchObject({
+      text: 'Set the exposure of DEMO0003 to 0.0 EV.',
+      undo: true,
+    })
+  })
+
   it('leaves the toast of a later change, whose Undo is its own', async () => {
     const calls = byHand<AutoExposureResult>(fake.setAutoExposure)
     fake.setDecision.mockResolvedValue({
@@ -410,10 +434,15 @@ describe('the photo while it is turned', () => {
     // Saved, and its picture is on its way: the photo stays turned.
     expect(drawn()).toEqual([PLAIN, 1])
     expect(asked.map((each) => each.src)).toEqual([picture('t1').preview_url])
-    asked[0]!.onload()
+    const before = document.querySelector('img')
+    asked[0]!.dispatchEvent(new Event('load'))
     await flushPromises()
     expect(drawn()).toEqual([picture('t1').preview_url, 0])
     expect(transform()).toBe('')
+    // The loaded picture itself: a new address would leave the browser to ask for it once more.
+    expect(document.querySelector('img')).toBe(asked[0])
+    expect(before!.isConnected).toBe(false)
+    expect(document.querySelectorAll('img')).toHaveLength(1)
   })
 
   it('never draws a turn twice, whatever comes in between', async () => {
@@ -425,7 +454,7 @@ describe('the photo while it is turned', () => {
     expect(drawn()).toEqual([PLAIN, 2])
     calls[0]!.resolve(saved({ turn: 1 }, 't1'))
     await flushPromises()
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     await flushPromises()
     // The picture has the first turn, so only the second one is drawn on it.
     expect(drawn()).toEqual([picture('t1').preview_url, 1])
@@ -436,7 +465,7 @@ describe('the photo while it is turned', () => {
     calls[2]!.resolve(saved({ turn: 3 }, 't3'))
     await flushPromises()
     expect(drawn()).toEqual([picture('t1').preview_url, 2])
-    asked.at(-1)!.onload()
+    asked.at(-1)!.dispatchEvent(new Event('load'))
     await flushPromises()
     expect(drawn()).toEqual([picture('t3').preview_url, 0])
   })
@@ -496,14 +525,14 @@ describe('the photo while it is turned', () => {
     await sheet.load(ROLL)
     await press('a')
     expect(drawn()).toEqual([PLAIN, 0])
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     await flushPromises()
     const quick = picture('e13').preview_url
     expect(drawn()).toEqual([quick, 0])
     sheet.takeEditedPictures(new Map([[PHOTO, quick]]), { [PHOTO]: picture('exact') })
     await flushPromises()
     expect(drawn()).toEqual([quick, 0])
-    asked.at(-1)!.onload()
+    asked.at(-1)!.dispatchEvent(new Event('load'))
     await flushPromises()
     expect(drawn()).toEqual([picture('exact').preview_url, 0])
   })
@@ -517,7 +546,7 @@ describe('the tile', () => {
     const tile = mount(ShotTile, {
       props: { shot: sheet.shot(PHOTO)!, focused: true, ranked: 3 },
     })
-    asked[0]!.onload()
+    asked[0]!.dispatchEvent(new Event('load'))
     await flushPromises()
     expect(tile.get('[data-tag="edited"]').text()).toBe('Quick version')
     expect(tile.get('article').attributes('aria-label')).toMatch(/, edited, quick version/)

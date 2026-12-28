@@ -44,6 +44,7 @@ import InlineError from './InlineError.vue'
 import KeyCap from './KeyCap.vue'
 import RatingControl from './RatingControl.vue'
 import RefusedDecisions from './RefusedDecisions.vue'
+import ShotImage from './ShotImage.vue'
 import ShotStars from './ShotStars.vue'
 import StateGlyph from './StateGlyph.vue'
 import { toastHome } from './UndoToast.vue'
@@ -96,8 +97,7 @@ watch(
   },
 )
 
-function photoLoaded(event: Event): void {
-  const image = event.target as HTMLImageElement
+function photoLoaded(image: HTMLImageElement): void {
   photoAspect.value = image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null
 }
 
@@ -112,7 +112,7 @@ const picture = useShotPicture(() => shot.value, 'preview_url', {
   plain: () => overlay.value !== null && overlays.layer !== null,
   turns: () => shot.value && { id: shot.value.id, ...sheet.turnsOf(shot.value) },
 })
-const { image } = picture
+const { drawn } = picture
 function pictureMissed(): void {
   if (!picture.missed()) previewFailed.value = true
 }
@@ -226,15 +226,14 @@ const KEY =
             data-part="large-photo"
             @click="sheet.closeLarge()"
           >
-            <img
+            <ShotImage
               v-if="shot.preview_url"
               :key="`${shot.id}-${previewAttempt}`"
-              v-bind="image"
+              :picture="drawn"
               :alt="shot.name"
-              draggable="false"
               class="absolute inset-0 block size-full rounded-xs object-contain"
-              @load="photoLoaded"
-              @error="pictureMissed"
+              @loaded="photoLoaded"
+              @missed="pictureMissed"
             />
             <CompositionOverlay
               v-if="overlay && overlays.layer"

@@ -645,21 +645,18 @@ test.describe('touch targets at 390px', () => {
     }
   })
 
-  test('the phone’s own buttons take a press over the 52px of their row', async ({
+  test('the phone’s own buttons take a press over 48px in the bar’s two rows, and over 52px alone', async ({
     page,
     demo,
   }) => {
     await openSheet(page, demo)
-    expect(await smallTargets(page, '[data-part="phone-bar"] button', 52)).toEqual([])
+    expect(await smallTargets(page, '[data-part="phone-bar"] button', 48)).toEqual([])
     await page.keyboard.press('Enter')
     await expect(page.getByRole('button', { name: 'Next shot' })).toBeVisible()
     expect(
-      await smallTargets(
-        page,
-        '[data-part="phone-bar"] button:not([role="radio"]), [data-part="shot-nav"] button',
-        52,
-      ),
+      await smallTargets(page, '[data-part="phone-bar"] button:not([role="radio"])', 48),
     ).toEqual([])
+    expect(await smallTargets(page, '[data-part="shot-nav"] button', 52)).toEqual([])
     // The star row above them: five 44px targets (mockup 261216-star-ratings, P2).
     await expect(page.locator('#phone-stars [role="radio"]')).toHaveCount(5)
     expect(await smallTargets(page, '#phone-stars [role="radio"]', 44)).toEqual([])

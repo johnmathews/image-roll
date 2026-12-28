@@ -428,6 +428,8 @@ export interface EditResult {
 
 /** `GET /api/shots/{id}/auto-exposure` (§4.24). */
 export interface AutoExposure {
+  /** True when a dark photo is left alone, for a lighter exposure would turn too much of it white. */
+  held_back: boolean
   /** In tenths of a stop. */
   exposure: number
 }

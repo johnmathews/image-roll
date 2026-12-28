@@ -402,10 +402,11 @@ export const useEditStore = defineStore('edit', () => {
     exposing = true
     autoError.value = null
     try {
-      const { exposure } = await api.getAutoExposure(shotId)
+      const { exposure, held_back } = await api.getAutoExposure(shotId)
       if (mine !== visit || !takesTones() || document.value.exposure !== before) return null
       if (exposure === before) {
-        say(copy.edit.toast.exposedAlready(name.value), false)
+        const { exposedNot, exposedAlready } = copy.edit.toast
+        say((held_back ? exposedNot : exposedAlready)(name.value), false)
         return null
       }
       change({ exposure }, 'press')

@@ -349,6 +349,7 @@ Each row is a call for the owner to confirm or correct.
 | 166 | **The turn is an edit of its own:** "Turned" with "90°" first in the shot view's list, and one change in the Edit view's count. "Reset crop" leaves it. Esc in crop mode takes back a turn that was made there. The Edit view's panel has no line for it. All but the line "Turned" was made in the build | It says which way is up, and a crop says which part stays. Taking off a crop should not lay a portrait on its side again |
 | 167 | **In the Edit view A works on every tab, and in crop mode it stays "Ratio".** "Auto" and A are off while the sliders are. The tabs were settled in the build | C and R work on every tab too. A tone needs the RAW file in that view |
 | 168 | **R and A on a video say "Videos aren't edited.",** as ⇧E does, and their buttons are absent there. Made in the build | One answer for one reason |
+| 169 | **A dark photo that A leaves dark says why:** "DSCF4135 stays as it is: a lighter exposure would turn too much of it white." No Undo, and the same words in the Edit view. Made in the build | "Needed no change" is untrue of it: 107 of 920 photos on the owner's roll are dark, and lighter would turn more than 8% of each white |
 
 ## 11. Mockup values changed
 

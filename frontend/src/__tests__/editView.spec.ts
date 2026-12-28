@@ -350,6 +350,14 @@ describe('Auto exposure', () => {
     })
     expect(store.changes).toBe(0)
 
+    fake.getAutoExposure.mockResolvedValueOnce({ exposure: 0, held_back: true })
+    await press('a')
+    expect(store.toast).toMatchObject({
+      text: 'DEMO0003 stays as it is: a lighter exposure would turn too much of it white.',
+      undo: false,
+    })
+    expect(store.changes).toBe(0)
+
     let done!: (value: unknown) => void
     fake.getAutoExposure.mockReturnValueOnce(new Promise((resolve) => (done = resolve)))
     await press('a')

@@ -10,18 +10,10 @@
  *
  * When the picture of a shot becomes another one, the picture on screen stays until the next one has
  * loaded, so nothing flashes. R turns the photo at the press: the picture on screen is drawn turned by
- * what it lacks, and gives way to the server's turned one in the same frame as that turn ends.
+ * what it lacks, and gives way to the server's turned one in the same frame as that turn ends
+ * (`ShotImage.vue`).
  */
-import {
-  type CSSProperties,
-  type ComputedRef,
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch,
-} from 'vue'
+import { type ComputedRef, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 
 import type { Shot } from '@/api/types'
 import type { PhotoTurns } from '@/stores/sheet'
@@ -88,49 +80,34 @@ function fetchPicture(
   }
 }
 
-/**
- * The pictures that were fetched last. While the page holds one, the browser has it at hand, and an
- * `<img>` that gets its address shows it in the same frame. A picture and its turn then change as one.
- */
-const held = new Map<string, HTMLImageElement>()
-const HELD = 40
-function hold(address: string, picture: HTMLImageElement): void {
-  held.delete(address)
-  held.set(address, picture)
-  if (held.size > HELD) held.delete(held.keys().next().value!)
-}
-
 const within4 = (quarters: number): number => ((quarters % 4) + 4) % 4
 
 /**
  * A picture turned by so many quarters in its box of 3:2. Lying on its side it gets a box of 2:3 that
  * is as wide as the first is high, so it is fitted whole as the server's own turned picture will be.
  */
-function turnedStyle(quarters: number): CSSProperties | undefined {
-  if (quarters === 0) return undefined
-  const side = quarters % 2 === 1
-  return {
-    position: 'absolute',
-    inset: 'auto',
-    top: '50%',
-    left: '50%',
-    width: side ? `${200 / 3}%` : '100%',
-    height: side ? '150%' : '100%',
-    maxWidth: 'none',
-    transform: `translate(-50%, -50%) rotate(${quarters * 90}deg)`,
-  }
+function turnedStyle(quarters: number): string {
+  if (quarters === 0) return ''
+  const [width, height] = quarters % 2 === 1 ? [`${200 / 3}%`, '150%'] : ['100%', '100%']
+  const turn = `translate(-50%, -50%) rotate(${quarters * 90}deg)`
+  return `position: absolute; inset: 50% auto auto 50%; width: ${width}; height: ${height}; max-width: none; transform: ${turn}`
+}
+
+/** What `ShotImage` puts on the page. */
+export interface DrawnPicture {
+  address: string | null
+  /** The picture itself, where it was fetched beside the page. It is loaded. */
+  element: HTMLImageElement | null
+  /** The quarters that the picture lacks, 0 to 3, and the style that turns it by them. */
+  turned: number
+  style: string
 }
 
 export interface ShotPicture {
   /** Null for a moment, while the first picture of a shot is fetched. */
   src: ComputedRef<string | null>
-  /** What the `<img>` gets: the address, and the turn that the picture lacks. */
-  image: ComputedRef<{
-    src: string | undefined
-    decoding: 'async' | 'sync'
-    style: CSSProperties | undefined
-    'data-turned': number | undefined
-  }>
+  /** The same with the turn that the picture lacks, for `ShotImage`. */
+  drawn: ComputedRef<DrawnPicture>
   /** The picture did not load. True when that was the edited one, and the plain one takes over. */
   missed: () => boolean
 }
@@ -162,9 +139,11 @@ export function useShotPicture(
    * The picture on screen, and the quarters it is turned by at no press of R. Each press is one more,
    * so it follows every press by itself.
    */
-  const shown = shallowRef<{ address: string; from: number } | null>(null)
-  /** True once a picture took the place of another one. */
-  const swapped = ref(false)
+  const shown = shallowRef<{
+    address: string
+    from: number
+    element: HTMLImageElement | null
+  } | null>(null)
   const inView = ref(shows.among === undefined)
 
   const quarters = computed(() =>
@@ -173,25 +152,25 @@ export function useShotPicture(
       : within4(shown.value.from + (shows.turns?.()?.drawn ?? 0)),
   )
   const src = computed(() => shown.value?.address ?? null)
-  const image = computed(() => ({
-    src: src.value ?? undefined,
-    // Else the browser may paint the new turn a moment before the new picture.
-    decoding: swapped.value ? ('sync' as const) : ('async' as const),
+  const drawn = computed<DrawnPicture>(() => ({
+    address: src.value,
+    element: shown.value?.element ?? null,
+    turned: quarters.value,
     style: turnedStyle(quarters.value),
-    'data-turned': quarters.value || undefined,
   }))
 
   /** Shows the picture that the server has now: it lacks only the turns that are on their way. */
-  function show(address: string): void {
+  function show(address: string, element: HTMLImageElement | null = null): void {
     const { drawn = 0, waiting = 0 } = shows.turns?.() ?? {}
-    if (shown.value !== null && shown.value.address !== address) swapped.value = true
-    shown.value = { address, from: waiting - drawn }
+    const same = shown.value?.address === address ? shown.value.element : null
+    shown.value = { address, from: waiting - drawn, element: element ?? same }
   }
   /** The photo as it was taken stands in for the edited one, turned as far as that is known. */
   function standIn(): void {
     const address = taken.value
     const { drawn = 0, waiting = 0, picture = null } = shows.turns?.() ?? {}
-    shown.value = address === null ? null : { address, from: (picture ?? 0) + waiting - drawn }
+    shown.value =
+      address === null ? null : { address, from: (picture ?? 0) + waiting - drawn, element: null }
   }
 
   let giveUp = (): void => {}
@@ -209,8 +188,7 @@ export function useShotPicture(
       clearTimeout(patience)
       if (came) {
         there.add(address)
-        hold(address, picture)
-        return show(address)
+        return show(address, picture)
       }
       // One of the photo as it was taken: the `<img>` tries it itself, and says so when it fails.
       if (edited.value === null) return show(address)
@@ -228,7 +206,7 @@ export function useShotPicture(
     // The first picture of a photo without edits needs no fetching beside the page.
     if (edited.value === null && (shown.value === null || plain.value)) return show(address)
     if (shown.value?.address === address) return show(address)
-    if (there.has(address) && (shown.value === null || held.has(address))) return show(address)
+    if (there.has(address) && shown.value === null) return show(address)
     if (!inView.value) return
     if (shown.value === null) patience = setTimeout(standIn, PATIENCE_MS)
     ask(address, 0)
@@ -239,7 +217,6 @@ export function useShotPicture(
       // Another shot's picture never stays, and neither does one that lay under the overlay.
       if (of.value === null || of.value !== before || wasPlain) {
         shown.value = null
-        swapped.value = false
       }
       begin()
     },
@@ -251,7 +228,6 @@ export function useShotPicture(
     if (now === null || now.address === taken.value) return false
     // It was there before, and is not in the browser's own store any more.
     there.delete(now.address)
-    held.delete(now.address)
     standIn()
     begin()
     return true
@@ -278,5 +254,5 @@ export function useShotPicture(
     stop()
   })
 
-  return { src, image, missed }
+  return { src, drawn, missed }
 }

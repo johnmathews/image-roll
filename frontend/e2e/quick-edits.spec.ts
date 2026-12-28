@@ -84,9 +84,10 @@ async function watchTurns(
   photo: Locator,
   plain: string,
 ): Promise<() => Promise<string[]>> {
-  const handle = await photo.elementHandle()
+  // A new picture comes with an element of its own, so what is watched is the box they stand in.
+  const handle = await photo.evaluateHandle((it) => it.closest('.contents')!)
   await page.evaluate(
-    async ([img, from]) => {
+    async ([box, from]) => {
       const SIDE = 16
       const small = (picture: CanvasImageSource, quarters: number): Uint8ClampedArray => {
         const on = new OffscreenCanvas(SIDE, SIDE).getContext('2d')!
@@ -98,9 +99,8 @@ async function watchTurns(
       const source = await createImageBitmap(await (await fetch(from as string)).blob())
       const ways = [0, 1, 2, 3].map((quarters) => small(source, quarters))
       const look = (): string => {
-        const it = img as HTMLImageElement
-        if (!it.isConnected) return 'gone'
-        if (!it.complete || it.naturalWidth === 0) return 'blank'
+        const it = (box as HTMLElement).querySelector('img')
+        if (it === null || !it.complete || it.naturalWidth === 0) return 'blank'
         const now = small(it, Number(it.dataset.turned ?? 0))
         const off = ways.map((way) => way.reduce((sum, dot, i) => sum + Math.abs(dot - now[i]!), 0))
         return String(off.indexOf(Math.min(...off)))
@@ -117,8 +117,10 @@ async function watchTurns(
     [handle, plain] as const,
   )
   return () =>
-    page.evaluate(() => {
+    page.evaluate(async () => {
       const on = window as unknown as { seen: string[]; watching: number }
+      // What is on the page now has its frame first.
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
       cancelAnimationFrame(on.watching)
       return on.seen
     })
@@ -130,6 +132,12 @@ async function arrived(photo: Locator): Promise<void> {
   await expect(photo).toHaveAttribute('src', /edit=/, { timeout: 15_000 })
   await expect(photo).not.toHaveAttribute('data-turned', /./)
 }
+/** The size of the place that the photo stands in. */
+const boxOf = (photo: Locator): Promise<[number, number]> =>
+  photo.evaluate((it) => {
+    const { width, height } = it.closest('.aspect-3\\/2')!.getBoundingClientRect()
+    return [width, height] as [number, number]
+  })
 const portrait = (photo: Locator): Promise<boolean> =>
   photo.evaluate((it: HTMLImageElement) => it.naturalHeight > it.naturalWidth)
 
@@ -137,6 +145,14 @@ test('R turns the photo at once on the sheet, in the shot view and full screen, 
   page,
   freshDemo,
 }) => {
+  // Whoever asks for a picture again waits for it: a page that does so at the swap shows that.
+  const asked = new Set<string>()
+  await page.route('**/preview?*', async (route) => {
+    const url = route.request().url()
+    if (asked.has(url)) await new Promise((wait) => setTimeout(wait, 400))
+    asked.add(url)
+    await route.continue()
+  })
   await openSheet(page, freshDemo)
   await tile(page, JPG).click()
   const places: [string, () => Promise<void>, Locator, 'thumb' | 'preview'][] = [
@@ -151,9 +167,7 @@ test('R turns the photo at once on the sheet, in the shot view and full screen, 
       .poll(() => photo.evaluate((it: HTMLImageElement) => it.naturalWidth))
       .toBeGreaterThan(0)
     expect(await portrait(photo), where).toBe(false)
-    const before = (await photo.evaluate((it) =>
-      it.parentElement!.getBoundingClientRect(),
-    )) as DOMRect
+    const before = await boxOf(photo)
     const stop = await watchTurns(page, photo, plainOf(JPG, size))
     await page.keyboard.press('r')
     await expect(toast(page), where).toContainText('Turned DEMO0009 a quarter clockwise.')
@@ -161,10 +175,8 @@ test('R turns the photo at once on the sheet, in the shot view and full screen, 
     expect(await portrait(photo), where).toBe(true)
     // Never blank, never unturned again, and never turned twice.
     expect(await stop(), where).toEqual(['0', '1'])
-    const after = (await photo.evaluate((it) =>
-      it.parentElement!.getBoundingClientRect(),
-    )) as DOMRect
-    expect([after.width, after.height], where).toEqual([before.width, before.height])
+    const after = await boxOf(photo)
+    expect(after, where).toEqual(before)
     expect((await stored(freshDemo, JPG)).turn, where).toBe(1)
 
     const back = await watchTurns(page, photo, plainOf(JPG, size))
@@ -204,7 +216,7 @@ test('every quick press counts, on a photo with a crop too, and Z right after R 
     if (request.url().endsWith('/edit/turn')) running -= 1
   })
   const stop = await watchTurns(page, large(page), cropped)
-  for (const _ of [1, 2, 3]) await page.keyboard.press('r')
+  for (let press = 0; press < 3; press += 1) await page.keyboard.press('r')
   await expect.poll(async () => (await stored(freshDemo, JPG)).turn).toBe(3)
   await arrived(large(page))
   await expect.poll(() => portrait(large(page))).toBe(true)
@@ -367,9 +379,10 @@ test('a quick version that the page finds as it opens becomes the exact picture 
   await expect(page.locator('[data-tag="edited"]')).toHaveText('Edited', { timeout: 30_000 })
 })
 
-test('an edit with a preset has no quick version: it is not shown until its RAW is ready', async ({
+test('an edit with a preset has no quick version: it is not shown until its RAW is ready, and then by itself', async ({
   page,
   freshDemo,
+  prepare,
 }) => {
   await save(freshDemo, PAIR, { preset: 'Warm evening' })
   await openSheet(page, freshDemo)
@@ -383,6 +396,10 @@ test('an edit with a preset has no quick version: it is not shown until its RAW 
   await release()
   await expect.poll(async () => (await stored(freshDemo, PAIR)).turn).toBe(1)
   await expect(tag).toHaveText('Edit not shown')
+  expect(await portrait(small(page, PAIR))).toBe(false)
+  prepare(freshDemo)
+  await expect(tag).toHaveText('Edited', { timeout: 30_000 })
+  await expect.poll(() => portrait(small(page, PAIR)), { timeout: 15_000 }).toBe(true)
 })
 
 test('in Edit, A moves the slider, R opens the crop and then turns, and Save keeps both', async ({

@@ -11,6 +11,7 @@ One sentence about what just changed, with Undo beside it.
 | R | "Turned DSCF4133 a quarter clockwise." | Yes. Then "Undone. DSCF4133 has its earlier edits again.", or "Undone. DSCF4133 has no edits again." |
 | A | "Set the exposure of DSCF4129 to +1.3 EV." The figure is the slider's own: a sign and one place, and "0.0 EV" | The same |
 | A, and nothing changed | "The exposure of DSCF4135 needed no change." | None |
+| A on a dark photo that stays dark | "DSCF4135 stays as it is: a lighter exposure would turn too much of it white." | None |
 
 - The button is a secondary Button, 26px tall, "Undo" with the Z Keycap.
 - It sits at the bottom right of the sheet, above the ShortcutBar, and in the LargeView above its bar. Below 640px it spans the width above the PhoneActionBar. On the contact sheet the focused shot scrolls clear of it.

@@ -1485,6 +1485,9 @@ export const edit = {
     exposed: (name: string, stops: string): string => `Set the exposure of ${name} to ${stops}.`,
     /** Nothing was saved, so there is no Undo. */
     exposedAlready: (name: string): string => `The exposure of ${name} needed no change.`,
+    /** The photo is dark, and has to stay so (call 169). */
+    exposedNot: (name: string): string =>
+      `${name} stays as it is: a lighter exposure would turn too much of it white.`,
     discarded: (n: number, name: string): string => `Discarded ${count(n, 'change')} on ${name}.`,
     /** A save that failed after its view was left. `why` is a whole sentence. */
     notSaved: (name: string, why: string): string => `The edits on ${name} weren’t saved. ${why}`,

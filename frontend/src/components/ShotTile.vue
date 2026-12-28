@@ -37,6 +37,7 @@ import AppButton from './AppButton.vue'
 import PencilMark from './PencilMark.vue'
 import PhotoTag from './PhotoTag.vue'
 import ShotStars from './ShotStars.vue'
+import ShotImage from './ShotImage.vue'
 import StateGlyph from './StateGlyph.vue'
 
 const props = defineProps<{
@@ -76,7 +77,7 @@ const picture = useShotPicture(() => props.shot, 'thumb_url', {
   among: () => tile.value,
   turns: () => ({ id: props.shot.id, ...sheet.turnsOf(props.shot) }),
 })
-const { image } = picture
+const { drawn } = picture
 function pictureMissed(): void {
   if (!picture.missed()) failed.value = true
 }
@@ -141,15 +142,14 @@ const label = computed(() =>
   >
     <div class="relative aspect-3/2">
       <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
-        <img
+        <ShotImage
           v-if="shot.thumb_url && !failed"
           :key="attempt"
-          v-bind="image"
+          :picture="drawn"
           alt=""
-          loading="lazy"
-          draggable="false"
+          lazy
           class="block size-full object-contain"
-          @error="pictureMissed"
+          @missed="pictureMissed"
         />
         <div
           v-else-if="failed"

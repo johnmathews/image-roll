@@ -107,6 +107,23 @@ describe('the exact pictures of quick versions', () => {
     expect(asked()).toHaveLength(3)
   })
 
+  it('asks for an edit with a preset that waits for its RAW file, and for no other problem', async () => {
+    const roll = quick()
+    const problem = (id: number, code: 'raw_not_ready' | 'preset_missing') => ({
+      ...picture(id, 'p'),
+      problem: { code, message: '', hint: '' },
+    })
+    for (const each of roll.groups.flatMap((one) => one.shots)) {
+      const code = each.id === 3 ? 'raw_not_ready' : each.id === 4 ? 'preset_missing' : null
+      if (code) Object.assign(each, { edited: true, edited_pictures: problem(each.id, code) })
+    }
+    const { sheet } = await page(roll)
+    expect(asked()).toEqual([[3]])
+    fake.getEditedPictures.mockResolvedValue(answer({ 3: picture(3, 'exact') }, null))
+    await seconds(5)
+    expect(sheet.shot(3)!.edited_pictures).toEqual(picture(3, 'exact'))
+  })
+
   it('asks nothing for a roll without quick versions', async () => {
     await page(quick())
     await seconds(3600)
