@@ -363,6 +363,8 @@ export interface EditDocument {
   /** 0 to 100, or null for the preset's own. */
   black_point: number | null
   white_point: number | null
+  /** Quarter turns clockwise, 0 to 3. The rest of the shape is of the photo as it is seen after them. */
+  turn: number
   /** Tenths of a degree, -150 to 150. Positive is clockwise. */
   straighten: number
   /** These two go from -100 to 100. */
@@ -387,6 +389,7 @@ export interface ShotEdit {
   reads: number
   /**
    * The size of the RAW's picture, for a shot with a RAW and a JPG or HEIC: what `frameOf` takes.
+   * It is that before the edit's own quarter turns, so it doesn't change with the document.
    * Null for a shot with one file or an unknown size, and the picture on show is the frame then.
    */
   frame?: { width: number; height: number } | null
@@ -406,7 +409,7 @@ export interface EditSave {
   document: EditDocument | null
 }
 
-/** The answer to `PUT /api/shots/{id}/edit` (§4.20). */
+/** The answer to `PUT /api/shots/{id}/edit` and to `POST /api/shots/{id}/edit/turn` (§4.20). */
 export interface EditResult {
   roll: string
   shot_id: number

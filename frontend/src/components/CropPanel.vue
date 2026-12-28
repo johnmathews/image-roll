@@ -13,11 +13,11 @@ import {
   type Lying,
   SHAPE_SLIDERS,
   type ShapeSlider,
-  isUpright,
   shapeOf,
+  turnedLying,
 } from '@/lib/edit'
 import { CAPS } from '@/lib/keymap'
-import { NO_SHAPE, type Shape, shown } from '@/lib/shape'
+import { NO_CROP, type Shape, isUpright, shown } from '@/lib/shape'
 import { useEditStore } from '@/stores/edit'
 
 import AppButton from './AppButton.vue'
@@ -40,11 +40,15 @@ const emit = defineEmits<{
 
 const edit = useEditStore()
 const E = copy.edit
-const upright = computed(() => props.lies !== null && isUpright(props.lies.frame))
+/** The frame and the place as they are seen after the photo's quarter turns. */
+const seen = computed(() => props.lies && turnedLying(props.lies, edit.document.turn))
+const upright = computed(
+  () => seen.value !== null && isUpright(seen.value.frame, edit.document.turn),
+)
 /** Which way the crop lies now, so the button says where a swap leads. */
 const standing = computed(() => {
-  if (props.lies === null) return false
-  const { frame, place } = props.lies
+  if (seen.value === null) return false
+  const { frame, place } = seen.value
   const { width, height } = shown(shapeOf(edit.document), frame, place)
   return width * frame.width < height * frame.height
 })
@@ -57,7 +61,7 @@ const KEYS = { straighten: CAPS.s.k, vertical: CAPS.v.k, horizontal: CAPS.h.k } 
     :ratio="edit.document.ratio"
     :turned="edit.document.ratio_turned"
     :upright="upright"
-    @choose="lies && emit('change', withRatio(shapeOf(edit.document), lies.frame, $event))"
+    @choose="seen && emit('change', withRatio(shapeOf(edit.document), seen.frame, $event))"
   />
   <EditSliders
     :names="SHAPE_SLIDERS"
@@ -82,7 +86,7 @@ const KEYS = { straighten: CAPS.s.k, vertical: CAPS.v.k, horizontal: CAPS.h.k } 
     >
       {{ standing ? E.swap.landscape : E.swap.portrait }}<KeyCap v-if="!phone" :k="CAPS.o.k" />
     </AppButton>
-    <AppButton size="tool" data-act="reset-crop" @click="emit('change', NO_SHAPE)">
+    <AppButton size="tool" data-act="reset-crop" @click="emit('change', NO_CROP)">
       {{ E.resetCrop }}<KeyCap v-if="!phone" :k="CAPS.backspace.k" :name="CAPS.backspace.name" />
     </AppButton>
     <AppButton v-if="!phone" size="tool" data-act="apply-crop" @click="emit('apply')">

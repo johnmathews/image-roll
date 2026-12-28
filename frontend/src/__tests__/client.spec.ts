@@ -669,12 +669,14 @@ describe('the account and settings calls (docs/api.md §4.12, §4.13)', () => {
     const fetcher = vi.fn<Fetcher>(async () => answer(200, { state: 'waiting' }))
     const client = createClient(fetcher)
     await client.saveEdit(4, { version: 'a1', document: null })
+    await client.turnPhoto(4)
     await client.askRaw(4)
     await client.getRaw(4)
     expect(
       fetcher.mock.calls.map(([path, init]) => [init?.method, path, init?.body ?? null]),
     ).toEqual([
       ['PUT', '/api/shots/4/edit', '{"version":"a1","document":null}'],
+      ['POST', '/api/shots/4/edit/turn', '{}'],
       ['POST', '/api/shots/4/raw', '{}'],
       ['GET', '/api/shots/4/raw', null],
     ])

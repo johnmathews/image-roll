@@ -15,10 +15,14 @@ import {
   cut,
   frameOf,
   halfOf,
+  isUpright,
   put,
   proportion,
   room,
   shown,
+  turned,
+  turnedFrame,
+  turnedRect,
   wanted,
 } from '@/lib/shape'
 
@@ -108,6 +112,83 @@ describe('a crop with no empty corner', () => {
         expect(Math.abs(one.width - other.width)).toBeLessThan(0.03)
       }
     }
+  })
+})
+
+describe('a quarter turn', () => {
+  const next = numbers(29)
+  const whole = (most: number): number => Math.round((2 * next() - 1) * most) + 0
+  const share = (most: number): number => Math.floor(next() * most * 1e6)
+  /** A shape as the server keeps it: a crop has 6 decimals. */
+  const any = (): Shape => {
+    const [left, top, right, bottom] = [share(0.45), share(0.45), share(0.45), share(0.45)]
+    const [width, height] = [1e6 - left - right, 1e6 - top - bottom]
+    return shape({
+      turn: Math.floor(next() * 4),
+      straighten: whole(150),
+      vertical: whole(100),
+      horizontal: whole(100),
+      crop: next() < 0.2 ? null : rect(left / 1e6, top / 1e6, width / 1e6, height / 1e6),
+      ratio: (['free', 'original', '3:2', '1:1', '16:9'] as const)[Math.floor(next() * 5)],
+      ratio_turned: next() < 0.5,
+    })
+  }
+
+  it('turns the crop, and makes a lean of one side one of the next', () => {
+    const from = shape({ straighten: 12, vertical: 40, horizontal: -30, ratio: '3:2' })
+    expect(turned({ ...from, crop: rect(0.1, 0.2, 0.5, 0.3) })).toEqual({
+      ...from,
+      turn: 1,
+      vertical: 30,
+      horizontal: 40,
+      crop: rect(0.5, 0.1, 0.3, 0.5),
+    })
+    // `toEqual` tells -0 from 0, and JSON doesn't.
+    expect(turned(NO_SHAPE)).toEqual(shape({ turn: 1 }))
+  })
+
+  it('gives the same shape again after four, and goes back', () => {
+    for (let round = 0; round < 500; round++) {
+      const from = any()
+      expect(turned(turned(turned(turned(from))))).toEqual(from)
+      expect(turned(from, 3)).toEqual(turned(turned(turned(from))))
+      expect(turned(turned(from), -1)).toEqual(from)
+    }
+  })
+
+  it('gives the same pixels turned, on a RAW and on its JPG', () => {
+    const jpg = [{ width: 7728, height: 4344 }, CUT.camera] as const
+    for (const [size, place] of [[LYING, WHOLE], jpg] as const) {
+      for (let round = 0; round < 100; round++) {
+        const from = any()
+        const [before, after] = [cut(from, size, CUT, place), cut(turned(from), size, CUT, place)]
+        expect([after.width, after.height]).toEqual([before.height, before.width])
+        const [topLeft, topRight, bottomRight, bottomLeft] = before.corners
+        for (const [i, wants] of [bottomLeft, topLeft, topRight, bottomRight].entries())
+          for (const axis of [0, 1] as const)
+            expect(after.corners[i]![axis]).toBeCloseTo(wants![axis], 6)
+      }
+    }
+  })
+
+  it('has the crop on screen where the cut is', () => {
+    for (let round = 0; round < 100; round++) {
+      const from = any()
+      const seen = shown(from, turnedFrame(CUT, from.turn), WHOLE)
+      near(seen, turnedRect(shown(turned(from, -from.turn), CUT, WHOLE), from.turn), 7)
+    }
+  })
+
+  it('makes a lying photo an upright one, and a square one too', () => {
+    const square = frameOf({ width: 3000, height: 3000 })
+    for (const frame of [LYING, square])
+      expect([0, 1, 2, 3].map((n) => isUpright(turnedFrame(frame, n), n))).toEqual([
+        false,
+        true,
+        false,
+        true,
+      ])
+    expect(isUpright(turnedFrame(UPRIGHT, 1), 1)).toBe(false)
   })
 })
 
@@ -530,6 +611,17 @@ describe('the CSS transform', () => {
   it('changes nothing without a shape', () => {
     const css = cssMatrix(NO_SHAPE, LYING, WHOLE, { width: 900, height: 600 })
     read(css).forEach((value, at) => expect(value).toBeCloseTo(at % 4 === 0 ? 1 : 0, 9))
+  })
+
+  it('lays the file after its quarter turns, and so has the same crop at the same place', () => {
+    // The canvas has the turned file, and CSS does the rest.
+    const from = shape({ straighten: 26, vertical: 46, horizontal: -12 })
+    for (const turn of [1, 2, 3]) {
+      const [frame, place] = [turnedFrame(CUT, turn), turnedRect(CUT.camera, turn)]
+      const on = { width: frame.width / 10, height: frame.height / 10 }
+      const here = cssMatrix({ ...from, turn }, frame, place, on)
+      expect(here).toBe(cssMatrix(from, frame, place, on))
+    }
   })
 
   it('puts the part of the photo that the server cuts under the crop', () => {

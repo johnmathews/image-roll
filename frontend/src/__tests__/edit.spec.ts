@@ -20,7 +20,7 @@ import {
   degrees,
   tidy,
 } from '@/lib/edit'
-import { WHOLE, cut, frameOf } from '@/lib/shape'
+import { WHOLE, cut, frameOf, turned } from '@/lib/shape'
 
 const edit = (some: Partial<EditDocument>): EditDocument => ({ ...NO_EDIT, ...some })
 const file = (kind: ShotFile['kind'], format: string, width = 6000, height = 4000): ShotFile => ({
@@ -83,6 +83,22 @@ describe('what is not saved', () => {
   it('saves no trace of a shape that does nothing', () => {
     expect(tidy(edit({ ratio: 'free', exposure: 2 }))).toEqual(edit({ exposure: 2 }))
     expect(tidy(edit({ ratio: 'free', straighten: 2 })).ratio).toBe('free')
+  })
+
+  it('takes a turn for a change, of the shape alone', () => {
+    const quarter = edit({ turn: 1 })
+    expect(changesBetween(quarter, NO_EDIT)).toBe(1)
+    expect(changesBetween(quarter, edit({ turn: 3 }))).toBe(1)
+    expect(isEdited(quarter)).toBe(true)
+    expect(tidy(edit({ turn: 1, ratio: 'free' }))).toEqual(quarter)
+    // A crop that turned with its photo is no second change. One that moved besides is.
+    const cropped = edit({ crop: { ...CROP, left: 0.1 }, vertical: 7 })
+    const after = { ...cropped, ...turned(shapeOf(cropped)) }
+    expect(changesBetween(cropped, after)).toBe(1)
+    expect(changesBetween(after, cropped)).toBe(1)
+    expect(changesBetween(after, NO_EDIT)).toBe(2)
+    expect(changesBetween(cropped, { ...after, straighten: 1 })).toBe(2)
+    expect(sourceOf(quarter, PAIR)).toBe('camera')
   })
 
   it('takes a crop of the whole photo for none on a shot with one file, and only there', () => {
@@ -169,6 +185,16 @@ describe('in words', () => {
     expect(
       shapeWords(shapeOf(edit({ straighten: 26, vertical: 46, horizontal: -2 })), null, null),
     ).toEqual(['Original', '+2.6°', 'vertical +46', 'horizontal −2'])
+    expect(shapeWords(shapeOf(edit({ ratio: '4:3', straighten: -5 })), lies, size)).toEqual([
+      '4:3',
+      '5272 × 3954',
+      '−0.5°',
+    ])
+    // The size and the ratio are those of the photo as it is seen after the turn.
+    expect(shapeWords(shapeOf(edit({ turn: 1 })), lies, size)).toEqual([])
+    expect(
+      shapeWords(shapeOf(edit({ turn: 3, ratio: '4:3', straighten: -5 })), lies, size),
+    ).toEqual(['3:4', '3954 × 5272', '−0.5°'])
   })
 
   it('knows the size of a saved crop from the shot alone', () => {
