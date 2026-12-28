@@ -108,6 +108,9 @@ _SIDES = tuple(field.name for field in fields(Crop))
 
 #: Nothing changed.
 NO_EDIT = Edit()
+#: The fields that came after the first release with edits, as they change nothing. A page that is
+#: open while the server is upgraded sends none of them, and :func:`named_by` leaves them out.
+LATER_FIELDS: Mapping[str, object] = {"turn": NO_EDIT.turn}
 
 
 def checked(values: Mapping[str, object]) -> Edit:
@@ -239,8 +242,9 @@ def named_by(edit: Edit) -> dict[str, object]:
     first ones and changes nothing in it. So the hash of an edit from before such a field stays,
     and an edit that is open in a tab while the server is upgraded can still be saved."""
     document = as_json(edit)
-    if edit.turn == NO_EDIT.turn:
-        del document["turn"]
+    for name, unchanged in LATER_FIELDS.items():
+        if document[name] == unchanged:
+            del document[name]
     return document
 
 

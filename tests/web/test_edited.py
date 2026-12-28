@@ -62,7 +62,17 @@ from tests.web.support import (
     roll_of,
     shots_of,
 )
-from tests.web.test_edits import CROP, NOTHING, SHAPE, saved, sheet, shot_json, shot_with, undo
+from tests.web.test_edits import (
+    CROP,
+    NOTHING,
+    SHAPE,
+    fitted,
+    saved,
+    sheet,
+    shot_json,
+    shot_with,
+    undo,
+)
 
 BRIGHT: Json = {**NOTHING, "exposure": 10}
 WARM: Json = {**NOTHING, "preset": "Warm"}
@@ -748,6 +758,18 @@ def test_a_page_asks_how_its_quick_versions_stand(
     body = asked_for(awake, dataset, both, jpg)
     assert body["edited_pictures"][str(both)]["quick"] is False
     assert body["ask_again_after"] is None
+
+
+def test_a_page_waits_for_the_raw_of_a_preset_too(
+    awake: TestClient, dataset: Settings, both: int
+) -> None:
+    """There is no quick version of it, and its RAW file is prepared just the same."""
+    fitted(dataset, "Warm")
+    saved(awake, both, WARM)
+    body = asked_for(awake, dataset, both)
+    pictures = body["edited_pictures"][str(both)]
+    assert (pictures["quick"], pictures["problem"]["code"]) == (False, "raw_not_ready")
+    assert 1 <= body["ask_again_after"] <= 60
 
 
 def test_a_page_asks_sooner_while_the_command_is_on_its_photo(

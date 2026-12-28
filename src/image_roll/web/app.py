@@ -50,6 +50,7 @@ from image_roll.analysis.scoring import (
     load_tuning,
     save_tuning,
 )
+from image_roll.catalogue.edit import LATER_FIELDS
 from image_roll.catalogue.edit import checked as checked_edit
 from image_roll.catalogue.models import (
     MAX_RATING,
@@ -176,7 +177,8 @@ class DecisionsBody(_Body):
 class EditBody(_Body):
     #: What ``GET /api/shots/{id}`` gave as the edit's version, ``None`` for a photo without one.
     version: str | None
-    #: Every field of the edit (``catalogue/edit.py``), or ``None`` to remove it.
+    #: Every field of the edit (``catalogue/edit.py``), or ``None`` to remove it. Only a field of
+    #: ``LATER_FIELDS`` may be missing.
     document: dict[str, Any] | None
 
 
@@ -509,7 +511,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     @app.put("/api/shots/{shot_id}/edit", dependencies=json_only)
     def set_edit(shot_id: ShotId, body: EditBody) -> Json:
         # Checked before anything is opened, as a preference is.
-        edit = None if body.document is None else checked_edit(body.document)
+        # A page that was open while the server was upgraded does not know the later fields.
+        edit = None if body.document is None else checked_edit({**LATER_FIELDS, **body.document})
         with open_catalogue() as catalogue:
             shot = catalogue.get_shot(shot_id)
             with writing:
@@ -540,7 +543,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
     @app.get("/api/shots/{shot_id}/auto-exposure")
     def get_auto_exposure(shot_id: ShotId) -> Json:
         with open_catalogue() as catalogue:
-            return {"exposure": auto_exposure(settings, catalogue, catalogue.get_shot(shot_id))}
+            return auto_exposure(settings, catalogue, catalogue.get_shot(shot_id))._asdict()
 
     def shots_in(
         catalogue: Catalogue, roll: Roll, shot_ids: Sequence[int], what: str

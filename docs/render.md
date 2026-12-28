@@ -227,9 +227,9 @@ the app ──request──▶ render-queue/ ──path unit──▶ image-roll
 
 ### 10.2 The command
 
-`image-roll render-queue` prepares every photo in the queue, those asked for meanwhile included. Then it makes the finished photos of closed rolls that are due ([promote-upload.md](promote-upload.md) §17), then prepares the kept photos (§10.6), and ends.
+`image-roll render-queue` prepares every photo in the queue, those asked for meanwhile included. Then it makes the finished photos of closed rolls that are due ([promote-upload.md](promote-upload.md) §17), then prepares the edited and the kept photos (§10.6), and ends.
 
-1. **`image-roll-render-queue.path`** starts it as soon as a request appears, and again when one is left after a crash or a restart of the server. No timer does. It runs at any hour, because a person waits for it. The finished and the kept photos do not: in the quiet hours the command starts none.
+1. **`image-roll-render-queue.path`** starts it as soon as a request appears, and again when one is left after a crash or a restart of the server. No timer does. It runs at any hour, because a person waits for it. The finished, the edited and the kept photos do not: in the quiet hours the command starts none.
 2. **The limits** are those of `image-roll-render` ([runbook.md](runbook.md) §6.1), written in `image-roll-render-queue.service`.
 3. **Each photo has a turn of its own,** so an analysis gets in between two photos (§6 item 6).
 4. **Only what is still wanted.** Before each photo the command looks whether the shot is there and its roll under review. A request for a removed or an approved roll is dropped without a word in the app. It looks again when the photo is ready, and removes the reduced picture of a roll that went meanwhile.

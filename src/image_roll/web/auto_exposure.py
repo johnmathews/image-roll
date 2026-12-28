@@ -7,15 +7,15 @@ is in :mod:`image_roll.edit.exposure`.
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from dataclasses import replace
-from threading import Lock
 from typing import Any
 
 from image_roll.catalogue.edit import NO_EDIT, version_of
 from image_roll.catalogue.models import Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
-from image_roll.edit.exposure import LONG_SIDE, exposure_for
+from image_roll.edit.exposure import LONG_SIDE, Figure, exposure_for
 from image_roll.web import edits
 from image_roll.web.errors import ApiError
 from image_roll.web.picture import DamagedError, small_preview
@@ -24,7 +24,7 @@ from image_roll.web.previews import NO_PREVIEW
 type Json = dict[str, Any]
 
 
-def auto_exposure(settings: Settings, catalogue: Catalogue, shot: Shot) -> int:
+def auto_exposure(settings: Settings, catalogue: Catalogue, shot: Shot) -> Figure:
     """The exposure for the shot, in tenths of a stop. 0 for a photo that is fine.
 
     It is refused as a save of an edit is, and for a photo without a preview.
@@ -60,14 +60,16 @@ def auto_exposure(settings: Settings, catalogue: Catalogue, shot: Shot) -> int:
         ) from error
 
 
-def set_auto_exposure(settings: Settings, catalogue: Catalogue, shot: Shot, writing: Lock) -> Json:
+def set_auto_exposure(
+    settings: Settings, catalogue: Catalogue, shot: Shot, writing: AbstractContextManager[object]
+) -> Json:
     """Give the shot's edit that exposure, and leave the rest of the edit as it is.
 
     ``writing`` is the app's review lock. The photo is looked at before it is taken.
     """
-    exposure = auto_exposure(settings, catalogue, shot)
+    figure = auto_exposure(settings, catalogue, shot)
     with writing:
         before = catalogue.edit_of(shot.id)
-        wanted = replace(before or NO_EDIT, exposure=exposure)
+        wanted = replace(before or NO_EDIT, exposure=figure.exposure)
         answer = edits.save(settings, catalogue, shot, wanted, version_of(before))
-    return {**answer, "exposure": exposure, "changed": answer["action"] is not None}
+    return {**answer, **figure._asdict(), "changed": answer["action"] is not None}

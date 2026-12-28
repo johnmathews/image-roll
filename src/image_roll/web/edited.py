@@ -199,8 +199,8 @@ class EditedPictures:
         return _json(shot, _told(shot, lambda: self._find(reads, roll, shot, found, edit)))
 
     def of_question(self, catalogue: Catalogue, roll: Roll, shots: Sequence[Shot]) -> Json:
-        """``edited_pictures`` of these shots of a roll, and in how many seconds a page that shows
-        a quick version among them may ask again. ``None`` for that when nothing changes soon.
+        """``edited_pictures`` of these shots of a roll, and in how many seconds a page that waits
+        for the RAW file of one of them may ask again. ``None`` for that when nothing changes soon.
 
         Nothing is read from the disk for a shot without an edit.
         """
@@ -215,6 +215,10 @@ class EditedPictures:
             told[str(shot.id)] = None if found is None else _json(shot, found)
             if isinstance(found, Wanted) and found.quick:
                 waiting.append(KeptRaw(roll.name, shot.id, found.owner))
+            elif isinstance(found, Problem) and found.code is Code.RAW_NOT_READY:
+                edited = originals(shot.shape, catalogue.list_files(shot_id=shot.id))
+                assert edited is not None  # It has an edit.
+                waiting.append(KeptRaw(roll.name, shot.id, edited.owner.sha256))
         again = None
         if waiting and roll.state in REVIEWABLE_ROLL_STATES:
             ahead = Ahead(self._settings, Queue(self._settings))

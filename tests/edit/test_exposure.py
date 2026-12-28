@@ -9,9 +9,13 @@ import pytest
 from numpy.typing import NDArray
 
 from image_roll.catalogue.edit import MOST_EXPOSURE
-from image_roll.edit.exposure import exposure_for
+from image_roll.edit.exposure import exposure_for as figure_for
 
 type Photo = NDArray[np.uint8]
+
+
+def exposure_for(picture: NDArray[np.uint8]) -> int:
+    return figure_for(picture).exposure
 
 
 def light(tone: int) -> float:
@@ -104,4 +108,23 @@ def test_the_three_colours_count_by_the_light_they_give() -> None:
 )
 def test_what_is_no_picture_of_8_bits_is_refused(wrong: NDArray[np.generic]) -> None:
     with pytest.raises(ValueError, match="8-bit"):
-        exposure_for(wrong)  # type: ignore[arg-type]
+        figure_for(wrong)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("parts", "held_back"),
+    [
+        (((0.9, grey(20)), (0.1, grey(255))), True),
+        (((0.9, grey(20)), (0.1, grey(118))), False),
+        (((1.0, grey(118)),), False),
+        (((0.8, grey(118)), (0.2, grey(255))), False),
+        (((1.0, grey(235)),), False),
+    ],
+    ids=["dark with a bright part", "dark", "fine", "fine with a bright part", "too bright"],
+)
+def test_a_dark_photo_that_would_turn_white_is_told_from_a_fine_one(
+    parts: tuple[tuple[float, tuple[int, int, int]], ...], held_back: bool
+) -> None:
+    figure = figure_for(photo(*parts))
+    assert figure.held_back is held_back
+    assert not (figure.held_back and figure.exposure)
