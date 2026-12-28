@@ -358,7 +358,7 @@ CLEAN = {
     "Sharpness": "0",
     "Dehaze": "0",
 }
-TONES = {**CLEAN, "Highlights2012": "-68", "Shadows2012": "+77", "AutoLateralCA": "1"}
+TONES = {**CLEAN, "Highlights2012": "-64", "Shadows2012": "+31", "AutoLateralCA": "1"}
 
 
 def write_with_settings(
@@ -447,7 +447,8 @@ def test_a_chart_that_strong_tones_spoilt_is_left_out_and_said(tmp_path: Path, l
     assert chart.lut is None, "nothing of a chart that may be damaged gets into the LUT"
     (remark,) = chart.remarks
     assert "from the photos alone, without its chart" in remark
-    assert "Highlights, Shadows and Remove Chromatic Aberration are so strong" in remark
+    assert "Highlights, Shadows and Remove Chromatic Aberration can do that" in remark
+    assert "If they are not, look for a crop, Output Sharpening or a Watermark" in remark
     assert "A colour that no photo shows is a guess" in remark
 
 

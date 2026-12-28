@@ -236,7 +236,7 @@ A chart records what a preset does on top of *Lightroom's* rendering, but our pi
 
 1. Take **15 varied RAW files from that camera**: skin, sky, foliage, low light, tungsten light. Variety matters more than count.
 2. Export each from Lightroom with every preset, and once with no preset.
-3. Render each with darktable. Apply the preset's chart to the render, and fit a correction that brings the result to Lightroom's export.
+3. Render each with darktable. Apply the preset's chart to the render, and fit a correction that brings the result to Lightroom's export. A preset whose own strong tones spoilt its chart does without it ([ADR-0052](docs/adr/0052-a-preset-can-do-without-its-chart.md)).
 4. With the LUT, learn a rule that changes each photo's exposure and contrast first ([ADR-0038](docs/adr/0038-each-photo-gets-its-own-change-before-the-lut.md)). It stands in the record beside the `.cube` file, so another program that loads only the `.cube` does not give the whole preset.
 
 How it is done: [docs/matching.md](docs/matching.md).
