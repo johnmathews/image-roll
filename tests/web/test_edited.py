@@ -271,6 +271,16 @@ def test_the_picture_is_the_photo_with_its_edit_at_the_plain_sizes(
     assert large.mean() > plain[: height // 2, : width // 2].mean() + 15
 
 
+def test_a_turned_photo_is_shown_turned(client: TestClient, jpg: int) -> None:
+    plain = seen(get(client, f"/api/shots/{jpg}/preview?size=preview"))
+    pictures = client.post(f"/api/shots/{jpg}/edit/turn", json={}).json()["edited_pictures"]
+
+    large = seen(get(client, pictures["preview_url"]))
+
+    assert large.shape == (plain.shape[1], plain.shape[0], 3)
+    assert np.abs(large - np.rot90(plain, -1)).mean() < 3
+
+
 def test_an_edit_with_a_tone_is_made_from_the_raw(
     client: TestClient, dataset: Settings, both: int, tmp_path: Path
 ) -> None:

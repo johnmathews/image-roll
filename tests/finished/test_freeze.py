@@ -17,7 +17,7 @@ import pytest
 from PIL import Image
 
 from image_roll.catalogue.edit import NO_EDIT, Crop, Edit, originals
-from image_roll.catalogue.finished import NOT_COMPARED, Fault, FinishedPhoto, PhotoState
+from image_roll.catalogue.finished import NOT_COMPARED, Fault, FinishedPhoto, Frozen, PhotoState
 from image_roll.catalogue.look import Look
 from image_roll.catalogue.models import Decision, Roll, RollState, Stage
 from image_roll.catalogue.store import FINISHED_PHOTO_CHANGED, Catalogue
@@ -135,6 +135,8 @@ def test_the_look_and_the_lut_are_those_of_the_approval(
         (Edit(ratio="1:1"), JPG_ONLY, True),
         (Edit(ratio_turned=True), JPG_ONLY, True),
         (Edit(straighten=1), JPG_ONLY, True),
+        (Edit(turn=2), JPG_ONLY, True),
+        (Edit(turn=1), PAIR, True),
         # It takes the photo from the JPG to the RAW.
         (Edit(black_point=0), PAIR, True),
     ],
@@ -151,6 +153,18 @@ def test_an_edit_that_changes_nothing_gives_no_photo(
     keep(catalogue, built.roll)
     promote_roll(catalogue, settings, ROLL)
     assert set(photos_of(catalogue)) == ({key} if photo else set())
+
+
+def test_a_photo_from_before_the_turn_was_added_can_still_be_read(
+    settings: Settings, catalogue: Catalogue, built: EditedRoll
+) -> None:
+    edit(catalogue, built.roll, {JPG_ONLY: CROPPED})
+    keep(catalogue, built.roll)
+    promote_roll(catalogue, settings, ROLL)
+    frozen = photos_of(catalogue)[JPG_ONLY].frozen
+    data = json.loads(frozen.as_text())
+    del data["edit"]["turn"]
+    assert Frozen.from_text(json.dumps(data)) == frozen
 
 
 def test_a_preset_that_is_gone_fails_at_once_and_holds_up_nothing(

@@ -7,6 +7,7 @@ import hashlib
 import json
 import shutil
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from typing import Any
 
@@ -33,7 +34,7 @@ from tests.web.support import Json, all_shots, decisions, error_of, events, roll
 NOTHING: Json = {
     **{"preset": None, "exposure": 0, "contrast": 0, "shadows": 0, "highlights": 0},
     **{"darkest": None, "lightest": None, "points": [], "black_point": None, "white_point": None},
-    **{"straighten": 0, "vertical": 0, "horizontal": 0, "crop": None},
+    **{"turn": 0, "straighten": 0, "vertical": 0, "horizontal": 0, "crop": None},
     **{"ratio": "original", "ratio_turned": False, "beyond_camera": False},
 }
 CROP: Json = {"left": 0.1, "top": 0.05, "width": 0.8, "height": 0.9}
@@ -253,6 +254,94 @@ def test_a_second_tab_cannot_overwrite_what_it_did_not_see(
     assert edit_in(client, both) == first
     assert events(dataset) == before
     assert put(client, both, first["version"], SHAPE).status_code == 200
+
+
+# --- a quarter turn ---------------------------------------------------------------------------
+
+
+def turn(client: TestClient, shot_id: int) -> Any:
+    return client.post(f"/api/shots/{shot_id}/edit/turn", json={})
+
+
+def test_a_turn_is_a_saved_edit_and_four_are_none(
+    client: TestClient, dataset: Settings, both: int
+) -> None:
+    before = sheet(client, dataset)["roll"]["undoable"]
+    for quarters in (1, 2, 3):
+        body = turn(client, both).json()
+        assert set(body) == {"roll", "shot_id", "action", "edit", "edited_pictures", "undoable"}
+        assert body["edit"] == edit_in(client, both)
+        assert body["edit"]["document"] == {**NOTHING, "turn": quarters}
+        # A turn alone needs no RAW, so its picture can be made at once.
+        assert file_named(client, both, body["edit"]["reads"]) == "rendered"
+        assert body["edited_pictures"]["problem"] is None
+        assert body["undoable"] == before + quarters
+        assert marked(client, dataset) == {both}
+    assert len(events(dataset, review.EDIT_ACTION)) == 3
+    # It keeps no shot.
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
+
+    last = turn(client, both).json()
+    assert last["action"] is not None
+    assert (last["edit"]["version"], last["edited_pictures"]) == (None, None)
+    assert marked(client, dataset) == set()
+
+    undone = undo(client, dataset).json()
+    assert undone["edit"]["edited_pictures"] is not None
+    assert edit_in(client, both)["document"] == {**NOTHING, "turn": 3}
+
+
+def test_a_turn_goes_on_top_of_the_edit_that_is_stored(client: TestClient, both: int) -> None:
+    edit = {**TONES, "vertical": 7, "horizontal": -20, "ratio": "3:2", "ratio_turned": True}
+    kept = saved(client, both, edit)["edit"]
+
+    body = turn(client, both).json()
+    assert body["edit"]["document"] == {
+        **edit,
+        "turn": 1,
+        "vertical": 20,
+        "horizontal": 7,
+        "crop": {"left": 0.05, "top": 0.1, "width": 0.9, "height": 0.8},
+    }
+    for _ in range(3):
+        body = turn(client, both).json()
+    # The same document, and so the same version.
+    assert body["edit"] == kept
+
+
+def test_quick_turns_are_all_made(client: TestClient, dataset: Settings, both: int) -> None:
+    with ThreadPoolExecutor(6) as together:
+        answers = list(together.map(lambda _: turn(client, both), range(6)))
+
+    assert [answer.status_code for answer in answers] == [200] * 6
+    assert edit_in(client, both)["document"]["turn"] == 2
+    assert len({answer.json()["action"] for answer in answers}) == 6
+    assert len(events(dataset, review.EDIT_ACTION)) == 6
+
+
+def test_a_turn_leaves_nothing_behind_that_changes_nothing(
+    client: TestClient, dataset: Settings
+) -> None:
+    """Neither "Free" with no crop nor a crop of the whole of the only file is an edit."""
+    alone = shot_with(dataset, ShotShape.RENDERED)
+    for document in ({**NOTHING, "ratio": "free"}, WHOLE):
+        saved(client, alone, {**document, "turn": 3})
+        body = turn(client, alone).json()
+        assert body["action"] is not None
+        assert body["edit"]["version"] is None
+
+
+def test_a_turn_is_refused_where_a_save_is(client: TestClient, dataset: Settings) -> None:
+    both = shot_with(dataset, ShotShape.RAW_RENDERED, "jpeg", "dng")
+    video = shot_with(dataset, ShotShape.VIDEO)
+    error_of(turn(client, 99999), 404, "unknown_shot")
+    error_of(turn(client, video), 422, "no_edit_possible")
+    refused = client.post(f"/api/shots/{both}/edit/turn", json={"quarters": 2})
+    error_of(refused, 422, "invalid_request")
+    approve = {"keep_nothing": True}
+    assert client.post(f"/api/rolls/{roll_of(dataset).name}/approve", json=approve).is_success
+    error_of(turn(client, both), 409, "roll_not_reviewable")
+    assert edit_in(client, both)["version"] is None
 
 
 # --- undo -------------------------------------------------------------------------------------

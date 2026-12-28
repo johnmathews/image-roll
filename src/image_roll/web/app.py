@@ -499,6 +499,14 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             # Beside the lock: the next save need not wait for a look at the disk.
             return {**answer, "edited_pictures": pictures.after_a_change(catalogue, shot)}
 
+    @app.post("/api/shots/{shot_id}/edit/turn", dependencies=json_only)
+    def turn(shot_id: ShotId, body: EmptyBody) -> Json:
+        with open_catalogue() as catalogue:
+            shot = catalogue.get_shot(shot_id)
+            with writing:
+                answer = edits.turn(settings, catalogue, shot)
+            return {**answer, "edited_pictures": pictures.after_a_change(catalogue, shot)}
+
     @app.put("/api/rolls/{name}/decisions", dependencies=json_only)
     def set_decisions(name: str, body: DecisionsBody) -> Json:
         with writing, open_catalogue() as catalogue:

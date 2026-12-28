@@ -1,0 +1,8 @@
+-- 0015: the quarter turns of a photo (ADR-0053).
+--
+-- The document of an edit has one more field, `turn`: 0 to 3 quarter turns clockwise. A document
+-- without it, in the table, in the event log or in a finished photo, was saved before this
+-- migration and means 0 (ADR-0046 §4 item 2). So no row changes, and there is no statement here.
+--
+-- One-way: a catalogue at version 15 is refused by older code, which does not know the field and
+-- would take each edit that has it for damage.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tracemalloc
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from numpy.typing import NDArray
 from PIL import Image, ImageOps
 
 from image_roll.edit.reshape import _mixed, reshaped
-from image_roll.edit.shape import NO_SHAPE, Cut, Frame, Rect, Shape, cut, frame_of
+from image_roll.edit.shape import NO_SHAPE, Cut, Frame, Rect, Shape, cut, frame_of, turned
 
 type Pixels = NDArray[np.uint16]
 type Floats = NDArray[np.float64]
@@ -64,6 +65,63 @@ def test_a_crop_alone_copies_pixels(place: Rect, monkeypatch: pytest.MonkeyPatch
     assert asked.is_copy
     assert 100 < left < 120
     assert np.array_equal(result, photo[top : top + asked.height, left : left + asked.width])
+
+
+@pytest.mark.parametrize("quarters", [1, 2, 3])
+@pytest.mark.parametrize(
+    "crop", [None, Rect(0.123456, 0.2, 0.5, 0.512345), Rect(0.9999, 0.0001, 1e-4, 1e-4)]
+)
+def test_quarter_turns_copy_pixels(
+    quarters: int, crop: Rect | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr("image_roll.edit.reshape._mixed")
+    photo = noise()
+    shape = Shape(crop=crop, ratio="free")
+    before = reshaped(photo, cut(shape, SIZE))
+    result = reshaped(photo, cut(turned(shape, quarters), SIZE))
+
+    assert np.array_equal(result, np.rot90(before, -quarters))
+    assert result.flags.c_contiguous
+    assert not np.shares_memory(result, photo)
+    if crop is None:
+        assert np.array_equal(result, np.rot90(photo, -quarters))
+
+
+#: How far a picture of the turned shape can be from the picture turned, of 65,535. Each pixel is
+#: worked out at the same place of the photo, and only the last digits of that place differ. They
+#: can lead to the next line of the kernel's table, which is so much at most. On an Apple laptop
+#: 450 pictures had no such pixel.
+KERNEL = 40
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        Shape(1),
+        Shape(-37, crop=Rect(0.1, 0.05, 0.7, 0.8), ratio="free"),
+        Shape(0, 60, 0),
+        Shape(0, 0, -45, ratio="16:9"),
+        Shape(26, 46, -12, Rect(0.2, 0.1, 0.6, 0.6), "4:3"),
+        Shape(150, -100, 100, Rect(0, 0, 0.5, 1), "3:2", True),
+    ],
+)
+def test_the_picture_of_a_turned_shape_is_the_picture_turned(shape: Shape) -> None:
+    photo = noise()
+    before = reshaped(photo, cut(shape, SIZE)).astype(np.int64)
+    for quarters in (1, 2, 3, 4):
+        result = reshaped(photo, cut(turned(shape, quarters), SIZE))
+        assert np.abs(result - np.rot90(before, -quarters)).max() <= KERNEL * (quarters < 4)
+
+
+def test_a_file_that_was_turned_before_shows_the_same() -> None:
+    """The definition, and no formula of the turn: the photo is turned first, then all the rest."""
+    photo, shape = photo_of(0.013, 0.021), Shape(26, 46, -12, Rect(0.2, 0.1, 0.6, 0.6), "free")
+    on_its_side = np.rot90(photo, -1)
+    there = reshaped(on_its_side, cut(shape, (SIZE[1], SIZE[0])))
+    ours = reshaped(photo, cut(replace(shape, turn=1), SIZE))
+
+    assert ours.shape == there.shape
+    assert np.abs(ours.astype(np.int64) - there).max() < 0.1 * SWING
 
 
 @pytest.mark.parametrize(
@@ -168,6 +226,9 @@ def test_a_photo_that_the_camera_marked_as_turned_is_cut_as_it_is_seen(
     photo = np.asarray(upright).astype(np.uint16) * 257
 
     assert np.array_equal(reshaped(photo, asked), reshaped(seen.astype(np.uint16) * 257, asked))
+    # A person's own turn comes on top of the camera's.
+    once_more = reshaped(photo, cut(Shape(turn=1), upright.size))
+    assert np.array_equal(once_more, np.rot90(seen, -1).astype(np.uint16) * 257)
 
 
 def test_a_turned_view_is_copied_once(monkeypatch: pytest.MonkeyPatch) -> None:

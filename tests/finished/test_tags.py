@@ -11,8 +11,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 from image_roll.catalogue.edit import Edit
 from image_roll.catalogue.finished import Frozen, FrozenOriginal, PhotoState
@@ -247,6 +248,30 @@ def test_a_whole_run_leaves_a_photo_with_its_tags(
     with Image.open(path) as image:
         # The camera held on its side: 90 by 60 in the file is 60 by 90 to look at.
         assert (image.size, tags["Orientation"]) == ((30, 45), 1)
+
+
+@pytest.mark.requires_exiftool
+def test_a_photo_that_was_turned_opens_upright_and_is_not_turned_twice(
+    settings: Settings, catalogue: Catalogue, tmp_path: Path, real: str
+) -> None:
+    """A viewer that goes by the orientation, as Immich does, shows what the Edit view showed."""
+    original = written(tmp_path, {**CAMERA, "IFD0:Orientation#": "6"})
+    _, photos = closed(
+        settings,
+        catalogue,
+        {JPG_ONLY: Edit(turn=1)},
+        contents={JPG_ONLY + ".JPG": original.read_bytes()},
+    )
+    make_all(replace(settings, exiftool=real))
+    path = photo_file(settings, photos[JPG_ONLY].id)
+    tags = read(path)
+
+    assert (tags["Orientation"], tags["ExifImageWidth"], tags["ExifImageHeight"]) == (1, 90, 60)
+    with Image.open(path) as image, Image.open(original) as before:
+        opened, upright = ImageOps.exif_transpose(image), ImageOps.exif_transpose(before)
+        assert (upright.size, opened.size) == ((60, 90), (90, 60))
+        wanted = np.rot90(np.asarray(upright).astype(int), -1)
+        assert np.abs(np.asarray(opened) - wanted).mean() < 2
 
 
 @pytest.mark.requires_exiftool

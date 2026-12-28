@@ -24,7 +24,7 @@ import numpy as np
 from PIL import Image, ImageCms
 
 from image_roll.analysis.preview import EDGES, QUALITY, ProxySize
-from image_roll.catalogue.edit import Edit
+from image_roll.catalogue.edit import Edit, named_by
 from image_roll.catalogue.look import NO_LOOK, Look
 from image_roll.config import Settings
 from image_roll.edit.finish import Size, cut_of_camera, cut_of_raw, edited, shape_of
@@ -103,7 +103,7 @@ class Wanted:
         source = self.source
         said: dict[str, object] = {
             "made_as": _MADE_AS,
-            "edit": asdict(self.edit),
+            "edit": named_by(self.edit),
             "picture": [source.picture.name, *source.stamp],
         }
         if isinstance(source, FromRaw):

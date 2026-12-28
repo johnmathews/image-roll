@@ -26,6 +26,7 @@ from image_roll.catalogue.edit import (
 from image_roll.catalogue.models import FileRecord, Shot
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import Settings
+from image_roll.edit.finish import turned_edit
 from image_roll.finished.freeze import changes_the_photo
 from image_roll.presets.errors import LutsNotReadError
 from image_roll.presets.fitted import Luts, camera_named, look_up
@@ -189,6 +190,17 @@ def save(
         "edit": edit_json(settings, roll.name, shot, files, catalogue.edit_of(shot.id)),
         "undoable": review.undoable(catalogue, roll),
     }
+
+
+def turn(settings: Settings, catalogue: Catalogue, shot: Shot) -> Json:
+    """Turn the shot's photo a quarter clockwise, on top of the edit as it is stored now, and
+    answer as :func:`save` does. The caller holds the review lock, so none of two is lost."""
+    before = catalogue.edit_of(shot.id)
+    edit = turned_edit(before or NO_EDIT)
+    found = originals(shot.shape, catalogue.list_files(shot_id=shot.id))
+    # Turned all the way round, with nothing else, is no edit.
+    is_none = found is not None and not changes_the_photo(edit, found)
+    return save(settings, catalogue, shot, None if is_none else edit, version_of(before))
 
 
 class _NotKnown(Container[str]):
