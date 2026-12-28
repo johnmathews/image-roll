@@ -470,6 +470,8 @@ export const useSheetStore = defineStore('sheet', () => {
     if (answer.roll !== name.value) return
     takeSteps(answer, true)
     if (answer.action === null) needless = true
+    // A save in the Edit view does not go through the queue.
+    withdrawRetry()
     drawEdit(id, edited, answer.edited_pictures)
   }
   /**
@@ -666,6 +668,11 @@ export const useSheetStore = defineStore('sheet', () => {
     roll.value = { ...roll.value, ...now }
   }
 
+  /** A retry of an undo would now take back a newer action, and not what it was meant for. */
+  function withdrawRetry(): void {
+    if (problem.value?.retry) problem.value = { ...problem.value, retryLabel: null, retry: null }
+  }
+
   /** A write that draws nothing. */
   const writeOf = (rollName: string): Write => ({
     roll: rollName,
@@ -687,8 +694,7 @@ export const useSheetStore = defineStore('sheet', () => {
     unanswered.value = waiting.length
     writesMade += 1
     write.made = writesMade
-    // A retry of an undo would now take back this press, and not what it was meant for.
-    if (problem.value?.retry) problem.value = { ...problem.value, retryLabel: null, retry: null }
+    withdrawRetry()
     if (write.sets) draw(write.sets.ids)
 
     const run = async (): Promise<void> => {

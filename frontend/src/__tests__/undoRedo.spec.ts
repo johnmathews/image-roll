@@ -448,6 +448,11 @@ describe('with writes on their way', () => {
     await sheet.decide('keep', [3])
     for (const press of [
       () => sheet.decide('keep', [7]),
+      // A save in the Edit view, which has a request of its own.
+      async () => {
+        const its = { roll: ROLL, edited_pictures: null, undoable: 3, redoable: 0 }
+        sheet.takeEdit(7, true, { action: 'e', ...its })
+      },
       async () => {
         sheet.focus(4)
         sheet.decideAndMove('undecided')
