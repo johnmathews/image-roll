@@ -27,6 +27,7 @@ from image_roll.lut import exports as exports_module
 from image_roll.lut import folder as folder_module
 from image_roll.lut import validate as validate_module
 from image_roll.lut.apply import sample
+from image_roll.lut.chart import chart_pixels
 from image_roll.lut.charts import DEPENDS_ON_PLACE, ChartChange, Charts
 from image_roll.lut.errors import LutError, MatchError
 from image_roll.lut.exports import read_all_exports
@@ -40,6 +41,7 @@ from image_roll.lut.matching import (
     read_fitted,
 )
 from image_roll.lut.pairs import Pairs
+from image_roll.lut.settings import ChartSettings
 from image_roll.presets import check as check_module
 from image_roll.presets import cli as cli_module
 from image_roll.presets.check import check_presets
@@ -51,7 +53,7 @@ from image_roll.render.recipe import RECIPE
 from image_roll.render.run import AREA, OUTSIDE
 from tests.lut.colours import film_look
 from tests.lut.scenes import RULE, develop, scene
-from tests.lut.test_charts import rolled_off
+from tests.lut.test_charts import TONES, rolled_off, strong_tones, write_with_settings
 from tests.presets.support import (
     NAMES,
     NODES,
@@ -761,6 +763,29 @@ def test_a_chart_that_depends_on_place_is_used_and_said(shoot: Shoot) -> None:
     assert preset(check, "Warm").state is State.PASSES
     kept = shoot.check().check
     assert preset(kept, "Warm").remarks == (DEPENDS_ON_PLACE,), "it stays with a result kept"
+
+
+def test_a_preset_refused_for_its_strong_tones_is_judged_after_the_upgrade(
+    shoot: Shoot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A version before ADR-0052 refused it. The others keep their verdicts, with no new fit."""
+    path = shoot.settings.preset_exports / "Warm" / CHART_NAME
+    write_with_settings(path, TONES, strong_tones(warm(chart_pixels() / 65535)))
+    with monkeypatch.context() as before:
+        before.setattr(ChartSettings, "explain_the_rows", False)
+        refused = shoot.check().check
+    assert preset(refused, "Warm").state is State.NOT_JUDGED
+
+    said: list[str] = []
+    check = shoot.check(say=said.append).check
+
+    found = preset(check, "Warm")
+    assert found.state is State.PASSES
+    assert found.reason is None
+    (remark,) = found.remarks
+    assert "without its chart" in remark
+    assert said.count("  judged by an earlier check.") == len(check.presets) - 1
+    assert preset(shoot.check().check, "Warm").remarks == found.remarks, "it stays with the result"
 
 
 def test_the_folders_as_they_come_from_the_editors_computer(shoot: Shoot) -> None:

@@ -1,6 +1,6 @@
 # Presets as LUTs
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 for §7.6 items 6 to 10 ([tests](../tests/edit/)), and 2026-12-25 for the rest of §7. §2 by a first round of exports ([journal](../journal/261225-first-real-presets.md)). §3 item 4, §4 and §7 on that day by [tests](../tests/presets/) and by measuring John's five presets. The rest on 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the fit and the comparison ([matching.md](matching.md)), `src/image_roll/presets/`, and `src/image_roll/edit/`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §3 item 8 ([tests](../tests/lut/)), 2026-12-26 for §7.6 items 6 to 10 ([tests](../tests/edit/)), and 2026-12-25 for the rest of §7. §2 by a first round of exports ([journal](../journal/261225-first-real-presets.md)). §3 item 4, §4 and §7 on that day by [tests](../tests/presets/) and by measuring John's five presets. The rest on 2026-12-23 ([tests](../tests/lut/), and the figures in §3, §5 and §6 measured on a Mac). **Supersedes:** none. **Covers:** `src/image_roll/lut/`, but for the fit and the comparison ([matching.md](matching.md)), `src/image_roll/presets/`, and `src/image_roll/edit/`.
 
 > Purpose
 >
@@ -157,7 +157,7 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 | Check | Limit | With a preset | With no preset |
 | --- | --- | --- | --- |
 | **Bend anywhere.** Grain and a quarter turn break up the whole table | 1.0 | refused | refused |
-| **Rows.** The first and the last row of each block of eight lie beside a hard edge. Pixels that move or mix pull them across it | 0.2 | refused | refused |
+| **Rows.** The first and the last row of each block of eight lie beside a hard edge. Pixels that move or mix pull them across it | 0.2 | refused, or left out (item 8) | refused |
 | **Turned over.** Steps side by side and steps down get lighter in opposite directions: a mirror image, or upside down | | refused | refused |
 | **Dark where the chart is light**, along all three axes: half a turn. A true negative looks the same, and the message says so | | refused | refused |
 | **Bend at the seams.** Eight steps of green lie side by side and the ninth starts a new row, which no look knows. The trace is a bend at every eighth step of green and nowhere else | 0.4 | a remark, and the photos judge | refused |
@@ -187,15 +187,20 @@ A file whose name ends in `-2.tif`, such as `image-roll-chart-2.tif`, means the 
 | --- | --- |
 | a crop, Transform or a manual Distortion | refused by its name, with a preset and without |
 | Texture, Clarity, Dehaze, Sharpening, Noise Reduction, Vignetting or Grain | a remark with its name: `image-roll neutral` did not come after the preset |
+| Highlights, Shadows, Whites or Blacks, nothing of the two rows above, and only the rows are over their limit | the preset does without its chart (item 8) |
 | Highlights, Shadows, Whites, Blacks or Remove Chromatic Aberration, and it bends at the seams | a remark with their names. Each photo's own change follows a part of what they do ([matching.md](matching.md) §4.3), and the photos judge |
 | none of these, and it bends at the seams | a remark that no setting explains it: look at Output Sharpening and Watermark in the export |
 | no settings that were applied, for instance because it was exported without all metadata | the general remark, when it bends at the seams |
 
-   John's five charts name settings of the third row only. No chart that was cropped in Lightroom has been tried yet. So the checks of item 4 are as strict for a file that names no crop as for one that says nothing.
+   John's ten charts name settings of the third and fourth row only. No chart that was cropped in Lightroom has been tried yet. So the checks of item 4 are as strict for a file that names no crop as for one that says nothing.
 6. **Two limits of the checks in item 4**, which its scores cannot remove:
    - **A bad chart can get by with a remark.** The chart of John's preset "cool", cropped by 1 pixel at the bottom and enlarged back, does when its file names no crop. The LUT for use was then off by 0.3 (CIEDE2000, median) on the photos' colours and by 2.5 at the 95th percentile, though it was fitted to all photos.
-   - **An honest preset can be refused.** The same chart without any fault scores 0.179 on the rows, and the limit is 0.2. A preset with stronger Highlights and Shadows may go over it. The message then names those settings as a possible cause. The limit is not moved to suit five presets.
+   - **An honest preset can go over the limit.** Of John's ten presets eight score 0.007 to 0.179 on the rows, and two with very strong tone settings 0.38 and 0.42, without any fault. The limit of 0.2 stays, because a crop by a pixel scores 0.21 or more. Item 8 has what becomes of the two.
 7. **What nothing is said about:** a very slight vignette or grain that the file does not name, and a picture that gets darker from top to bottom alone. In the chart that is a change of blue, and a preset may make one. In the chart without a preset such faults show as a change (§4) when they are large enough to see. In the chart with one, the photos have to show them.
+8. **A preset can do without its chart** ([ADR-0052](adr/0052-a-preset-can-do-without-its-chart.md)). That is so when only the rows are over their limit, and the file names Highlights, Shadows, Whites or Blacks and no setting that moves or mixes pixels:
+   - The fit starts from no change, as it does for `no-preset`, so nothing of the chart gets into the LUT. The photos judge it by the same limits.
+   - A remark says so on the Presets page and in the LUT's record.
+   - **A colour that no photo shows is a guess**, and may stay close to the photo without the preset.
 
 ## 4. The chart exported with no preset
 

@@ -162,6 +162,19 @@ def test_a_colour_that_no_photo_shows_follows_the_chart(folders: Folders) -> Non
     assert np.abs(sample(with_none, far) - far).max() < 0.15
 
 
+def test_a_preset_whose_chart_is_left_out_is_fitted_as_if_it_had_none(folders: Folders) -> None:
+    left_out = folders.fit("Deep", PresetChart(None, ("Without its chart.",)))
+    plain = folders.fit("Deep")
+
+    kept = left_out.kept()
+
+    np.testing.assert_array_equal(kept.lut.table, plain.kept().lut.table)
+    assert kept.remarks == ("Without its chart.",), "the record of the LUT says it too"
+    judged = [found.report for _, found in left_out.judge()]
+    assert judged == [found.report for _, found in plain.judge()]
+    assert all(report.passes for report in judged)
+
+
 def test_the_photos_put_right_what_the_chart_has_wrong(folders: Folders) -> None:
     """As with a preset that treats a photo's shadows in another way than the chart's."""
     wrong = PresetChart(Lut(np.clip(Lut.identity(33).table * 0.8, 0, 1).astype(np.float32)), ())

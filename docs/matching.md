@@ -1,6 +1,6 @@
 # Fitting a preset's LUT and judging it
 
-**Status:** active. **Last updated:** 2026-12-25. **Last verified:** 2026-12-25 ([tests](../tests/lut/)), with §2 and §4 measured on 75 pairs of John's photos and Lightroom exports, and §7 on 17. The figures in §5.1 to §5.4 are from 2026-12-23, from public sample photos with the camera's own JPG in Lightroom's place. **Supersedes:** none. **Covers:** `fit.py`, `own_change.py`, `pair.py`, `pairs.py`, `groups.py`, `folder.py`, `exports.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §2 item 1 and §4.1 item 4 ([tests](../tests/lut/), and two of John's presets), and 2026-12-25 for the rest ([tests](../tests/lut/)), with §2 and §4 measured on 75 pairs of John's photos and Lightroom exports, and §7 on 17. The figures in §5.1 to §5.4 are from 2026-12-23, from public sample photos with the camera's own JPG in Lightroom's place. **Supersedes:** none. **Covers:** `fit.py`, `own_change.py`, `pair.py`, `pairs.py`, `groups.py`, `folder.py`, `exports.py`, `matching.py`, `validate.py` and `words.py` in `src/image_roll/lut/`.
 
 > Purpose
 >
@@ -48,7 +48,7 @@ image-roll lut fit <raws> <renders> <exports> --out <luts>
 
 A LUT holds for one preset, one camera, by the make and model in the EXIF, and one render recipe with its engine version ([ADR-0037](adr/0037-one-lut-per-preset-judged-by-the-other-photos.md)).
 
-1. **Where it starts.** With a preset, from the preset's chart. The fit then corrects what the chart gives, so a colour that no photo shows follows the chart. With no preset, from no change.
+1. **Where it starts.** With a preset, from the preset's chart. The fit then corrects what the chart gives, so a colour that no photo shows follows the chart. With no preset, from no change. So does a preset whose chart was spoilt by its own strong tone settings ([presets.md](presets.md) §3 item 8).
 2. **Two files** belong together: `<preset>.<make>-<model>.<recipe>.cube` and the record beside it, with `.json` after the whole name. The record holds:
    - the preset, the camera, the recipe and the engine's version
    - the SHA-256 of the `.cube` file
@@ -149,6 +149,7 @@ Three ways, on 15 photos with each of John's first five presets, in the five gro
 1. **The third way** keeps colours apart that the chart makes one grey. That helped one black and white preset much and the other hardly.
 2. **The three colour presets are relatives**, and they decide the mean.
 3. At 2 and 5, with 4 and 10 for a bad fail, none of the five presets passes on these renders.
+4. **Without the chart** the photos' own colours come out as well. On 2026-12-28 two presets with very strong tone settings were fitted both ways: 1 and 8 of 15 photos did not pass with the chart, and 1 and 7 without. What is lost is the colours that no photo shows: the first preset's LUT changes very vivid colours by 3.8 (CIEDE2000, median) without the chart and by 9.7 with it ([ADR-0052](adr/0052-a-preset-can-do-without-its-chart.md)).
 
 ### 4.2 John's first five presets on the present recipe
 

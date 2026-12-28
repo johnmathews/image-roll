@@ -122,7 +122,7 @@
 
 - A LUT holds for one preset, one camera make and model and one recipe, and a record beside it says which. A photo is judged whole but for the outer 1% and what the export lacks beside it, at about 1,000 pixels on the long side. ([matching.md](../matching.md).) (0034 items 1, 3 and 6)
 
-- Each folder of exports gives one LUT, fitted from the render, with the preset's chart as its start. The photos are dealt into five groups by capture time, and a LUT fitted without a group judges it, so fewer than five scenes are refused. A photo passes at a median CIEDE2000 of 3 and a 95th percentile of 8, and fails badly over 6 or 16. A preset passes when at most one photo in five does not, and none fails badly. A photo that cannot be compared counts as not passing. ([matching.md](../matching.md) §2 and §5.) (0037, in place of 0034 items 2, 4 and 5)
+- Each folder of exports gives one LUT, fitted from the render, with the preset's chart as its start, or no change when the preset's own strong tone settings spoilt the chart. The photos are dealt into five groups by capture time, and a LUT fitted without a group judges it, so fewer than five scenes are refused. A photo passes at a median CIEDE2000 of 3 and a 95th percentile of 8, and fails badly over 6 or 16. A preset passes when at most one photo in five does not, and none fails badly. A photo that cannot be compared counts as not passing. ([matching.md](../matching.md) §2 and §5.) (0037, in place of 0034 items 2, 4 and 5; its item 1 amended by 0052)
 
 - Before the LUT, a photo's exposure and contrast change by a rule that reads two figures of its render. The rule is learned with the LUT, from the same photos, so a photo is judged by a rule that saw nothing of its group. The record beside the `.cube` holds the rule, so the `.cube` alone is not the whole preset. A folder whose fits have fewer than six scenes gets no rule. John's first five presets pass on the present recipe. ([matching.md](../matching.md) §4.3.) (0038, which adds to 0037 item 1)
 
@@ -136,6 +136,6 @@
 
 - image-roll does not copy Lightroom's local effects, and does not set a photo's black and white points or a tone curve by itself. Both were tried and gained too little or did harm. Black and white points and a curve that a person sets are on the preset (0041, 0042), and for one photo they belong to the Edit view (#14). ([matching.md](../matching.md) §4.4.) (0040)
 
-- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0048
+- **In force:** 0031, 0032, 0033, 0035, 0036, 0037, 0038, 0039, 0040, 0041, 0042, 0043, 0044, 0045, 0046, 0048, 0052
 - **In force in part:** 0034
 - **Superseded:** 0024

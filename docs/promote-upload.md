@@ -1,6 +1,6 @@
 # Promote, upload and retention
 
-**Status:** active. **Last updated:** 2026-12-27. **Last verified:** 2026-12-27 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; on the guest the checksum check has met a test Immich (2026-12-26), the sweep has deleted no real photo yet, and §18 has not run on the guest). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`, `src/image_roll/finished/`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-27 ([promote](../tests/promote/), [upload](../tests/upload/) and [retention](../tests/retention/) tests, against a fake immich-go, a fake Immich over local HTTP and one local disk; on the guest the checksum check has met a test Immich (2026-12-26), the sweep has deleted no real photo yet, and §18 ran there on 2026-12-27 with 1,812 files, in 5 s). **Supersedes:** none. **Covers:** `src/image_roll/promote/`, `src/image_roll/upload/`, `src/image_roll/retention/`, `src/image_roll/finished/`.
 
 > Purpose
 >

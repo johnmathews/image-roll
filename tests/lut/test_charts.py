@@ -63,6 +63,11 @@ def unchanged(rgb: Colours) -> NDArray[np.float64]:
     return np.asarray(rgb, dtype=np.float64)
 
 
+def start_of(chart: PresetChart) -> Lut:
+    assert chart.lut is not None, "the chart was not used"
+    return chart.lut
+
+
 def chart_of(
     tmp_path: Path, untouched: Look, preset: Look, choice: ChartChange | None = None
 ) -> PresetChart:
@@ -79,7 +84,7 @@ def chart_of(
 def test_a_presets_chart_is_where_its_lut_starts(tmp_path: Path) -> None:
     chart = chart_of(tmp_path, unchanged, film_look)
 
-    np.testing.assert_allclose(chart.lut.table, lut_of(64).table, atol=2 / 65535)
+    np.testing.assert_allclose(start_of(chart).table, lut_of(64).table, atol=2 / 65535)
     assert chart.remarks == ()
 
 
@@ -105,8 +110,10 @@ def test_the_change_is_taken_out_or_left_in_and_either_is_said(tmp_path: Path) -
 
     grey, level = (32, 32, 32), np.full(3, 32 / 63)
     corrected, plain = charts[ChartChange.CORRECT], charts[ChartChange.AS_IS]
-    np.testing.assert_allclose(corrected.lut.table[grey], film_look(level), atol=0.002)
-    np.testing.assert_allclose(plain.lut.table[grey], film_look(slight_change(level)), atol=1e-4)
+    np.testing.assert_allclose(start_of(corrected).table[grey], film_look(level), atol=0.002)
+    np.testing.assert_allclose(
+        start_of(plain).table[grey], film_look(slight_change(level)), atol=1e-4
+    )
     assert ["taken out of" in each for each in corrected.remarks] == [True]
     assert ["left in" in each for each in plain.remarks] == [True]
 
@@ -142,9 +149,9 @@ def test_a_steep_change_is_taken_out_whole(tmp_path: Path, change: Look) -> None
     chart = chart_of(tmp_path, change, after(change), ChartChange.CORRECT)
 
     colours = np.random.default_rng(2).random((50_000, 3))
-    error = delta_e(sample(chart.lut, change(colours)), film_look(change(colours)))
+    error = delta_e(sample(start_of(chart), change(colours)), film_look(change(colours)))
     assert error.max() < 1
-    greys = chart.lut.table[range(64), range(64), range(64)]
+    greys = start_of(chart).table[range(64), range(64), range(64)]
     assert (np.diff(greys, axis=0) >= 0).all()
     assert re.search(r"0\.0% of all colours were missed, by up to 0\.\d\d", chart.remarks[-1])
 
@@ -251,6 +258,14 @@ def rolled_off(picture: NDArray[np.float64]) -> NDArray[np.float64]:
     return picture * (1.12 - 0.24 * round_it)[..., None]
 
 
+def strong_tones(picture: NDArray[np.float64]) -> NDArray[np.float64]:
+    """The same at the strength of two real presets: the rows score 0.43, and theirs 0.38 and 0.42.
+
+    What lies right beside a pixel counts, so the chart's hard edges show.
+    """
+    return picture * (1.6 - 1.2 * blurred(picture).mean(axis=-1, keepdims=True))
+
+
 REFUSED: dict[str, Distortion] = {
     "crop 1": crop(1, 1, 1, 1),
     "crop 2": crop(2, 2, 2, 2),
@@ -346,9 +361,9 @@ CLEAN = {
 TONES = {**CLEAN, "Highlights2012": "-68", "Shadows2012": "+77", "AutoLateralCA": "1"}
 
 
-def exported_with(
-    tmp_path: Path, settings: dict[str, str], picture: NDArray[np.floating], folder: str = "Look"
-) -> PresetChart:
+def write_with_settings(
+    path: Path, settings: dict[str, str], picture: NDArray[np.floating]
+) -> None:
     """A chart whose file names the settings it was exported with, as the editor writes them."""
     xmp = "".join(f' crs:{name}="{value}"' for name, value in settings.items())
     content = (
@@ -357,16 +372,25 @@ def exported_with(
         f'xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"{xmp}/></rdf:RDF></x:xmpmeta>'
     ).encode()
     pixels = np.rint(np.clip(picture, 0, 1) * 65535).astype(np.uint16)
+    tifffile.imwrite(
+        path,
+        pixels,
+        photometric="rgb",
+        iccprofile=srgb_profile(),
+        metadata=None,
+        extratags=[(700, "B", len(content), content, True)],
+    )
+
+
+def exported_with(
+    tmp_path: Path, settings: dict[str, str], picture: NDArray[np.floating], folder: str = "Look"
+) -> PresetChart:
     for name in (UNTOUCHED, "Look"):
         (tmp_path / name).mkdir()
-        tifffile.imwrite(
-            tmp_path / name / CHART_NAME,
-            pixels if name == folder else chart_pixels(),
-            photometric="rgb",
-            iccprofile=srgb_profile(),
-            metadata=None,
-            extratags=[(700, "B", len(content), content, True)] if name == folder else [],
-        )
+        if name == folder:
+            write_with_settings(tmp_path / name / CHART_NAME, settings, picture)
+        else:
+            export(tmp_path / name / CHART_NAME, chart_pixels())
     return Charts(tmp_path / UNTOUCHED, None).of(tmp_path / "Look")
 
 
@@ -415,10 +439,56 @@ def test_a_chart_without_the_helper_preset_says_which_setting_was_left(tmp_path:
     assert "was exported with Vignetting" in remarks[0]
 
 
+@looks
+def test_a_chart_that_strong_tones_spoilt_is_left_out_and_said(tmp_path: Path, look: Look) -> None:
+    """Two of ten real presets are like that. Their photos are as good as any (ADR-0052)."""
+    chart = exported_with(tmp_path, TONES, strong_tones(look(chart_pixels() / 65535)))
+
+    assert chart.lut is None, "nothing of a chart that may be damaged gets into the LUT"
+    (remark,) = chart.remarks
+    assert "from the photos alone, without its chart" in remark
+    assert "Highlights, Shadows and Remove Chromatic Aberration are so strong" in remark
+    assert "A colour that no photo shows is a guess" in remark
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        CLEAN,
+        CLEAN | {"AutoLateralCA": "1"},
+        TONES | {"GrainAmount": "20"},
+        TONES | {"HasCrop": "True"},
+        TONES | {"AlreadyApplied": "False"},
+    ],
+    ids=["none", "fringes alone", "grain too", "a crop too", "not applied"],
+)
+def test_the_same_chart_is_refused_when_its_file_does_not_put_it_down_to_tones(
+    tmp_path: Path, settings: dict[str, str]
+) -> None:
+    with pytest.raises(ExportError):
+        exported_with(tmp_path, settings, strong_tones(chart_pixels() / 65535))
+
+
+@pytest.mark.parametrize(
+    "distort",
+    [
+        grainy,
+        lambda picture: picture[:, ::-1],
+        lambda picture: picture[::-1],
+        lambda picture: np.rot90(picture),
+        lambda picture: picture[::-1, ::-1],
+    ],
+    ids=["grain", "mirror", "upside down", "quarter turn", "half a turn"],
+)
+def test_strong_tones_excuse_no_other_fault(tmp_path: Path, distort: Distortion) -> None:
+    """The photos were exported the same way, so they are not to be trusted either."""
+    with pytest.raises(ExportError):
+        exported_with(tmp_path, TONES, distort(strong_tones(chart_pixels() / 65535)))
+
+
 def test_a_refusal_says_that_strong_tones_may_be_the_cause(tmp_path: Path) -> None:
-    """The limit on the rows is not far above the strongest real preset."""
     with pytest.raises(ExportError, match="moved or mixed") as refusal:
-        exported_with(tmp_path, TONES, blurred(chart_pixels() / 65535))
+        exported_with(tmp_path, TONES, grainy(chart_pixels() / 65535))
 
     assert "but Highlights, Shadows and Remove Chromatic Aberration" in (refusal.value.hint or "")
 
@@ -516,5 +586,5 @@ def everything(rgb: Colours) -> NDArray[np.float64]:
 def test_a_harsh_look_is_still_a_look(tmp_path: Path, look: Look) -> None:
     chart = distorted(tmp_path, "Look", look(chart_pixels() / 65535))
 
-    np.testing.assert_allclose(chart.lut.table, look(Lut.identity(64).table), atol=0.001)
+    np.testing.assert_allclose(start_of(chart).table, look(Lut.identity(64).table), atol=0.001)
     assert chart.remarks == ()

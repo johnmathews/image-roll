@@ -16,7 +16,7 @@ from image_roll.lut.chart import (
 )
 from image_roll.lut.colour import delta_e
 from image_roll.lut.cube import Lut
-from image_roll.lut.errors import ExportError, LutError, Refusal
+from image_roll.lut.errors import ExportError, LutError, Refusal, StrongTonesError
 from image_roll.lut.matching import CHART_NAME, other_charts
 from image_roll.lut.settings import ChartSettings, listed, settings_of
 
@@ -44,7 +44,9 @@ class ChartChange(StrEnum):
 class PresetChart:
     """What a preset does to the chart, and what is worth saying about it."""
 
-    lut: Lut
+    #: Where the fit starts. ``None`` when the chart cannot be used and the photos can: the fit
+    #: then starts from no change, as it does for the exports with no preset.
+    lut: Lut | None
     remarks: tuple[str, ...]
 
 
@@ -97,7 +99,10 @@ class Charts:
         )
 
     def _corrected(self, folder: Path, untouched: _Untouched) -> PresetChart:
-        lut = read_exported_chart(folder, title=folder.name, with_preset=True)
+        try:
+            lut = read_exported_chart(folder, title=folder.name, with_preset=True)
+        except StrongTonesError as error:
+            return PresetChart(None, (_without_chart(error.tones),))
         remarks = []
         if float(delta_e(untouched.lut.table, lut.table).mean()) < _NO_EFFECT:
             remarks.append(NO_EFFECT)
@@ -113,6 +118,15 @@ class Charts:
         elif untouched.change.visible:
             remarks.append(f"{_changed(untouched.change)}. That is left in this preset's chart.")
         return PresetChart(lut, tuple(remarks))
+
+
+def _without_chart(tones: tuple[str, ...]) -> str:
+    verb = "is" if len(tones) == 1 else "are"
+    return (
+        f"The preset was matched from the photos alone, without its chart. {listed(tones)} {verb} "
+        "so strong that the chart cannot be told from a damaged one. A colour that no photo shows "
+        "is a guess, and may stay close to the photo without the preset."
+    )
 
 
 def _about_place(lut: Lut, settings: ChartSettings | None) -> str | None:
