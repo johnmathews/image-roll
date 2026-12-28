@@ -1,12 +1,12 @@
 # Editing one photo
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-26 ([tests](../tests/edit/), and the measurements in §1.6 and §1.7). **Supersedes:** none. **Covers:** `shape.py`, `reshape.py`, `place.py` and the cuts in `finish.py` in `src/image_roll/edit/`, `edited.py`, `picture.py` and `maker.py` in `src/image_roll/web/`, `frontend/src/lib/shape.ts` and `crop.ts`.
+**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §2 and §3 ([tests](../tests/web/test_edited.py)), 2026-12-26 for the rest ([tests](../tests/edit/), and the measurements in §1.6 and §1.7). **Supersedes:** none. **Covers:** `shape.py`, `reshape.py`, `place.py`, `exposure.py` and the cuts in `finish.py` in `src/image_roll/edit/`, `edited.py`, `picture.py`, `maker.py` and `auto_exposure.py` in `src/image_roll/web/`, `frontend/src/lib/shape.ts` and `crop.ts`.
 
 > Purpose
 >
 > How an edit changes a photo. §1 is its shape: crop, straightening and perspective. The tones
 > are in [presets.md](presets.md) §7.6. §2 is the picture with its edit that the contact sheet,
-> the search, the shot view and the large view show. This document is for an engineer who draws the shape in
+> the search, the shot view and the large view show. §3 is the exposure that the server works out. This document is for an engineer who draws the shape in
 > the browser, makes the picture on the server or changes the maths.
 
 ## 1. The shape
@@ -210,6 +210,9 @@ Files of the preview cache, and never an original:
 | --- | --- | --- |
 | the RAW | its reduced picture and the file beside it ([render.md](render.md) §10.3) | `edited`, then the shape |
 | the JPG or HEIC | its 2048 px preview, turned into sRGB | `edited` where it has tones, then the shape |
+| the RAW, which is not ready, and has no preset | the preview of the JPG or HEIC, or the RAW's own when it is alone | the same: the **quick version** |
+
+The quick version shows an edit at once ([ADR-0054](adr/0054-an-exposure-on-request-and-a-quick-version.md)). It has the camera's look where the exact picture has the RAW's, so the colours differ a little. With a preset there is none: its LUT is fitted to renders, and the plain photo stays until the RAW is ready.
 
 The black and white points start from the ends of the reduced picture, as in the browser. In the cases that hold the browser's drawing ([presets.md](presets.md) §7.6 item 9) the picture is at most 2 of 65,535 from the expected one, before it becomes a JPEG. A turned photo is a little sharper than on screen (§1.6).
 
@@ -220,7 +223,7 @@ The black and white points start from the ends of the reduced picture, as in the
 10_cull/previews/edited-v1/<roll>/<sha256 the edit belongs to>.<key>.preview.jpg
 ```
 
-1. **The key** is a hash of all the picture depends on: the document, the source file's time and size, what was measured with the RAW, the look, the LUT and the photo's own change. The address has it too, so an old picture is never shown for a new edit.
+1. **The key** is a hash of all the picture depends on: the document, the source file's time and size, what was measured with the RAW, the look, the LUT and the photo's own change. The address has it too, so an old picture is never shown for a new edit. A quick version has a key of its own, so it is never taken for the exact picture.
 2. **Size.** With the sizes and JPEG qualities of the plain previews they take as much room as those: 270 to 380 KB a photo in the measurements of §2.4, on made-up pictures. The reduced RAW beside them has 16.8 MB.
 3. **What removes them:** a new picture of the photo, the removal of the edit, the close, `remove-roll`, and the sweep when it retires the roll. One that was being made meanwhile is checked again once it is written, and goes too. What a killed server left half written goes with the photo's next picture.
 
@@ -228,7 +231,7 @@ The black and white points start from the ends of the reduced picture, as in the
 
 1. **Right after a save or an undo,** and else when a page first asks: after a new look of a preset, a new LUT, or a RAW that got ready.
 2. **One at a time,** on one thread of the web app. The large size that somebody asked for comes first, then the thumbnails of the contact sheet, then those of a search, then the pictures nobody has asked for yet. Of each kind, what was asked for last comes first, so the tiles in view come before those that were scrolled past. After 60 seconds without a new request a picture goes behind them all. Both sizes are made together. A second edit of a photo takes the place of one that still waits.
-3. **A request waits for 2.5 seconds at most,** and holds no worker thread meanwhile, so saves, decisions and the other pictures go on. One for a thumbnail that will not be there by then, by what the last pictures took, is told so at once. It would keep one of the browser's six connections in vain, and the page would come round later to the tiles that are there. The page asks again ([api.md](api.md) §4.5.1 item 6).
+3. **A request waits for 2.5 seconds at most,** and holds no worker thread meanwhile, so saves, decisions and the other pictures go on. One for a thumbnail that will not be there by then, by what the last pictures took, is told so at once. Quick versions are timed apart, because they take a tenth of the time. It would keep one of the browser's six connections in vain, and the page would come round later to the tiles that are there. The page asks again ([api.md](api.md) §4.5.1 item 6).
 4. **Damage** is remembered until the file changes. The time and size of each source file are in the key, those of the JPG's preview beside a RAW included. The LUT's are compared apart, because the key has the checksum it should have.
 5. **An error of a disk is never taken for damage.** It can pass, so the picture is tried again after a minute.
 6. **No link is followed** to write, serve or remove a picture. The picture is then `not_made`, and the log names the link.
@@ -241,6 +244,7 @@ On an Apple laptop, with a LUT of 33 nodes and a reduced RAW of 2048 by 1365 pix
 | --- | --- |
 | one picture with tones | 0.4 s |
 | one that is turned too | 1.0 to 1.3 s |
+| a quick version, both sizes, from its save on (2026-12-28, beside other work) | about 0.1 s, 0.35 s at most |
 | memory of a web app that had just started | from 89 to 324 MB, for a square photo from 88 to 344 MB |
 | memory of one that had served a sheet of 900 shots | from 458 to 649 MB, with 100 requests waiting |
 | the sheet of 900 shots: with no edit, with 100 | 44 ms, 56 ms |
@@ -256,3 +260,15 @@ On an Apple laptop, with a LUT of 33 nodes and a reduced RAW of 2048 by 1365 pix
 
    The 443 s are from a run before thumbnails were refused at once. The plain photo stands in for each tile until then.
 2. **Memory.** The web app has no limit of its own. A picture takes 190 to 255 MB. The largest figure above, 649 MB, beside a render that may take 2200 of the server's 4096 MB, leaves over 1200 MB for the rest, so there is no process of its own for it. Whether Linux gets all of it back after a picture was not measured.
+
+## 3. The exposure that the server works out
+
+`exposure_for` in `exposure.py` gives a photo that is obviously too dark or too bright an exposure, when a person asks for it ([api.md](api.md) §4.24, [ADR-0054](adr/0054-an-exposure-on-request-and-a-quick-version.md)). It reads the preview of the JPG or HEIC, or the RAW's own when it is alone, in sRGB and at 512 px, without the edit.
+
+1. **How bright the photo is:** the mean of its light in stops, `log2(light + 2⁻⁹)`. Its darkest and lightest 5% count as the tones beside them.
+2. **What it wants:** three quarters of the way to middle grey, 18% of the light.
+3. **How far it goes up:** 3 stops at most, and only until 8% of the photo is plain white. A colour counts by its lightest channel.
+4. **How far it goes down:** 2 stops at most.
+5. **Under 0.35 stops either way** the photo is fine, and the answer is 0.
+
+The limits come from a trial on 892 photos of one roll on 2026-12-28. A black photo gets 3 stops, and a white one goes down 1.9.

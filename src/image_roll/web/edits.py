@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from image_roll.analysis.preview import ProxySize, cache_path
 from image_roll.catalogue.edit import (
     NO_EDIT,
     Edit,
@@ -91,6 +92,20 @@ def _read_reduced(
     stands for both."""
     size, measured = size_of(path), measured_with(path, camera)
     return None if size is None or measured is None else (size, measured)
+
+
+def preview_of(
+    settings: Settings, roll: str, found: Originals
+) -> tuple[Path, tuple[int, int]] | None:
+    """The cached preview that shows the shot, with what stands for its content: that of its JPG or
+    HEIC, or else the RAW's own. ``None`` when neither is there."""
+    for file in (found.rendered, found.raw):
+        if file is not None:
+            path = cache_path(settings, roll, file.sha256, ProxySize.PREVIEW)
+            stamp = stamp_of(path)
+            if stamp is not None:
+                return path, stamp
+    return None
 
 
 def frame_of_shot(

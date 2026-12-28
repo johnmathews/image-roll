@@ -84,6 +84,7 @@ from image_roll.search.docs import (
 from image_roll.web import edits, payloads, review
 from image_roll.web.account import install_account
 from image_roll.web.auth import login_from
+from image_roll.web.auto_exposure import auto_exposure, set_auto_exposure
 from image_roll.web.edited import EditedPictures
 from image_roll.web.errors import (
     INVALID_REQUEST,
@@ -262,6 +263,23 @@ class AskBody(_Body):
 
 #: A search query, as the panel sends it.
 type _SearchQuery = Annotated[str, Query(max_length=shots.MAX_QUERY)]
+
+
+def _split(value: object) -> object:
+    """``1,2,3`` in an address as its parts."""
+    return (
+        [part for each in value for part in str(each).split(",")]
+        if isinstance(value, list)
+        else value
+    )
+
+
+#: The shots that a question is about: ``?shots=1,2,3``.
+type _ShotIds = Annotated[
+    list[Annotated[int, Field(ge=1, le=_MAX_ID)]],
+    BeforeValidator(_split),
+    Query(min_length=1, max_length=MAX_BATCH),
+]
 #: The key in the address of a photo with its edit.
 type _EditKey = Annotated[str, Query(pattern="^[0-9a-f]{16}$")]
 
@@ -496,26 +514,56 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             shot = catalogue.get_shot(shot_id)
             with writing:
                 answer = edits.save(settings, catalogue, shot, edit, body.version)
-            # Beside the lock: the next save need not wait for a look at the disk.
-            return {**answer, "edited_pictures": pictures.after_a_change(catalogue, shot)}
+            return {**answer, "edited_pictures": pictures_after(catalogue, shot)}
+
+    def pictures_after(catalogue: Catalogue, shot: Shot) -> Json | None:
+        """The shot's pictures once its edit was saved or put back. Both they and its RAW file are
+        prepared. A save calls it beside the lock: the next one need not wait for the disk."""
+        ahead.wake_for_edit(settings, catalogue, shot.id)
+        return pictures.after_a_change(catalogue, shot)
+
+    @app.post("/api/shots/{shot_id}/edit/auto-exposure", dependencies=json_only)
+    def post_auto_exposure(shot_id: ShotId, body: EmptyBody) -> Json:
+        with open_catalogue() as catalogue:
+            shot = catalogue.get_shot(shot_id)
+            answer = set_auto_exposure(settings, catalogue, shot, writing)
+            return {**answer, "edited_pictures": pictures_after(catalogue, shot)}
+
+    @app.get("/api/shots/{shot_id}/auto-exposure")
+    def get_auto_exposure(shot_id: ShotId) -> Json:
+        with open_catalogue() as catalogue:
+            return {"exposure": auto_exposure(settings, catalogue, catalogue.get_shot(shot_id))}
+
+    def shots_in(
+        catalogue: Catalogue, roll: Roll, shot_ids: Sequence[int], what: str
+    ) -> list[Shot]:
+        """These shots, each once. Refuses one of another roll."""
+        shots = [catalogue.get_shot(shot_id) for shot_id in dict.fromkeys(shot_ids)]
+        for shot in shots:
+            if shot.roll_id != roll.id:
+                other = catalogue.get_roll_by_id(shot.roll_id)
+                raise ApiError(
+                    422,
+                    INVALID_REQUEST,
+                    f"{what}: shot {shot.id} ({shot.key}) belongs to roll {other.name!r}, and "
+                    f"this request is for roll {roll.name!r}. Nothing was changed.",
+                    hint="One request is about shots of one roll. Send the shots of each roll to "
+                    "that roll's own path.",
+                )
+        return shots
+
+    @app.get("/api/rolls/{name}/edited-pictures")
+    def get_edited_pictures(name: str, shots: _ShotIds) -> Json:
+        with open_catalogue() as catalogue:
+            roll = catalogue.get_roll(name)
+            asked = shots_in(catalogue, roll, shots, "Couldn't look up the edited photos")
+            return pictures.of_question(catalogue, roll, asked)
 
     @app.put("/api/rolls/{name}/decisions", dependencies=json_only)
     def set_decisions(name: str, body: DecisionsBody) -> Json:
         with writing, open_catalogue() as catalogue:
             roll = catalogue.get_roll(name)
-            shots = [catalogue.get_shot(shot_id) for shot_id in dict.fromkeys(body.shot_ids)]
-            for shot in shots:
-                if shot.roll_id != roll.id:
-                    other = catalogue.get_roll_by_id(shot.roll_id)
-                    raise ApiError(
-                        422,
-                        INVALID_REQUEST,
-                        f"Couldn't set the decisions: shot {shot.id} ({shot.key}) belongs to "
-                        f"roll {other.name!r}, and this request is for roll {roll.name!r}. "
-                        "Nothing was changed.",
-                        hint="One request changes shots of one roll. Send the shots of each "
-                        "roll to that roll's own path.",
-                    )
+            shots = shots_in(catalogue, roll, body.shot_ids, "Couldn't set the decisions")
             return decided(catalogue, roll, shots, body.decision)
 
     @app.post("/api/rolls/{name}/undo", dependencies=json_only)
@@ -527,7 +575,7 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             answer = undone.as_json()
             if undone.edit_of is not None:
                 shot = catalogue.get_shot(undone.edit_of)
-                answer["edit"]["edited_pictures"] = pictures.after_a_change(catalogue, shot)
+                answer["edit"]["edited_pictures"] = pictures_after(catalogue, shot)
             return {
                 "roll": roll.name,
                 **answer,
