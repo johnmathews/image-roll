@@ -36,6 +36,7 @@ A camera set to 16:9 or 1:1 cuts its JPG, and the RAW file keeps the rest of the
 - The crop has the focus as crop mode opens, and gets it back after a press elsewhere (EditView, Where the keys go). Tab goes through the eight handles.
 - The arrows move the crop, or the handle in focus, by 1% of the photo, and with ⇧ by 5%.
 - The crop is a group named with its size: "Crop, 5410 × 4057". A handle is a button: "Bottom right corner of the crop". The new size is said once the keys rest.
+- **⌘Z or Z takes back one step,** and ⇧⌘Z or ⇧Z puts it back: a move, a turn, a ratio or a straighten. A drag, or a quick run of one key, is one step. The crop shows the change, so nothing is said until no step is left: "Nothing to undo in this crop." or "Nothing to redo in this crop."
 - **Focus:** a solid 2px `focus` ring, 2px outside a handle, and inside the crop's own edge, where the photo's edge can't hide it.
 
 ## Never

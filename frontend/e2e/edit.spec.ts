@@ -631,7 +631,7 @@ test.describe('at 1280px', () => {
     await expect(page.getByRole('group', { name: /^Crop/ })).toBeVisible()
 
     await palette('Reset edits')
-    await palette('Undo last change')
+    await palette('Undo')
     await expect(unsaved(page)).toHaveText('2 changes not saved')
   })
 

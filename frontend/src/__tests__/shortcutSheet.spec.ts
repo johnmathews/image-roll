@@ -81,7 +81,7 @@ describe('the shortcut sheet', () => {
       'Define preset',
       'App',
     ])
-    expect(rows()).toHaveLength(67)
+    expect(rows()).toHaveLength(70)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The toast about a preset's look that was left unsaved (components/Toast/README.md), on
- * whichever screen the reader went to: each places this above its ShortcutBar. Undo and Z go back
+ * whichever screen the reader went to: each places this above its ShortcutBar. Undo and ⌘Z go back
  * to the look. On the Presets page Z does so after the toast has gone too, for nothing else there
  * takes Z.
  *
@@ -12,7 +12,8 @@
  * be anywhere by then, so no key opens the edits: Z stays what it is on that screen.
  *
  * In the view that defines a preset the toast also says what a press took away. Z does what the
- * toast on screen offers, and with none it takes back the last change, one at a time.
+ * toast on screen offers, and with none it takes back the last change, one at a time. ⇧Z brings that
+ * back, and either says so when nothing is left.
  */
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -48,10 +49,14 @@ function goBack(): void {
 /** What Undo and Z do now, or null when there is nothing to take back. */
 const undo = computed(() => {
   if (editLeft.value !== null) return () => void sheet.undo()
+  // The words of a step can stand over that toast: ⌘Z then stays with the preset on screen.
   if (sliders.stepToast !== null) return sliders.stepBack
   if (sliders.toast !== null || (props.always && sliders.canUndo)) return goBack
-  return sliders.canStepBack ? sliders.stepBack : null
+  return sliders.canStepBack || defining.value ? sliders.stepBack : null
 })
+/** There alone is there a look on screen that a redo can change. */
+const defining = computed(() => route.name === 'define')
+const redo = computed(() => (defining.value ? sliders.stepForward : null))
 
 function run(pressed: boolean): void {
   const steps = undo.value === sliders.stepBack
@@ -61,19 +66,23 @@ function run(pressed: boolean): void {
 }
 
 // One toast at a time: a decision on the sheet is the newer one, and Z is its again.
-watch(
-  () => sheet.toast,
-  (newer) => {
-    if (newer !== null && sliders.toast !== null) sliders.giveWay()
-  },
-)
+watch([() => sheet.toast, () => sheet.quietPresses], ([newer, presses], [, before]) => {
+  if ((newer !== null || presses !== before) && sliders.toast !== null) sliders.giveWay()
+})
 
 /** Heard before the screen's own keys: on the sheet Z undoes a decision. */
 function onKeydown(event: KeyboardEvent): void {
-  if (goPending.value || undo.value === null) return
-  if (resolve({ z: undo.value }, event) === null) return
+  if (goPending.value) return
+  const act = resolve(
+    {
+      ...(undo.value === null ? {} : { z: () => run(false) }),
+      ...(redo.value === null ? {} : { 'shift+z': redo.value }),
+    },
+    event,
+  )
+  if (act === null) return
   event.preventDefault()
-  run(false)
+  act(event)
 }
 onMounted(() => window.addEventListener('keydown', onKeydown, true))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown, true))

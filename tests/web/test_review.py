@@ -1,4 +1,4 @@
-"""``review.set_decisions`` and ``review.undo``: a change and its record are saved together."""
+"""``review.set_decisions``, ``undo`` and ``redo``: a change and its record are saved together."""
 
 from __future__ import annotations
 
@@ -34,11 +34,11 @@ def test_a_batch_whose_action_record_fails_changes_no_decision(dataset: Settings
         shots = [catalogue.get_shot(first), catalogue.get_shot(second)]
         with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
             review.set_decisions(catalogue, roll, shots, Decision.KEEP)
-        undoable = review.undoable(catalogue, roll)
+        steps = review.steps(catalogue, roll)
 
     assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
     assert events(dataset) == before
-    assert undoable == 0
+    assert steps == {"undoable": 0, "redoable": 0}
 
 
 def test_an_undo_whose_record_fails_restores_no_decision(dataset: Settings) -> None:
@@ -54,9 +54,29 @@ def test_an_undo_whose_record_fails_restores_no_decision(dataset: Settings) -> N
     with Catalogue.open(dataset.catalogue_db) as catalogue:
         with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
             review.undo(catalogue, roll)
-        undoable = review.undoable(catalogue, roll)
+        steps = review.steps(catalogue, roll)
 
     assert decisions(dataset)[first] is Decision.KEEP
     assert decisions(dataset)[second] is Decision.KEEP
     assert events(dataset) == before
-    assert undoable == 1
+    assert steps == {"undoable": 1, "redoable": 0}
+
+
+def test_a_redo_whose_record_fails_changes_no_decision(dataset: Settings) -> None:
+    roll = roll_of(dataset)
+    first, second = stills(dataset, 2)
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        shots = [catalogue.get_shot(first), catalogue.get_shot(second)]
+        review.set_decisions(catalogue, roll, shots, Decision.KEEP)
+        review.undo(catalogue, roll)
+    fail_event(dataset, review.DECISION_ACTION)
+    before = events(dataset)
+
+    with Catalogue.open(dataset.catalogue_db) as catalogue:
+        with pytest.raises(sqlite3.IntegrityError, match="forced failure"):
+            review.redo(catalogue, roll)
+        steps = review.steps(catalogue, roll)
+
+    assert set(decisions(dataset).values()) == {Decision.UNDECIDED}
+    assert events(dataset) == before
+    assert steps == {"undoable": 0, "redoable": 1}

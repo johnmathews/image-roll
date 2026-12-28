@@ -267,6 +267,7 @@ useShortcuts({
   u: clear,
   x: clear,
   z: taking(() => void sheet.undo()),
+  'shift+z': taking(() => void sheet.redo()),
   ...starKeys(taking, (stars) => sheet.rateAndMove(stars)),
   e: taking(() => (sheet.large ? sheet.closeLarge() : sheet.openLarge())),
   [LAYER_KEYS.objects]: showing('objects'),
@@ -503,6 +504,7 @@ watch(
     v-if="!edit.notSaved"
     :toast="sheet.toast"
     @undo="sheet.undo()"
+    @redo="sheet.redo()"
     @dismiss="sheet.dismissToast($event)"
   />
   <SlidersToast />

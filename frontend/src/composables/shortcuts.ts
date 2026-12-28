@@ -1,11 +1,12 @@
 /**
  * The keyboard, handled once per screen. A screen names its keys and what each does. Nothing
  * runs while the reviewer types in a field, while the command palette, the search panel or the
- * shortcut sheet is open, or with ⌘, Ctrl or Alt held, so the browser's own shortcuts keep working. Shift is let through: a letter
- * pressed with it is a key of its own, `shift+e` (⇧E, Edit) beside `e` (E, the large view).
+ * shortcut sheet is open, or with ⌘, Ctrl or Alt held, so the browser's own shortcuts keep working.
+ * ⌘Z and ⇧⌘Z are the app's: they are `z` and `shift+z`, as Z and ⇧Z are. Shift is let through: a
+ * letter pressed with it is a key of its own, `shift+e` (⇧E, Edit) beside `e` (E, the large view).
  *
  * A held key repeats for movement only. Every other key acts once per press: a held Z would
- * undo every action, and nothing brings an undone action back.
+ * undo every action.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -100,7 +101,14 @@ export function keyName(event: KeyboardEvent): string {
   return event.shiftKey && /^[a-z]$/.test(key) ? `shift+${key}` : key
 }
 
-/** Finds what a key press runs, or nothing when the press belongs to someone else. */
+/** ⌘Z and ⇧⌘Z on a Mac, Ctrl+Z and Ctrl+⇧+Z elsewhere: undo and redo. */
+const isHistoryKey = (event: KeyboardEvent): boolean =>
+  (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'z'
+
+/**
+ * Finds what a key press runs, or nothing when the press belongs to someone else. The repeats of a
+ * held ⌘Z are taken from the browser, which has a use of its own for it, and do nothing.
+ */
 export function resolve(
   keys: KeyMap,
   event: KeyboardEvent,
@@ -108,9 +116,11 @@ export function resolve(
   if (event.defaultPrevented || paletteOpen.value || sheetOpen.value || searchOpen.value) {
     return null
   }
-  if (event.metaKey || event.ctrlKey || event.altKey) return null
+  const history = isHistoryKey(event)
+  if (!history && (event.metaKey || event.ctrlKey || event.altKey)) return null
   if (isTyping(event)) return null
   const key = keyName(event)
+  if (history && event.repeat && keys[key]) return () => event.preventDefault()
   if (event.repeat && !MOVES.has(key)) return null
   return keys[key] ?? null
 }

@@ -10,6 +10,7 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - A command is a verb and its object: "Keep shot", "Approve roll", "Switch to light theme".
 - **Under Shot:** "Keep shot" with P, "Clear keep" with U, which puts a kept shot back to undecided, "View full screen" with E, which opens the LargeView (on a phone the one way into it), "Edit shot" with ⇧E, "Turn photo" with R, which "rotate" finds too, and "Auto exposure" with A. "Keep shot" and "Clear keep" move focus to the next shot, as P and U do.
 - **In the LargeView**, under Shot: "Leave full screen" with Esc in place of "View full screen", and "Next shot" and "Previous shot" as on the shot detail view. "Open shot" and "Back to contact sheet" are absent there.
+- **Under Roll**, first: "Undo" with ⌘Z, and "Redo" with ⇧⌘Z while there is something to put back (mockup `261228-undo-and-redo`).
 - **One command acts on many shots at once**, under Roll: "Keep picks" keeps every suggested pick that is not kept yet. It is one action: the Toast says "Kept 3 shots." and one Undo reverses all of it. With nothing left to do it is absent. No command acts on the suggested skips: a shot that is not kept needs no decision.
 - **Under Go to:** "Roll list" with G then R, "Open profile" with G then P and "Open settings" with G then S (each absent on its own page), then every roll but the one on screen.
 - **Under Help**, last: "Keyboard shortcuts" with `?`, which closes the palette and opens the ShortcutSheet. "short", "keys" and "help" find it. On a phone (a window under 640px with a touch screen and no fine pointer) the row and its heading are absent: a phone has no keys.
@@ -24,8 +25,8 @@ Every action and every roll, reached from the keyboard with ⌘K.
 - **Typing:** the list narrows to rows that match. The first match is highlighted.
 - **Nothing matches:** one line in `body`: "No command or roll matches “aprove”."
 - **Edit shot** closes the palette and opens the EditView. On a video it is absent, and so are Turn photo and Auto exposure.
-- **In the EditView**, under a heading of its own, "Edit": "Save edits" with ⏎, "Auto exposure" with A, "Crop photo" with R (in crop mode "Turn photo" with R in place of both), "Show original" with `\`, "Show clipping" with C, "Reset edits" with ⇧R and "Cancel" with Esc. The commands on a shot are absent there.
-- **On an approved roll:** Keep shot, Clear keep, Edit shot, Turn photo, Auto exposure and Approve roll are absent.
+- **In the EditView**, under a heading of its own, "Edit": "Save edits" with ⏎, "Auto exposure" with A, "Crop photo" with R (in crop mode "Turn photo" with R in place of both), "Show original" with `\`, "Show clipping" with C, "Undo" with ⌘Z and "Redo" with ⇧⌘Z while there is a change to take back or put back, "Reset edits" with ⇧R and "Cancel" with Esc. The commands on a shot are absent there.
+- **On an approved roll:** Keep shot, Clear keep, Edit shot, Turn photo, Auto exposure, Undo, Redo and Approve roll are absent.
 - **Approve roll** from the palette focuses Cancel, the safe answer; ⇧A focuses "Approve 17 shots", so a second ⏎ approves. The keep-nothing step focuses Cancel either way (brand design call 71).
 - **On a server that asks for a login:** "Log out" is listed under Login. It ends the session and shows the LoginScreen. A server with no login has no Login section.
 

@@ -196,6 +196,8 @@ export interface SetAside {
 export interface RollHead extends RollSummary {
   /** The number of actions, decisions and edits together, that an undo can still reverse. */
   undoable: number
+  /** The number of undone actions that a redo can bring back. */
+  redoable?: number
   /** The keepers whose edit can't become a finished photo as things are. Null past review. */
   cannot_be_finished?: CannotBeFinished[] | null
 }
@@ -424,6 +426,7 @@ export interface EditResult {
   /** As on the shot. */
   edited_pictures?: EditedPictures | null
   undoable: number
+  redoable?: number
 }
 
 /** `GET /api/shots/{id}/auto-exposure` (§4.24). */
@@ -556,18 +559,21 @@ export interface DecisionResult {
   unchanged: number[]
   counts: Counts
   undoable: number
+  redoable?: number
 }
 
-/** `POST /api/rolls/{name}/undo` (§4.7). */
+/** `POST /api/rolls/{name}/undo` and `POST /api/rolls/{name}/redo` (§4.7). */
 export interface UndoResult {
   roll: string
+  /** The action that was undone, or the new one that a redo made. */
   action: string
-  /** Empty when the undo took back an edit. */
+  /** Empty when it was an edit. */
   restored: DecisionChange[]
   /** The shot whose edit was put back, and whether it has one now. Null for a decision. */
   edit?: { shot_id: number; edited: boolean; edited_pictures?: EditedPictures | null } | null
   counts: Counts
   undoable: number
+  redoable?: number
 }
 
 /** `POST /api/rolls/{name}/approve` (§4.9). */

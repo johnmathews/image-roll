@@ -59,7 +59,7 @@ A keep the server refused, or a keep it would not clear, is the one failure that
 - The shot's ShotTile says the same in its caption, "Keep wasn’t saved".
 - **A refused turn or exposure** sits in the same place under the same rules. The photo goes back to what is saved. Only a later turn settles a turn, and only a later exposure an exposure.
 - While one shows, ApproveRoll is off. An approval would act on a decision the reviewer did not mean.
-- A failed undo sits in the same place with "Retry undo" and "Dismiss message".
+- A failed undo or redo sits in the same place with "Retry undo" or "Retry redo", and "Dismiss message".
 
 ## Never
 

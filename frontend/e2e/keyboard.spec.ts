@@ -157,7 +157,7 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   await expect(page.locator('[data-part="toast"]')).toContainText(
     `Undone. ${second.name} is kept again.`,
   )
-  await expect(page.locator('[data-part="toast"]').getByRole('button')).toHaveCount(0)
+  await expect(page.locator('[data-part="toast"]').getByRole('button')).toHaveText(/^Redo/)
 
   await page.keyboard.press('z')
   await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Undecided')
@@ -270,8 +270,8 @@ test('P moves across a group boundary, and P on a kept shot moves on with no toa
   expect(await focusedId(page)).toBe(next.id)
   await page.keyboard.press('u') // undecided already: nothing changes, focus moves on
   expect(await focusedId(page)).toBe(roll.groups[1]!.shots[1]?.id ?? roll.groups[2]!.shots[0]!.id)
-  // No new toast: the one from the keep still names its shot.
-  await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${group.at(-1)!.name}.`)
+  // No new toast, and the one from the keep goes: its Undo would take back these presses first.
+  await expect(page.locator('[data-part="toast"]')).toHaveCount(0)
   expect(writes).toEqual([])
 })
 

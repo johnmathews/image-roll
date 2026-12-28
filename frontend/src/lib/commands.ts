@@ -40,6 +40,7 @@ export interface EditCommands {
   original: () => void
   clipping: () => void
   undo: (() => void) | null
+  redo: (() => void) | null
   reset: (() => void) | null
   cancel: () => void
 }
@@ -58,6 +59,8 @@ export interface CommandContext {
   canPrevious: boolean
   /** True while the roll on screen takes decisions. */
   reviewable: boolean
+  /** True when an undone action can come back. */
+  canRedo: boolean
   /** True when the focused shot can be edited now: no video, and nobody is approving the roll. */
   canEdit: boolean
   /** What the Edit view does, while it is on screen. Its commands take the shot's place. */
@@ -91,6 +94,7 @@ export interface CommandContext {
     previous: () => void
     back: () => void
     undo: () => void
+    redo: () => void
     keepPicks: () => void
     approve: () => void
     goTo: (roll: string) => void
@@ -221,7 +225,8 @@ export function buildCommands(context: CommandContext): CommandSection[] {
 
   const edit: Command[] = []
   if (context.editing !== null) {
-    const { save, auto, crop, turn, original, clipping, undo, reset, cancel } = context.editing
+    const { save, auto, crop, turn, original, clipping, undo, redo, reset, cancel } =
+      context.editing
     edit.push({ id: 'edit-save', label: copy.edit.save, keys: keyOf('editSave'), run: save })
     if (auto !== null) {
       const label = copy.actions.autoExposure
@@ -254,8 +259,12 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       },
     )
     if (undo !== null) {
-      const label = copy.edit.actions.undo
+      const label = copy.actions.undo
       edit.push({ id: 'edit-undo', label, keys: keyOf('editUndo'), run: undo })
+    }
+    if (redo !== null) {
+      const label = copy.actions.redo
+      edit.push({ id: 'edit-redo', label, keys: keyOf('editRedo'), run: redo })
     }
     if (reset !== null) {
       edit.push({ id: 'edit-reset', label: copy.edit.reset, keys: keyOf('editReset'), run: reset })
@@ -270,7 +279,10 @@ export function buildCommands(context: CommandContext): CommandSection[] {
 
   const roll: Command[] = []
   if (reviewable) {
-    roll.push({ id: 'undo', label: copy.actions.undoLast, keys: keyOf('undo'), run: actions.undo })
+    roll.push({ id: 'undo', label: copy.actions.undo, keys: keyOf('undo'), run: actions.undo })
+    if (context.canRedo) {
+      roll.push({ id: 'redo', label: copy.actions.redo, keys: keyOf('redo'), run: actions.redo })
+    }
     if (context.picksToKeep > 0) {
       roll.push({ id: 'keep-picks', label: copy.actions.keepPicks, run: actions.keepPicks })
     }

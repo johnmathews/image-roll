@@ -56,8 +56,10 @@ interface Standing {
   typed: Typed
 }
 interface Step extends Standing {
-  /** The edit as crop mode began, for a step that was made in it. */
+  /** For a step that was made in crop mode, the edit that Esc went back to then. */
   crop: EditDocument | null
+  /** Reset edits in crop mode: it stays a step of its own when the visit ends. */
+  reset?: true
 }
 /** The changes of a photo, whether it is open or not. */
 interface Unsaved extends Standing {
@@ -103,8 +105,14 @@ export const useEditStore = defineStore('edit', () => {
   const typed = shallowRef<Typed>(NO_TYPED)
 
   const past = shallowRef<readonly Step[]>([])
+  /** What was undone, for a redo. A new change ends it. */
+  const ahead = shallowRef<readonly Step[]>([])
   /** A figure for A is on its way. */
   let exposing = false
+  /** Counts the presses of A, and an undo that takes one back before its figure has come. */
+  let asked = 0
+  /** The edit as A was pressed: another one on screen means that something was changed since. */
+  let askedOn: EditDocument | null = null
   let last: { kind: ChangeKind | 'preset'; at: number } | null = null
   /** What a change did, said in the view. */
   const toast = shallowRef<Toast | null>(null)
@@ -128,6 +136,8 @@ export const useEditStore = defineStore('edit', () => {
   let visit = 0
   /** The edit as crop mode began, or null outside it. */
   const beforeCrop = shallowRef<EditDocument | null>(null)
+  /** How everything stood then, steps too. Reset edits moves the one above and not this. */
+  let cropFrom: (Standing & { past: readonly Step[]; ahead: readonly Step[] }) | null = null
 
   /** What the server last said of the RAW file. Null before its first answer. */
   const raw = shallowRef<RawFile | null>(null)
@@ -155,10 +165,11 @@ export const useEditStore = defineStore('edit', () => {
   )
   const edited = computed(() => isEdited(document.value))
   const cropping = computed(() => beforeCrop.value !== null)
-  /** In crop mode a step back is what its toast offers, and there is none without one. */
-  const canStepBack = computed(
-    () => past.value.length > 0 && (!cropping.value || toast.value?.undo === true),
-  )
+  /** In crop mode the steps are the crop's own: the edits before it are not in view. */
+  const isNext = (one: Step | undefined): boolean =>
+    one !== undefined && (!cropping.value || one.crop !== null)
+  const canStepBack = computed(() => isNext(past.value.at(-1)))
+  const canStepForward = computed(() => isNext(ahead.value.at(-1)))
   /** Something would be lost if the tab closed now, here or on its way from another photo. */
   const unsaved = computed(
     () => changes.value > 0 || sends.value.size > 0 || waiting.value.size > 0,
@@ -331,6 +342,8 @@ export const useEditStore = defineStore('edit', () => {
   function forgetSteps(): void {
     exposing = false
     past.value = []
+    ahead.value = []
+    cropFrom = null
     last = null
     toast.value = null
   }
@@ -345,11 +358,12 @@ export const useEditStore = defineStore('edit', () => {
   })
   function addStep(one: Step): void {
     past.value = [...past.value, one].slice(-MOST_STEPS)
+    ahead.value = []
   }
 
   /**
-   * Something moved. In crop mode the whole visit is one step back, which `applyCrop` makes. A
-   * tone that brings another file says so, for the camera's look goes or comes with it.
+   * Something moved. In crop mode each move is a step too, and the end of the visit makes one of
+   * them all. A tone that brings another file says so, for the camera's look goes or comes with it.
    */
   function change(
     now: Partial<EditDocument>,
@@ -365,18 +379,15 @@ export const useEditStore = defineStore('edit', () => {
       return
     }
     const from = wants.value
-    let goesOn = false
-    if (!cropping.value) {
-      const at = Date.now()
-      goesOn =
-        last !== null &&
-        last.kind === kind &&
-        kind !== 'press' &&
-        kind !== 'preset' &&
-        (kind === 'drag' || at - last.at < RUN_MS)
-      if (!goesOn) addStep(step())
-      last = { kind, at }
-    }
+    const at = Date.now()
+    const goesOn =
+      last !== null &&
+      last.kind === kind &&
+      kind !== 'press' &&
+      kind !== 'preset' &&
+      (kind === 'drag' || at - last.at < RUN_MS)
+    if (!goesOn) addStep(step())
+    last = { kind, at }
     document.value = next
     typed.value = itsTyped
     // What the toast offers back is the last step, so it goes with the next one.
@@ -399,11 +410,16 @@ export const useEditStore = defineStore('edit', () => {
     if (shotId === null || !takesTones() || exposing) return null
     const mine = visit
     const before = document.value.exposure
+    const mineIs = (asked += 1)
+    askedOn = document.value
+    // The change it offers to take back is no longer the last thing pressed.
+    toast.value = null
     exposing = true
     autoError.value = null
     try {
       const { exposure, held_back } = await api.getAutoExposure(shotId)
-      if (mine !== visit || !takesTones() || document.value.exposure !== before) return null
+      if (mine !== visit || mineIs !== asked || !takesTones() || document.value.exposure !== before)
+        return null
       if (exposure === before) {
         const { exposedNot, exposedAlready } = copy.edit.toast
         say((held_back ? exposedNot : exposedAlready)(name.value), false)
@@ -412,10 +428,10 @@ export const useEditStore = defineStore('edit', () => {
       change({ exposure }, 'press')
       return exposure
     } catch (failure) {
-      if (mine === visit) autoError.value = asApiError(failure)
+      if (mine === visit && mineIs === asked) autoError.value = asApiError(failure)
       return null
     } finally {
-      if (mine === visit) exposing = false
+      if (mine === visit && mineIs === asked) exposing = false
     }
   }
   const takesTones = (): boolean =>
@@ -436,24 +452,41 @@ export const useEditStore = defineStore('edit', () => {
    */
   function reset(): void {
     if (shot.value === null || saving.value || !edited.value) return
-    addStep(step())
+    addStep(cropping.value ? { ...step(), reset: true } : step())
     last = null
     document.value = NO_EDIT
     if (cropping.value) beforeCrop.value = NO_EDIT
     say(copy.edit.toast.reset(name.value), true)
   }
 
-  function stepBack(): void {
-    const before = past.value.at(-1)
-    if (before === undefined || saving.value || !canStepBack.value) return
-    past.value = past.value.slice(0, -1)
+  /** Undo and redo: from the end of one list to the end of the other, and it stands as it did there. */
+  function go(from: typeof past, to: typeof past, nothing: string): void {
+    if (shot.value === null || saving.value) return
+    const there = from.value.at(-1)
     last = null
+    if (there === undefined || !isNext(there)) return say(nothing, false)
+    // The mark of a reset belongs to the change between the two, whichever way it is gone.
+    const here: Step = there.reset ? { ...step(), reset: true } : step()
+    from.value = from.value.slice(0, -1)
+    to.value = [...to.value, here]
     toast.value = null
-    document.value = before.document
-    typed.value = before.typed
-    if (cropping.value) beforeCrop.value = before.crop
-    // Crop mode has ended since: what was done in it is the step before, as if it was applied.
-    else if (before.crop !== null) addCropStep(before.crop)
+    document.value = there.document
+    typed.value = there.typed
+    if (cropping.value) beforeCrop.value = there.crop
+  }
+  const stepBack = (): void => {
+    if (exposing && !cropping.value && document.value === askedOn) {
+      // The last press was an A that still waits for its figure: that is what is taken back.
+      asked += 1
+      exposing = false
+      return
+    }
+    const { nothingToUndoInCrop } = copy.edit.toast
+    go(past, ahead, cropping.value ? nothingToUndoInCrop : copy.toast.noUndo.nothing)
+  }
+  const stepForward = (): void => {
+    const { nothingToRedoInCrop } = copy.edit.toast
+    go(ahead, past, cropping.value ? nothingToRedoInCrop : copy.toast.noRedo.nothing)
   }
 
   function beginCrop(): void {
@@ -461,23 +494,40 @@ export const useEditStore = defineStore('edit', () => {
     toast.value = null
     last = null
     beforeCrop.value = document.value
+    cropFrom = {
+      document: document.value,
+      typed: typed.value,
+      past: past.value,
+      ahead: ahead.value,
+    }
   }
-  /** A whole visit to crop mode is one step. */
-  function addCropStep(before: EditDocument): void {
-    if (sameEdit(before, document.value)) return
-    addStep({ document: before, typed: typed.value, crop: null })
+  /** A whole visit to crop mode is one step. With a Reset edits in it that is one, and so is what
+   * came before it and after it. */
+  function endCrop(): void {
+    if (cropFrom === null) return
+    const stood: Standing[] = [cropFrom]
+    for (const one of past.value) {
+      if (one.crop !== null && one.reset) stood.push(one, { ...one, document: NO_EDIT })
+    }
+    const steps = stood
+      .filter((one, at) => !sameEdit(one.document, stood[at + 1]?.document ?? document.value))
+      .map((one): Step => ({ document: one.document, typed: one.typed, crop: null }))
+    // Its many moves push nothing out, and one that left nothing behind ends no redo.
+    past.value = [...cropFrom.past, ...steps].slice(-MOST_STEPS)
+    ahead.value = steps.length === 0 ? cropFrom.ahead : []
+    last = null
+    beforeCrop.value = null
+    cropFrom = null
   }
   // A crop that is on its way to the server stays as it was sent, so neither end works then.
   function applyCrop(): void {
-    const before = beforeCrop.value
-    if (before === null || saving.value) return
-    beforeCrop.value = null
-    addCropStep(before)
+    if (beforeCrop.value === null || saving.value) return
+    endCrop()
   }
   function cancelCrop(): void {
     if (beforeCrop.value === null || saving.value) return
     document.value = beforeCrop.value
-    beforeCrop.value = null
+    endCrop()
   }
 
   // ---- Save and leave -------------------------------------------------------------------------
@@ -510,7 +560,7 @@ export const useEditStore = defineStore('edit', () => {
       if (!counts()) return false
       const stays = going.reopen === null
       if (stays) {
-        beforeCrop.value = null
+        endCrop()
         take(answer.edit.document, answer.edit.version)
         document.value = answer.edit.document
       }
@@ -650,6 +700,7 @@ export const useEditStore = defineStore('edit', () => {
     changes,
     edited,
     canStepBack,
+    canStepForward,
     cropping,
     raw,
     rawError,
@@ -674,6 +725,7 @@ export const useEditStore = defineStore('edit', () => {
     takeAway,
     reset,
     stepBack,
+    stepForward,
     beginCrop,
     applyCrop,
     cancelCrop,

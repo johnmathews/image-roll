@@ -1,0 +1,294 @@
+<title>What do Undo and Redo look like?</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<!--
+  A mockup (design-system skill, references/mockups.md). Fill in, top to bottom:
+  1. The question: one sentence, and what stays as it is.
+  2. One <section class="option"> per option, two to four, lettered A, B, C. Mark one
+     data-recommended. Each changes only what the question is about.
+  3. Every proposed value as a --candidate-* custom property on its option (see the style block); everything
+     else from the system's tokens (var(--ink)), type classes (.body, .caption) and real copy.
+  4. The stage: the real screen or component the change lands in, at its real size, once per
+     theme (the two .pane elements). Add a close-up only beside it, never instead of it.
+  5. Measures: one <li data-fg data-bg data-min> per new colour pairing; the page computes them.
+  The frame (.mockup-*) is plain on purpose; the options are the design.
+-->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 70ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  /* The same stage in light and in dark, side by side; stacked on a phone. Each pane is a
+     data-theme subtree, so the system's own tokens switch inside it. */
+  .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-4, 16px); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); overflow-x: auto; }
+  .pane-label { color: var(--ink-secondary); margin: 0 0 var(--space-3, 12px); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---- The options' own styles: build from var(--token) and the --candidate-* values. ----
+     Declare each candidate on the option AND its themed subtrees ("#a, #a [data-theme]"): a
+     custom property that names another resolves where it is declared, so declared on #a alone it
+     would keep the page theme's value inside the dark pane. A candidate with its own dark value
+     gets a second rule: #a [data-theme="dark"] { --candidate-pen: #f5c518; } */
+  #a, #a [data-theme] { --candidate-example: var(--ink); }
+  #b, #b [data-theme] { --candidate-example: var(--ink-secondary); }
+  .example-swatch { width: 64px; height: 64px; border-radius: var(--radius-md, 6px); background: var(--candidate-example); }
+
+  /* ---- The page's own layout ---- */
+  .mockup-page, .option, .also { grid-template-columns: minmax(0, 1fr); }
+  .also { display: grid; gap: var(--space-3); }
+  .also h2 { margin: 0; }
+  .points { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-0-5); max-width: 78ch; }
+  .points li { position: relative; padding-left: var(--space-4); }
+  .points li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .table-room { overflow-x: auto; }
+  .widths { border-collapse: collapse; }
+  .widths th, .widths td { padding: var(--space-1-5) var(--space-4) var(--space-1-5) 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: baseline; min-width: 150px; }
+  .widths thead th { color: var(--ink-secondary); }
+  .eg { color: var(--ink-secondary); margin: 0; }
+  .parts { display: grid; gap: var(--space-4); justify-items: start; }
+  .phone-w { width: min(366px, 100%); }
+  .phone-w .toast { justify-content: space-between; }
+  .phone-w kbd { display: none !important; }
+  .try { border: 1px solid var(--control-border); border-radius: var(--radius-lg); padding: var(--space-4); display: grid; gap: var(--space-4); }
+  .try:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .try-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+  .try-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: var(--space-5) var(--space-4); padding: var(--space-3); background: var(--tile); border-radius: var(--radius-sm); }
+  .try-toast { min-height: 46px; display: grid; justify-items: end; align-items: end; }
+  .try .photo > svg { transition: transform 120ms; }
+  .btn[aria-pressed="true"] { background: var(--tile); border-color: var(--ink); }
+
+  /* ---- The cards' own styles: LargeView, ShortcutBar, ShotDetail, ShotTile, Toast, EditView,
+     CropOverlay, PhoneActionBar, RatioChoice, ShortcutSheet and CommandPalette. ---- */
+  .app { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; color: var(--ink); text-align: left; }
+  .app :is(p, h1, h2, h3, h4, h5, ul, ol, dl, dd, figure) { margin: 0; padding: 0; }
+  .app :is(ul, ol) { list-style: none; }
+  .app .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .dim { color: var(--ink-secondary); }
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn:hover:not(:disabled) { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary, .btn-primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+  .app kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
+  .photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+  .photo > svg { display: block; width: 100%; height: 100%; }
+  .look-dark { filter: brightness(0.4); }
+  .look-quick { filter: saturate(0.85) contrast(1.12); }
+  .look-exact { filter: saturate(1.08); }
+  .shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
+  .shot.is-focused { outline: 4px solid var(--focus); outline-offset: 2px; }
+  .shot-photo { position: relative; aspect-ratio: 3 / 2; }
+  .tags-bottom { position: absolute; left: var(--space-2); bottom: var(--space-2); right: var(--space-2); display: flex; flex-wrap: wrap-reverse; gap: var(--space-1); }
+  .cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+  .cap-row.is-state { flex-wrap: wrap; row-gap: var(--space-0-5); }
+  .cap-row.is-state .rank { margin-left: auto; }
+  .shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shot-no { margin-right: var(--space-1-5); }
+  .shot-file { color: var(--ink-secondary); font-weight: 400; }
+  .score { white-space: nowrap; }
+  .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+  .rank { color: var(--ink-secondary); white-space: nowrap; }
+  .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; color: var(--ink-secondary); }
+  .state[data-state="kept"] { color: var(--keep); }
+  .stars { display: inline-flex; align-items: center; gap: 1px; margin-left: var(--space-1-5); }
+  .star { width: 11px; height: 11px; flex: none; }
+  .star path { fill: currentColor; stroke: currentColor; stroke-width: 0.6; stroke-linejoin: round; }
+  .star.is-empty path { fill: none; stroke-width: 1.1; }
+  .range { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .range .then { color: var(--ink-secondary); }
+  .rate { display: inline-flex; align-items: center; }
+  .rate-star { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink-secondary); cursor: pointer; }
+  .rate-star:hover { background: var(--tile); }
+  .rate-star .star { width: 16px; height: 16px; }
+  .rate-star.is-lit { color: var(--keep); }
+  .band { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--space-5) var(--space-4); padding: var(--space-4) var(--space-3); background: var(--tile); border-radius: var(--radius-sm); }
+  .toast { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
+  .toast.is-plain { min-height: 44px; box-sizing: border-box; padding-right: var(--space-3); }
+  .toast .btn { height: 26px; padding: 0 var(--space-2); }
+  .toasts { display: grid; gap: var(--space-3); justify-items: start; }
+  </style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-28 · image-roll</p>
+    <h1 class="title-1">What do Undo and Redo look like?</h1>
+    <ul class="points body">
+      <li><strong>⌘Z</strong> takes back your last action, whatever it was. Press it again for the one before.</li>
+      <li><strong>⇧⌘Z</strong> puts it back.</li>
+      <li>Z alone keeps working, and ⇧Z alone redoes. On Windows and Linux it is Ctrl.</li>
+      <li>One thing is still to choose: which keys the button shows.</li>
+    </ul>
+  </header>
+
+  <section class="also" aria-labelledby="t-h">
+    <h2 class="title-2" id="t-h">Try it</h2>
+    <p class="body" style="margin:0">Click the box, then press P, X, R or A a few times, then ⌘Z and ⇧⌘Z.</p>
+    <div class="try app" tabindex="0" id="try" role="group" aria-label="A small contact sheet to try the keys on">
+      <div class="try-row" id="try-keys"></div>
+      <div class="try-strip" id="try-strip"></div>
+      <div class="try-toast" id="try-toast" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="option" id="a" data-recommended aria-labelledby="a-h">
+    <div class="option-head"><h2 class="title-2" id="a-h">A. The button shows ⌘Z and ⇧⌘Z</h2><span class="label option-tag">Option A</span></div>
+    <ul class="points body"><li>The keys that every other Mac app has.</li><li>The button is a little wider than today’s.</li></ul>
+    <div class="panes" data-draw="A"></div>
+  </section>
+
+  <section class="option" id="b" aria-labelledby="b-h">
+    <div class="option-head"><h2 class="title-2" id="b-h">B. The button shows Z and ⇧Z</h2><span class="label option-tag">Option B</span></div>
+    <ul class="points body"><li>Single keys, as on every other button of the app.</li><li>⌘Z and ⇧⌘Z work, but only the list of shortcuts says so.</li></ul>
+    <div class="panes" data-draw="B"></div>
+  </section>
+
+  <section class="also" aria-labelledby="w-h">
+    <h2 class="title-2" id="w-h">What ⌘Z takes back</h2>
+    <div class="table-room"><table class="widths body"><thead><tr><th scope="col">You did</th><th scope="col">⌘Z today</th><th scope="col">⌘Z after this change</th></tr></thead><tbody>
+      <tr><td>P, or stars, and on to the next photo</td><td>Nothing. Z does it</td><td>Back to that photo, as it was</td></tr>
+      <tr><td>X on a kept photo</td><td>Nothing. Z does it</td><td>Back to that photo, kept again with its stars</td></tr>
+      <tr><td>X on a photo you hadn’t kept</td><td>Nothing. Z takes back an older action on another photo</td><td>Back to that photo</td></tr>
+      <tr><td>R or A</td><td>Nothing. Z does it</td><td>The photo as it was</td></tr>
+      <tr><td>A slider, preset or curve in Edit</td><td>Nothing. Z does it</td><td>One change at a time</td></tr>
+      <tr><td>Straighten, turn or move in crop mode</td><td>Nothing, and neither does Z</td><td>One change at a time</td></tr>
+      <tr><td>Apply crop</td><td>Nothing. Z does it</td><td>The whole crop at once</td></tr>
+      <tr><td>Save edits</td><td>Nothing. Z does it</td><td>The whole save at once</td></tr>
+      <tr><td>Approve roll</td><td>Can’t be undone</td><td>Can’t be undone</td></tr>
+    </tbody></table></div>
+    <ul class="points body">
+      <li>A new action after an undo ends what ⇧⌘Z can put back, as in other apps.</li>
+      <li>Moving around isn’t an action: ⌘Z passes over H, L and the arrows.</li>
+      <li>In a text field ⌘Z undoes your typing.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script>
+(() => {
+  document.body.insertAdjacentHTML('afterbegin', window.IR_PHOTOS)
+  const CAPS = { A: ['⌘Z', '⇧⌘Z'], B: ['Z', '⇧Z'] }
+  const btn = (word, key) => `<button class="btn btn-secondary label" type="button" data-act="${word}">${word}<kbd>${key}</kbd></button>`
+  const toast = (o, text, act) => `<div class="toast${act ? '' : ' is-plain'}"><span>${text}</span>${act ? btn(act, CAPS[o][act === 'Undo' ? 0 : 1]) : ''}</div>`
+  const LINES = [
+    ['After a key', 'Kept DSCF4135.', 'Undo'],
+    ['After ⌘Z', 'Undone. DSCF4135 is undecided again.', 'Redo'],
+    ['After ⇧⌘Z', 'Redone. DSCF4135 is kept again.', 'Undo'],
+    ['X on a photo you hadn’t kept, then ⌘Z', 'Back to DSCF4136. It was undecided already.', 'Redo'],
+    ['Nothing left', 'Nothing to undo.', null],
+  ]
+  for (const box of document.querySelectorAll('[data-draw]')) {
+    const o = box.dataset.draw
+    box.innerHTML = ['light', 'dark'].map((theme) => `<div class="pane" data-theme="${theme}"><p class="label pane-label">${theme === 'light' ? 'Light' : 'Dark'}</p><div class="app parts">${
+      LINES.map(([when, text, act]) => `<div><p class="eg caption">${when}</p>${toast(o, text, act)}</div>`).join('')
+    }<div class="phone-w"><p class="eg caption">On a phone</p>${toast(o, 'Undone. DSCF4133 has its earlier edits again.', 'Redo')}</div></div></div>`).join('')
+  }
+
+  // The small contact sheet: it keeps its own history, as the app would.
+  const el = (id) => document.getElementById(id)
+  const ids = [1, 2, 3, 4, 5, 6].filter((n) => document.getElementById(`ph-p${n}`))
+  const start = () => ids.map((n) => ({ n, name: `DSCF413${n}`, kept: false, turn: 0, ev: 0 }))
+  let shots = start(), at = 0, past = [], next = [], option = 'A', said = null
+  const words = (s) => (s.kept ? 'kept' : 'undecided')
+  const draw = () => {
+    el('try-strip').innerHTML = shots.map((s, i) => `<article class="shot${i === at ? ' is-focused' : ''}"><div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" preserveAspectRatio="xMidYMid slice" style="transform: rotate(${s.turn * 90}deg)${s.turn % 2 ? ' scale(.667)' : ''}; filter: brightness(${1 + s.ev * 0.5})"><use href="#ph-p${s.n}"/></svg></div></div><p class="shot-id label">${s.name}</p><span class="state caption" data-state="${s.kept ? 'kept' : 'undecided'}">${s.kept ? 'Kept' : 'Undecided'}</span></article>`).join('')
+    el('try-toast').innerHTML = said ? toast(option, ...said) : ''
+    el('try-keys').innerHTML = [['P', 'Keep'], ['X', 'Clear'], ['R', 'Turn'], ['A', 'Auto exposure']].map(([k, w]) => `<button class="btn btn-secondary label" type="button" data-key="${k.toLowerCase()}">${w}<kbd>${k}</kbd></button>`).join('')
+      + `<span class="eg caption" style="margin-left:auto">Button shows</span>` + ['A', 'B'].map((o) => `<button class="btn btn-secondary label" type="button" aria-pressed="${o === option}" data-option="${o}">Option ${o}</button>`).join('')
+  }
+  const act = (key) => {
+    const s = shots[at], before = { ...s }, from = at
+    let text
+    if (key === 'p') { text = s.kept ? null : `Kept ${s.name}.`; s.kept = true }
+    else if (key === 'x') { text = s.kept ? `Cleared the keep on ${s.name}.` : null; s.kept = false }
+    else if (key === 'r') { s.turn += 1; text = `Turned ${s.name} a quarter clockwise.` }
+    else { if (s.ev) { said = [`The exposure of ${s.name} needed no change.`, null]; return draw() } s.ev = 1; text = `Set the exposure of ${s.name} to +1.0 EV.` }
+    if (key === 'p' || key === 'x') at = Math.min(at + 1, shots.length - 1)
+    past.push({ from, to: at, before, after: { ...s }, key }); next = []
+    said = text ? [text, 'Undo'] : null
+    draw()
+  }
+  const step = (redo) => {
+    const one = (redo ? next : past).pop()
+    if (!one) { said = [redo ? 'Nothing to redo.' : 'Nothing to undo.', null]; return draw() }
+    ;(redo ? past : next).push(one)
+    const now = redo ? one.after : one.before
+    const same = one.before.kept === one.after.kept
+    shots[one.from] = { ...now }
+    at = redo ? one.to : one.from
+    const edit = one.key === 'r' || one.key === 'a'
+    const what = edit ? (now.turn || now.ev ? `${now.name} has its ${redo ? 'later' : 'earlier'} edits again.` : `${now.name} has no edits again.`)
+      : `${now.name} is ${words(now)} again.`
+    said = !edit && same ? [redo ? `Moved on from ${now.name}.` : `Back to ${now.name}. It was ${words(now)} already.`, redo ? 'Undo' : 'Redo'] : [`${redo ? 'Redone' : 'Undone'}. ${what}`, redo ? 'Undo' : 'Redo']
+    draw()
+  }
+  const box = el('try')
+  box.addEventListener('keydown', (event) => {
+    const key = event.key.toLowerCase()
+    if (key === 'z' && !event.altKey) { event.preventDefault(); if (!event.repeat) step(event.shiftKey); return }
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+    if ('pxra'.includes(key)) act(key)
+    else if (key === 'l' || key === 'arrowright') { at = Math.min(at + 1, shots.length - 1); event.preventDefault(); draw() }
+    else if (key === 'h' || key === 'arrowleft') { at = Math.max(at - 1, 0); event.preventDefault(); draw() }
+  })
+  box.addEventListener('click', (event) => {
+    const b = event.target.closest('button'); if (!b) return
+    if (b.dataset.key) act(b.dataset.key)
+    else if (b.dataset.option) { option = b.dataset.option; draw() }
+    else step(b.dataset.act === 'Redo')
+    box.focus()
+  })
+  draw()
+})()
+</script>
+
+
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return parts.slice(0, 3)
+    }
+    const lum = ([r, g, b]) => [r, g, b]
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>

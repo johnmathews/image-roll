@@ -756,6 +756,15 @@ describe('steps back', () => {
     expect(sliders.canStepBack).toBe(false)
     sliders.stepBack()
     expect(sliders.values).toEqual(LOOK)
+    expect(sliders.stepToast).toMatchObject({ text: 'Nothing to undo.', undo: false })
+    sliders.stepForward()
+    sliders.stepForward()
+    expect(sliders.values).toEqual({ ...LOOK, shadows: 30, highlights: 10 })
+    sliders.set('highlights', 12)
+    expect(sliders.canStepForward).toBe(false)
+    sliders.stepForward()
+    expect(sliders.values.highlights).toBe(12)
+    expect(sliders.stepToast).toMatchObject({ text: 'Nothing to redo.', undo: false })
   })
 
   it('count a drag as one, however long, and the next drag as another', async () => {

@@ -324,7 +324,7 @@ def roll_detail(
         listed.sort(key=_best_first)
         group_list.append(_group_json(group, listed, by_id))
     summary = roll_summary(settings, catalogue, roll, shots, files=records)
-    summary["undoable"] = review.undoable(catalogue, roll)
+    summary.update(review.steps(catalogue, roll))
     summary["cannot_be_finished"] = (
         cannot_be_finished(settings, roll, shots, files, edited)
         if roll.state in REVIEWABLE_ROLL_STATES

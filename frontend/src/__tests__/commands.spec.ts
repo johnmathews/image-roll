@@ -27,6 +27,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     keyboard: true,
     page: null,
     canEdit: true,
+    canRedo: false,
     editing: null,
     actions: {
       keep: noop,
@@ -40,6 +41,7 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       previous: noop,
       back: noop,
       undo: noop,
+      redo: noop,
       keepPicks: noop,
       approve: noop,
       goTo: noop,
@@ -86,7 +88,7 @@ describe('the command palette’s list', () => {
       'Turn photo',
       'Auto exposure',
       'Open shot',
-      'Undo last decision',
+      'Undo',
       'Keep picks',
       'Approve roll',
       'Roll list',
@@ -140,6 +142,7 @@ describe('the command palette’s list', () => {
       original: noop,
       clipping: noop,
       undo: noop,
+      redo: null as (() => void) | null,
       reset: noop,
       cancel: noop,
     }
@@ -153,7 +156,7 @@ describe('the command palette’s list', () => {
       ['Crop photo', 'R'],
       ['Show original', '\\'],
       ['Show clipping', 'C'],
-      ['Undo last change', 'Z'],
+      ['Undo', 'Ctrl Z'],
       ['Reset edits', '⇧R'],
       ['Cancel', 'Esc'],
     ])
@@ -169,6 +172,18 @@ describe('the command palette’s list', () => {
       ['Show clipping', 'C'],
       ['Cancel', 'Esc'],
     ])
+  })
+
+  it('lists Redo after Undo, only while something was undone', () => {
+    const redo = vi.fn()
+    const actions = { ...context().actions, redo }
+    expect(labels(context({ actions }))).not.toContain('Redo')
+    const rows = buildCommands(context({ actions, canRedo: true })).flatMap((s) => s.commands)
+    const at = rows.findIndex((each) => each.label === 'Undo')
+    expect([rows[at + 1]!.label, capOf(rows[at + 1]!)]).toEqual(['Redo', 'Ctrl ⇧Z'])
+    rows[at + 1]!.run()
+    expect(redo).toHaveBeenCalledOnce()
+    expect(labels(context({ actions, canRedo: true, reviewable: false }))).not.toContain('Redo')
   })
 
   it('offers Clear keep with U only when the focused shot is kept, after Keep shot', () => {

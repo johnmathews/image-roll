@@ -85,6 +85,7 @@ def test_a_decision_is_set_logged_and_reported(client: TestClient, dataset: Sett
             "videos": body["counts"]["videos"],
         },
         "undoable": 1,
+        "redoable": 0,
     }
     assert isinstance(body["action"], str) and body["action"]
     assert decisions(dataset)[shot] is Decision.KEEP

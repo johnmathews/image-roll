@@ -278,6 +278,100 @@ describe('steps back', () => {
   })
 })
 
+describe('redo', () => {
+  it('brings each change back, until a new one is made', async () => {
+    const store = await opened()
+    expect(store.canStepForward).toBe(false)
+    store.change({ exposure: 3 }, 'press')
+    store.change({ turn: 1 }, 'press')
+    store.stepBack()
+    store.stepBack()
+    expect(store.document).toEqual(edit())
+    store.stepForward()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    expect(store.toast).toBeNull()
+    store.stepForward()
+    expect(store.document).toEqual(edit({ exposure: 3, turn: 1 }))
+    store.stepForward()
+    expect(store.toast).toMatchObject({ text: 'Nothing to redo.', undo: false })
+
+    store.stepBack()
+    store.change({ straighten: 2 }, 'press')
+    expect(store.canStepForward).toBe(false)
+    expect(store.document).toEqual(edit({ exposure: 3, straighten: 2 }))
+  })
+})
+
+describe('the steps of a crop', () => {
+  it('are one move at a time in crop mode, and one in all after it', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.beginCrop()
+    store.change({ turn: 1 }, 'press')
+    store.change({ straighten: 2 }, 'press')
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3, turn: 1 }))
+    expect(store.cropping).toBe(true)
+    store.stepForward()
+    store.applyCrop()
+    expect(store.document).toEqual(edit({ exposure: 3, turn: 1, straighten: 2 }))
+
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    expect(store.cropping).toBe(false)
+    store.stepForward()
+    expect(store.document).toEqual(edit({ exposure: 3, turn: 1, straighten: 2 }))
+  })
+
+  it('never reach the changes made before crop mode', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.stepBack()
+    store.beginCrop()
+    store.stepForward()
+    expect(store.document).toEqual(edit())
+    store.cancelCrop()
+    // A visit that changed nothing ends nothing either.
+    store.stepForward()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    store.beginCrop()
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+  })
+
+  it('push out no step made before the crop, however many there are', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.beginCrop()
+    for (let by = 1; by <= 210; by += 1) store.change({ straighten: by / 10 }, 'press')
+    store.applyCrop()
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    store.stepBack()
+    expect(store.document).toEqual(edit())
+  })
+
+  it('end no redo when Esc takes them all back', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.stepBack()
+    store.beginCrop()
+    store.change({ turn: 1 }, 'press')
+    store.cancelCrop()
+    store.stepForward()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+  })
+
+  it('leave no step behind when Esc puts the crop back', async () => {
+    const store = await opened()
+    store.beginCrop()
+    store.change({ turn: 1 }, 'press')
+    store.cancelCrop()
+    expect(store.canStepBack).toBe(false)
+    expect(store.canStepForward).toBe(false)
+  })
+})
+
 describe('Reset edits in crop mode', () => {
   it('is undone there, and Esc takes back the visit as before', async () => {
     const store = await opened()
@@ -291,10 +385,32 @@ describe('Reset edits in crop mode', () => {
     store.stepBack()
     expect(store.document).toEqual(edit({ exposure: 3, crop: CROP }))
     expect(store.cropping).toBe(true)
-    // Without a toast that offers it, Z does nothing in crop mode.
+    // The next step is the crop's own first move, and there is none before it here.
     store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    store.stepBack()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+    expect(store.toast).toMatchObject({ text: 'Nothing to undo in this crop.', undo: false })
+    store.stepForward()
     expect(store.document).toEqual(edit({ exposure: 3, crop: CROP }))
     store.cancelCrop()
+    expect(store.document).toEqual(edit({ exposure: 3 }))
+  })
+
+  it('comes back with a redo, and Esc then goes back to no edits', async () => {
+    const store = await opened()
+    store.change({ exposure: 3 }, 'press')
+    store.beginCrop()
+    store.reset()
+    store.stepBack()
+    store.stepForward()
+    expect(store.document).toEqual(edit())
+    store.stepForward()
+    expect(store.toast?.text).toBe('Nothing to redo in this crop.')
+    store.change({ crop: CROP }, 'press')
+    store.cancelCrop()
+    expect(store.document).toEqual(edit())
+    store.stepBack()
     expect(store.document).toEqual(edit({ exposure: 3 }))
   })
 

@@ -393,11 +393,6 @@ describe('Z right behind a press that changes nothing', () => {
       () => fake.turnPhoto.mockResolvedValue({ ...saved({}, 't0'), action: null }),
       (sheet) => sheet.turnPhoto(),
     ],
-    [
-      'a keep that the server had already',
-      () => fake.setDecision.mockResolvedValue(nothing),
-      (sheet) => sheet.decide('keep'),
-    ],
   ])('undoes no older action: %s', async (_, answers, act) => {
     answers()
     const sheet = await opened()

@@ -689,7 +689,7 @@ describe('undo', () => {
     await sheet.undo()
 
     expect(sheet.shot(4)?.decision).toBe('keep')
-    expect(sheet.problem?.copy.failed).toBe('The last decision wasn’t undone.')
+    expect(sheet.problem?.copy.failed).toBe('The last action wasn’t undone.')
   })
 })
 
@@ -969,7 +969,7 @@ describe('the write queue', () => {
     expect(srv.decisions()[7]).toBe('keep')
     expect(sheet.shot(7)?.decision).toBe('keep')
     expect(sheet.toast).toMatchObject({
-      text: 'Nothing was undone, because the change before it wasn’t saved.',
+      text: 'Nothing was undone, because a change before it wasn’t saved.',
       undo: false,
     })
     expect(sheet.refusals[0]?.copy.failed).toBe('The keep for DEMO0003 wasn’t saved.')
@@ -1093,7 +1093,7 @@ describe('the write queue', () => {
     expect(srv.whats()).toEqual(['keep 3'])
     expect(srv.decisions()[3]).toBe('keep')
     expect(onScreen(sheet)).toEqual(srv.decisions())
-    expect(sheet.toast?.text).toBe('Nothing was undone, because the change before it wasn’t saved.')
+    expect(sheet.toast?.text).toBe('Nothing was undone, because a change before it wasn’t saved.')
   })
 
   it('says it isn’t known whether an undo happened when the answer is too late', async () => {
@@ -1109,7 +1109,7 @@ describe('the write queue', () => {
     srv.sent[1]!.lose(late())
     await settle()
 
-    expect(sheet.problem?.copy.failed).toBe('It isn’t known whether the last decision was undone.')
+    expect(sheet.problem?.copy.failed).toBe('It isn’t known whether the last action was undone.')
     expect(sheet.shot(3)?.decision).toBe('undecided')
     expect(onScreen(sheet)).toEqual(srv.decisions())
   })
@@ -1687,7 +1687,7 @@ describe('a refused decision', () => {
     srv.sent[2]!.accept()
     await settle()
 
-    expect(sheet.problem?.copy.failed).toBe('The last decision wasn’t undone.')
+    expect(sheet.problem?.copy.failed).toBe('The last action wasn’t undone.')
     expect(sheet.blocked).toBe(1)
     sheet.beginApprove()
     expect(sheet.approval.step).toBe('idle')

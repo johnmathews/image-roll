@@ -8,8 +8,8 @@ One shot's photo filling the app's window, to judge it before keeping it.
 - **The bar** along the bottom is drawn like the ShortcutBar: a `line` rule above, `space-2` above and below, `space-5` at the sides, `canvas` behind.
   1. On the left, the shot in words: its number in `code` and `ink`, its file name in `code` and `ink-secondary`, its state word with its glyph (`caption-strong` in `keep` for Kept, `caption` in `ink-secondary` otherwise) and after "Kept" its stars as the ShotTile draws them, and its place in its group in `caption` and `ink-secondary`: "Group 8 · 1 of 4".
   2. On the right, the keys: L H Next and previous, P Keep, U Clear, "1 to 5" with the rating control, R Turn, A Auto exposure, ⇧E Edit, E Esc Back (mockup `261228-turn-and-auto`, 1B). The rating control is the ShotDetail's, smaller to fit the bar: five star buttons 22px square, each star 14px, lit in `keep` up to the rating and outlined in `ink-secondary` above it, after the "1 to 5" Keycaps (mockup `261216-star-ratings`). The key 0 clears the stars and has no place in the bar. Each is a button drawn as the hint: no border, the Keycap and the verb, a `tile` fill on hover and the `focus` ring on focus. L and H are two buttons, the next and the previous shot. A held ⏎ on one presses it once, as on a Button.
-- **The Toast** sits at the bottom right, above the bar, as it sits above the ShortcutBar. It is the screen's own toast, moved into the view and back: opening or leaving the view neither replaces it nor starts its 8 seconds again.
-- **A decision the server refused** shows at the top of the view, as it is pinned under the SheetHeader on the contact sheet: the InlineError's "A refused decision", one panel each, the newest first, `space-3` apart, on `canvas` with `space-3` round them and a 1px `line` rule below. A failed undo sits there too. Past half the window's height the stack scrolls in itself. The photo is fitted in the space left. "Retry keep" and "Dismiss message" work as on the sheet, and "Show shot" shows the refused shot, still large. On leaving, the same message is on the screen under the view.
+- **The Toast** sits at the bottom right, above the bar, as it sits above the ShortcutBar. Its button has the key of Undo and Redo, so the bar has neither. It is the screen's own toast, moved into the view and back: opening or leaving the view neither replaces it nor starts its 8 seconds again.
+- **A decision the server refused** shows at the top of the view, as it is pinned under the SheetHeader on the contact sheet: the InlineError's "A refused decision", one panel each, the newest first, `space-3` apart, on `canvas` with `space-3` round them and a 1px `line` rule below. A failed undo or redo sits there too. Past half the window's height the stack scrolls in itself. The photo is fitted in the space left. "Retry keep" and "Dismiss message" work as on the sheet, and "Show shot" shows the refused shot, still large. On leaving, the same message is on the screen under the view.
 
 ## One row or two
 
@@ -27,8 +27,8 @@ Where the longer words alone need the second row, the photo grows a little as th
 
 ## Keys
 
-- L and H, or → and ←, move without deciding. J and K, like ↓ and ↑, do nothing here. P keeps and U or X clears the keep and its stars, then the next shot in order shows, still large (the move after a decision, below). 1 to 5 give the shot that many stars and keep it, and 0 clears its stars and keeps it; each then shows the next shot, as P does. Z undoes the last decision and shows the shot it undid.
-- R turns the photo a quarter clockwise, and A sets its exposure. Both are saved at once as an edit, the shot on screen stays, and Z undoes them. The Toast has the words.
+- L and H, or → and ←, move without deciding. J and K, like ↓ and ↑, do nothing here. P keeps and U or X clears the keep and its stars, then the next shot in order shows, still large (the move after a decision, below). 1 to 5 give the shot that many stars and keep it, and 0 clears its stars and keeps it; each then shows the next shot, as P does. ⌘Z or Z takes back the last action and shows its shot. ⇧⌘Z or ⇧Z puts it back: a decision then moves on to the next shot, and an edit stays.
+- R turns the photo a quarter clockwise, and A sets its exposure. Both are saved at once as an edit, the shot on screen stays, and Undo takes them back. The Toast has the words.
 - E or Esc goes back to where E was pressed, the contact sheet or the ShotDetail, with the shot now on screen focused. G goes back to the contact sheet at once, from over the ShotDetail too, and starts the G keys with the same press (call 88).
 - A click on the photo goes back too. The bar's keys are buttons for a mouse. The stars are cleared with 0, or on the ShotDetail.
 - O, S and D show or hide a layer of the CompositionOverlay, one at a time, as in the ShotDetail, on a shot that has an overlay. The layer stays on through L and H, and when the view closes over the ShotDetail; closed over the contact sheet, it turns off. The bar does not change.
@@ -52,7 +52,7 @@ A modal dialog named by the shot's file name: "DSCF4133, full screen". Focus mov
 
 ## You provide
 
-The focused shot, its place in its group, whether the roll takes decisions, the refused decisions and a failed undo, the shot's stars, and the actions for next, previous, keep, clear, rate, clear stars, turn, auto exposure and back. Whether the picture on screen is a quick version.
+The focused shot, its place in its group, whether the roll takes decisions, the refused decisions and a failed undo or redo, the shot's stars, and the actions for next, previous, keep, clear, rate, clear stars, turn, auto exposure and back. Whether the picture on screen is a quick version.
 
 ## In the app
 

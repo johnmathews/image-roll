@@ -39,7 +39,7 @@ import { paletteKeycap, useShortcuts } from '@/composables/shortcuts'
 import type { Preset } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { serverSays } from '@/lib/failures'
-import { CAPS } from '@/lib/keymap'
+import { CAPS, undoCap } from '@/lib/keymap'
 import { type PhotoPlace, photoPlace, proportions } from '@/lib/presets'
 import { NO_LOOK, hasEndPoints } from '@/lib/tone'
 import { usePictureTonesStore } from '@/stores/pictureTones'
@@ -245,7 +245,7 @@ const hints = computed<KeyHint[]>(() => {
   ]
   const own = [
     { keys: [CAPS.c], does: P.keys.clipping },
-    { keys: [CAPS.z], does: copy.keys.undo },
+    { keys: [undoCap()], does: copy.keys.undo },
   ]
   if (photoAt.value === null) return [...own, ...app]
   return [

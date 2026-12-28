@@ -1081,6 +1081,7 @@ export const keys = {
   run: 'Run',
   close: 'Close',
   undo: 'Undo',
+  redo: 'Redo',
   /** ?: the shortcut sheet. */
   shortcuts: 'Shortcuts',
   /** /: the search panel. */
@@ -1110,7 +1111,9 @@ export const actions = {
   /** R and A: saved at once, and the shot stays. */
   turnPhoto: 'Turn photo',
   autoExposure: 'Auto exposure',
-  undoLast: 'Undo last decision',
+  /** ⌘Z and ⇧⌘Z: whatever the last action was. */
+  undo: 'Undo',
+  redo: 'Redo',
   keepPicks: 'Keep picks',
   backToSheet: 'Back to contact sheet',
   showRolls: 'Show rolls',
@@ -1163,6 +1166,7 @@ export const shortcuts = {
     clearKeep: 'Its stars go too. Then moves to the next shot',
     approve: '⏎ approves, Esc cancels',
     turn: 'A quarter clockwise',
+    undo: 'Your last action, whatever it was',
     leaveLarge: 'E or Esc to leave',
     /** Back to contact sheet: Esc in the shot view, G there and in full screen (call 88). */
     backToSheet: 'Shot view and full screen. G also starts Going to',
@@ -1200,10 +1204,10 @@ export const large = {
   previous: 'Previous shot',
 } as const
 
-const AGAIN: Record<Decision, string> = {
-  keep: 'kept again',
-  undecided: 'undecided again',
-}
+/** "kept", "kept with 3 stars" or "undecided", in a sentence. */
+const withStars = (now: Decision, rating: number | null): string =>
+  now === 'keep' ? (rating === null ? 'kept' : `kept with ${stars.count(rating)}`) : 'undecided'
+const steppedWord = (redone: boolean): string => (redone ? 'Redone.' : 'Undone.')
 
 export const toast = {
   /**
@@ -1227,28 +1231,44 @@ export const toast = {
     if (to === null) return `Cleared ${from === 1 ? 'the star' : 'the stars'} on ${name}.`
     return wasKept ? `Rated ${name} ${stars.count(to)}.` : `Kept ${name} with ${stars.count(to)}.`
   },
-  /** "Undone. DSCF4129 is undecided again.", "Undone. DSCF4128 is kept with 3 stars again." */
-  undoneOne: (name: string, now: Decision, rating: number | null = null): string =>
-    now === 'keep' && rating !== null
-      ? `Undone. ${name} is kept with ${stars.count(rating)} again.`
-      : `Undone. ${name} is ${AGAIN[now]}.`,
+  /**
+   * "Undone. DSCF4129 is undecided again.", "Undone. DSCF4128 is kept with 3 stars again.", and
+   * after a redo "Redone. DSCF4129 is kept again."
+   */
+  undoneOne: (name: string, now: Decision, rating: number | null = null, redone = false): string =>
+    `${steppedWord(redone)} ${name} is ${withStars(now, rating)} again.`,
   /** "Undone. 3 shots are undecided again." When they differ, `now` is null. */
-  undoneMany: (n: number, now: Decision | null): string =>
+  undoneMany: (n: number, now: Decision | null, redone = false): string =>
     now === null
-      ? `Undone. ${shots(n)} are back as they were.`
-      : `Undone. ${shots(n)} are ${AGAIN[now]}.`,
-  nothingToUndo: 'Nothing to undo.',
-  /** Z pressed after a decision or an undo that then failed: the undo was meant to follow it. */
-  undoDropped: 'Nothing was undone, because the change before it wasn’t saved.',
-  /** Z pressed before the answer to an A, say, that then had nothing to change. */
-  undoNeedless: 'Nothing was undone, because the press before it changed nothing.',
+      ? `${steppedWord(redone)} ${shots(n)} are ${redone ? 'changed again' : 'back as they were'}.`
+      : `${steppedWord(redone)} ${shots(n)} are ${withStars(now, null)} again.`,
+  /** An undo of a press that had nothing to change and moved on: X on an undecided shot. */
+  backTo: (name: string, now: Decision, rating: number | null): string =>
+    `Back to ${name}. It was ${withStars(now, rating)} already.`,
+  /** The redo of such a press. */
+  movedOn: (name: string): string => `Moved on from ${name}.`,
+  /**
+   * An undo that takes back nothing. `dropped`: it was pressed after a decision that then failed, and
+   * was meant to follow it. `needless`: before the answer to an A, say, that had nothing to change.
+   */
+  noUndo: {
+    nothing: 'Nothing to undo.',
+    dropped: 'Nothing was undone, because a change before it wasn’t saved.',
+    needless: 'Nothing was undone, because the press before it changed nothing.',
+  },
+  noRedo: {
+    nothing: 'Nothing to redo.',
+    dropped: 'Nothing was redone, because a change before it wasn’t saved.',
+    needless: 'Nothing was redone, because the press before it changed nothing.',
+  },
   readOnly: 'Decisions on this roll can no longer change.',
-  /** P, U or Z between the two presses of Approve roll. The confirm line stays as it was read. */
+  /** P, U or ⌘Z between the two presses of Approve roll. The confirm line stays as it was read. */
   confirming: 'Approve roll is waiting for its second press. Cancel it to change a decision.',
   /** What a screen reader calls the place toasts appear. */
   label: 'Notification',
-  /** How to undo for someone who cannot reach the button in time. */
+  /** How to do it for someone who cannot reach the button in time. */
   undoAlt: 'Press Z to undo',
+  redoAlt: 'Press Shift Z to redo',
 } as const
 
 /** The edits of one photo: the way in, and the Edit view (components/EditView/README.md). */
@@ -1485,6 +1505,11 @@ export const edit = {
       `${name} already had ${edited ? 'these' : 'no'} edits.`,
     undone: (name: string, edited: boolean): string =>
       `Undone. ${name} has ${edited ? 'its earlier edits' : 'no edits'} again.`,
+    redone: (name: string, edited: boolean): string =>
+      `Redone. ${name} has ${edited ? 'its later edits' : 'no edits'} again.`,
+    /** In crop mode the steps are the crop's own. */
+    nothingToUndoInCrop: 'Nothing to undo in this crop.',
+    nothingToRedoInCrop: 'Nothing to redo in this crop.',
     /** R and A. They name the shot, though it stays on screen. */
     turned: (name: string): string => `Turned ${name} a quarter clockwise.`,
     exposed: (name: string, stops: string): string => `Set the exposure of ${name} to ${stops}.`,
@@ -1540,7 +1565,6 @@ export const edit = {
     putBack: 'Put the slider back',
     clipping: 'Show or hide the clipped tones',
     original: 'Show the original',
-    undo: 'Undo last change',
     moveCrop: 'Move the crop',
     nextRatio: 'Next ratio',
     swap: 'Swap portrait and landscape',
@@ -1552,6 +1576,7 @@ export const edit = {
     cancel: 'Undo brings the changes back',
     moveCrop: 'With ⇧ further. Or the slider in focus',
     leaveCrop: 'Puts the crop back',
+    undo: 'One change at a time, in crop mode too',
   },
 } as const
 
@@ -1855,13 +1880,26 @@ const SERVER_SILENT = 'The server didn’t answer.'
 const SERVER_LATE = 'The server didn’t answer in time.'
 const NOTHING_CHANGED = 'Nothing on it has changed.'
 const AS_IT_WAS = 'Every decision is as it was.'
+const ALL_AS_IT_WAS = 'Every decision and edit is as it was.'
 const CHECK_RUNNING = 'Check that image-roll is running on the server.'
+
+/** An undo or a redo that the server refused, or did not get. */
+const stepFailed = (what: 'undone' | 'redone', serverSays: string | null): ErrorCopy => ({
+  failed: `The last action wasn’t ${what}.`,
+  ...(serverSays === null
+    ? {
+        items: [SERVER_SILENT, ALL_AS_IT_WAS],
+        closing: 'Check that the server is running, then try again.',
+      }
+    : { items: [ALL_AS_IT_WAS], reason: serverSays }),
+})
 
 export const errors = {
   retryRolls: 'Retry rolls',
   retryRoll: 'Retry roll',
   retryShot: 'Retry shot',
   retryUndo: 'Retry undo',
+  retryRedo: 'Retry redo',
   rollsUnreachable: {
     failed: 'The rolls didn’t load.',
     items: [SERVER_SILENT, NOTHING_CHANGED],
@@ -1966,19 +2004,18 @@ export const errors = {
     failed: 'The edit wasn’t saved.',
     items: ['This roll has been approved, and its photos can no longer be edited.'],
   } satisfies ErrorCopy,
-  undo: (serverSays: string | null): ErrorCopy =>
-    serverSays === null
-      ? {
-          failed: 'The last decision wasn’t undone.',
-          items: [SERVER_SILENT, AS_IT_WAS],
-          closing: 'Check that the server is running, then try again.',
-        }
-      : { failed: 'The last decision wasn’t undone.', items: [AS_IT_WAS], reason: serverSays },
+  undo: (serverSays: string | null): ErrorCopy => stepFailed('undone', serverSays),
+  redo: (serverSays: string | null): ErrorCopy => stepFailed('redone', serverSays),
   /** An undo the server did not answer in time. Undoing twice would take back two actions. */
   undoUnknown: {
-    failed: 'It isn’t known whether the last decision was undone.',
+    failed: 'It isn’t known whether the last action was undone.',
     items: [SERVER_LATE, 'The shots show what the server last confirmed.'],
-    closing: 'Check them, then press Z again if the decision is still there.',
+    closing: 'Check them, then undo again if the change is still there.',
+  } satisfies ErrorCopy,
+  redoUnknown: {
+    failed: 'It isn’t known whether the last action was redone.',
+    items: [SERVER_LATE, 'The shots show what the server last confirmed.'],
+    closing: 'Check them, then redo again if the change isn’t there.',
   } satisfies ErrorCopy,
   /** An approval that was never sent, because a write made before it failed. */
   approvalDropped: {
@@ -2905,7 +2942,6 @@ export const presets = {
     define: 'Define preset',
     side: 'Show two pictures or one',
     clipping: 'Show or hide the clipped tones',
-    undo: 'Undo last change',
     movePoint: 'Move the chosen point',
     removePoint: 'Remove the chosen point',
   },

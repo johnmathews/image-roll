@@ -59,7 +59,7 @@ After the approval one more item follows the uploaded shots, and it changes in p
 
 ## While the second step shows
 
-Nothing changes a decision: P, U and Z, the buttons of the PhoneActionBar and the ShotDetail, and the CommandPalette's commands do nothing, and a Toast says why: "Approve roll is waiting for its second press. Cancel it to change a decision." The ShortcutBar drops Keep and Clear, and the PhoneActionBar keeps "Open shot" alone. The line and the figure on the button stay as they were read.
+Nothing changes a decision: P, U, Undo and Redo, the buttons of the PhoneActionBar and the ShotDetail, and the CommandPalette's commands do nothing, and a Toast says why: "Approve roll is waiting for its second press. Cancel it to change a decision." The ShortcutBar drops Keep and Clear, and the PhoneActionBar keeps "Open shot" alone. The line and the figure on the button stay as they were read.
 
 When a decision changes all the same (one made just before the first press is refused, or another window changes one), the step closes by itself and an InlineError says so: "Approve roll was cancelled." "The decisions changed while it waited for the second press. Check the counts, then approve again."
 

@@ -257,6 +257,7 @@ const sections = computed(() =>
     canNext: place.value !== -1 && place.value < sheet.order.length - 1,
     canPrevious: place.value > 0,
     reviewable: onRoll.value && sheet.reviewable,
+    canRedo: onRoll.value && sheet.canRedo,
     canEdit: onRoll.value && canEdit.value,
     editing: onEdit.value ? editCommands.value : null,
     picksToKeep: picksToKeep.value.length,
@@ -288,6 +289,7 @@ const sections = computed(() =>
         if (currentRoll.value !== null) void toSheet(currentRoll.value)
       },
       undo: () => void sheet.undo(),
+      redo: () => void sheet.redo(),
       keepPicks: () => void sheet.decide('keep', picksToKeep.value),
       approve: () => void beginApprove(false),
       goTo: (name) => void toSheet(name),

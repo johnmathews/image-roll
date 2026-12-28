@@ -24,7 +24,7 @@ The Edit view: one photo with its preset, its tones and its crop, on a screen of
 2. PanelTabs: "Preset", "Light" and "Curve" (mockup `261225-tone-curve`, option 1B).
 3. The chosen part. It scrolls when it is too tall, and the rest stays.
    - **Preset:** the PresetChoice.
-   - **Light:** four WeightSliders, "Exposure", "Contrast", "Shadows" and "Highlights". Their hints are for screen readers. "Auto" with A stands after the name "Exposure", a secondary Button 26px tall, named "Auto exposure" for a screen reader (mockup `261228-turn-and-auto`). It moves that slider to a good exposure, up or down, and no other. It is a change like any other: "Save edits" saves it and Z takes it back. When the slider stands there already, the Toast says "The exposure of DSCF4135 needed no change."
+   - **Light:** four WeightSliders, "Exposure", "Contrast", "Shadows" and "Highlights". Their hints are for screen readers. "Auto" with A stands after the name "Exposure", a secondary Button 26px tall, named "Auto exposure" for a screen reader (mockup `261228-turn-and-auto`). It moves that slider to a good exposure, up or down, and no other. It is a change like any other: "Save edits" saves it and Undo takes it back. When the slider stands there already, the Toast says "The exposure of DSCF4135 needed no change."
    - **Curve:** the ToneCurve of one photo, then the ClippingControls of one photo.
 4. The foot, under a `line` rule, on every tab: "Crop" with its value and "Crop photo" with R, then "Show original" with `\` and "Reset edits" with ⇧R. The crop reads "Not cropped", or its ratio, its size and what else was set: "4:3 · 5410 × 4057 · +2.6° · vertical +46".
 
@@ -103,10 +103,21 @@ The words follow the files that the shot has:
 | ⌫ | The chosen slider back to 0, or to the preset's point | Reset the crop |
 | R | Crop | Turn the photo a quarter clockwise |
 | C, `\` | Show clipping, show the original | |
-| Z, ⇧R | Undo, reset the edits | Z takes back "Reset edits" while its Toast shows |
+| ⌘Z or Z | Undo one change | Undo one move, turn, ratio or straighten |
+| ⇧⌘Z or ⇧Z | Redo it | Redo it |
+| ⇧R | Reset the edits | |
 | ⏎, Esc | Save, cancel | Apply, back |
 
 - The review's keys rest here: no shot is kept, rated or moved to. `?`, `/`, ⌘K and ⇧T work as everywhere.
+
+### Undo and redo
+
+- **One step is one change.** A drag, or a quick run on one slider, is one step.
+- **Crop mode has steps of its own,** one move, turn, ratio or straighten at a time. Undo never leaves the mode. Outside it, "Apply crop" is one step: Undo takes back the whole crop.
+- **Neither says anything,** because the change shows in place. With nothing left the Toast says "Nothing to undo." or "Nothing to redo.", and in crop mode "Nothing to undo in this crop." or "Nothing to redo in this crop."
+- **A new change after an undo** ends what Redo can put back.
+- **After "Save edits"** the whole save is one step of the roll (Toast).
+- The keys at the foot list "⌘Z Undo", in crop mode too. Redo is in the ShortcutSheet.
 
 ### Where the keys go
 

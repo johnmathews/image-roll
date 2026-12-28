@@ -49,9 +49,9 @@ Esc goes back to the PresetsScreen, also from an open photo. With a photo open: 
 
 - **C shows the clipped tones** or puts the photos back.
 
-- **Z takes back one change at a time**, on both tabs. While a Toast shows, Z does what the Toast offers. A whole drag is one change, and so is a run of the same key.
+- **⌘Z or Z takes back one change at a time**, and ⇧⌘Z or ⇧Z puts it back, on both tabs. While a Toast shows, ⌘Z does what the Toast offers. A whole drag is one change, and so is a run of the same key. The photos show the change, so nothing is said until no step is left: "Nothing to undo." or "Nothing to redo."
 - Leaving ends that. After a save, a step back is a change that is not saved yet.
-- The ShortcutBar shows C and Z, and the photo's keys only while one is open.
+- The ShortcutBar shows C and ⌘Z, and the photo's keys only while one is open.
 
 ## On a phone
 

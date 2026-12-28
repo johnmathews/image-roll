@@ -81,6 +81,8 @@ export const useSlidersStore = defineStore('sliders', () => {
   const justSaved = ref(false)
   /** The looks before each change since the view opened, for Z, and what the last one was. */
   const past = shallowRef<readonly PresetLook[]>([])
+  /** Those that Z took back, for ⇧Z. A new change ends them. */
+  const ahead = shallowRef<readonly PresetLook[]>([])
   let last: { kind: ChangeKind; at: number } | null = null
   /** What was left unsaved, for Undo, and what was left before it while its toast still stood. */
   const left = shallowRef<Left | null>(null)
@@ -106,6 +108,7 @@ export const useSlidersStore = defineStore('sliders', () => {
   const saving = computed(() => draft.value !== null && sending.has(draft.value.id))
   const canUndo = computed(() => left.value !== null)
   const canStepBack = computed(() => past.value.length > 0)
+  const canStepForward = computed(() => ahead.value.length > 0)
 
   // Another tab may have saved: the answer of a read says so.
   watch(
@@ -145,6 +148,7 @@ export const useSlidersStore = defineStore('sliders', () => {
 
   function forgetSteps(): void {
     past.value = []
+    ahead.value = []
     last = null
     stepToast.value = null
   }
@@ -185,6 +189,7 @@ export const useSlidersStore = defineStore('sliders', () => {
       kind !== 'press' &&
       (kind === 'drag' || now - last.at < RUN_MS)
     if (!goesOn) past.value = [...past.value, values.value].slice(-MOST_STEPS)
+    ahead.value = []
     last = { kind, at: now }
     put(look)
   }
@@ -202,14 +207,23 @@ export const useSlidersStore = defineStore('sliders', () => {
     stepToast.value = { id: toasts, text, undo: true }
   }
   const zero = (): void => take(NO_LOOK, copy.presets.define.reset(draft.value?.name ?? ''))
-  /** One step back, as Z does it. */
-  function stepBack(): void {
-    const before = past.value.at(-1)
-    if (before === undefined) return
-    past.value = past.value.slice(0, -1)
+  /** From the end of one list to the end of the other, and the look is as it was there. */
+  function go(from: typeof past, to: typeof past, nothing: string): void {
+    if (draft.value === null) return
+    const there = from.value.at(-1)
     last = null
-    put(before)
+    if (there === undefined) {
+      toasts += 1
+      stepToast.value = { id: toasts, text: nothing, undo: false }
+      return
+    }
+    from.value = from.value.slice(0, -1)
+    to.value = [...to.value, values.value]
+    put(there)
   }
+  /** One step back, as ⌘Z does it, and one forward again. */
+  const stepBack = (): void => go(past, ahead, copy.toast.noUndo.nothing)
+  const stepForward = (): void => go(ahead, past, copy.toast.noRedo.nothing)
 
   /** Keeps them with the preset. A failure leaves them as they stand and says why. */
   async function save(): Promise<void> {
@@ -347,6 +361,7 @@ export const useSlidersStore = defineStore('sliders', () => {
     stepToast,
     canUndo,
     canStepBack,
+    canStepForward,
     undone,
     tab,
     open,
@@ -356,6 +371,7 @@ export const useSlidersStore = defineStore('sliders', () => {
     take,
     zero,
     stepBack,
+    stepForward,
     save,
     leave,
     undo,

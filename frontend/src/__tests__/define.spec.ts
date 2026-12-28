@@ -407,6 +407,27 @@ describe('the Curve tab', () => {
     expect(useSlidersStore().values).toEqual(CURVED)
     await press('z')
     expect(useSlidersStore().values).toEqual(CURVED)
+    expect(said(one('toast'))).toContain('Nothing to undo.')
+    expect(() => button('Undo')).toThrow()
+  })
+
+  it('brings each move back with ⇧Z, until a new one is made', async () => {
+    await open('/presets/warm/define', check(CURVED))
+    await toTab('Curve')
+    point(1).focus()
+    await press('Delete')
+    const removed = useSlidersStore().values
+    await press('z')
+    await press('Z', { shiftKey: true })
+    expect(useSlidersStore().values).toEqual(removed)
+    expect(all('toast')).toHaveLength(0)
+    await press('Z', { shiftKey: true })
+    expect(useSlidersStore().values).toEqual(removed)
+    expect(said(one('toast'))).toContain('Nothing to redo.')
+    await press('z')
+    await toTab('Sliders')
+    await move('highlights', -15)
+    expect(useSlidersStore().canStepForward).toBe(false)
   })
 
   it('keeps the focus on a point when Undo takes away the one that had it', async () => {
@@ -908,6 +929,37 @@ describe('leaving', () => {
     await go('/')
     await go('/presets/mono/define')
     expect(document.activeElement).toBe(one('define-title'))
+  })
+
+  it('steps back in the preset on screen after “Nothing to redo.”, and goes to no other', async () => {
+    await open('/presets/warm/define')
+    await moveAll()
+    await go('/presets/mono/define')
+    const store = useSlidersStore()
+    store.dismiss(store.toast!.id)
+    await flushPromises()
+    await move('shadows', 10)
+    await press('Z', { shiftKey: true })
+    expect(said(one('toast'))).toContain('Nothing to redo.')
+    await press('z')
+    expect(router.currentRoute.value.path).toBe('/presets/mono/define')
+    expect(store.values.shadows).toBe(0)
+    await press('z')
+    await press('z')
+    expect(said(one('toast'))).toContain('Nothing to undo.')
+    expect(router.currentRoute.value.path).toBe('/presets/mono/define')
+  })
+
+  it('gives way to a press on a roll that only moved on', async () => {
+    await open('/presets/warm/define')
+    await moveAll()
+    await go('/')
+    expect(all('toast')).toHaveLength(1)
+    useSheetStore().quietPresses += 1
+    await flushPromises()
+    expect(all('toast')).toHaveLength(0)
+    await press('z')
+    expect(router.currentRoute.value.name).toBe('home')
   })
 
   it('undoes with Z on the Presets page, also after the toast has gone', async () => {

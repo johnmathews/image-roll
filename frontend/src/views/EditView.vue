@@ -39,7 +39,7 @@ import {
   withSlider,
 } from '@/lib/edit'
 import { serverSays } from '@/lib/failures'
-import { CAPS } from '@/lib/keymap'
+import { CAPS, undoCap } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
 import { NO_CROP, RATIOS, type Shape, cut, turned } from '@/lib/shape'
 import { END_POINTS } from '@/lib/tone'
@@ -489,6 +489,7 @@ useShortcuts({
   r: either(beginCrop, turnPhoto),
   '\\': either(toggleOriginal, null),
   z: either(edit.stepBack, edit.stepBack),
+  'shift+z': either(edit.stepForward, edit.stepForward),
   'shift+r': either(reset, null),
   s: either(null, () => toSlider('straighten')),
   v: either(null, () => toSlider('vertical')),
@@ -512,6 +513,7 @@ const hints = computed<KeyHint[]>(() =>
         { keys: [CAPS.r], does: K.turn },
         { keys: [CAPS.a], does: K.ratio },
         { keys: [CAPS.o], does: K.swap },
+        { keys: [undoCap()], does: K.undo },
         { keys: [CAPS.backspace], does: K.resetCrop },
         { keys: [CAPS.enter], does: K.apply },
         { keys: [CAPS.esc], does: K.back },
@@ -525,7 +527,7 @@ const hints = computed<KeyHint[]>(() =>
         { keys: [CAPS.c], does: K.clipping },
         { keys: [CAPS.r], does: K.crop },
         { keys: [CAPS.backslash], does: K.original },
-        { keys: [CAPS.z], does: K.undo },
+        { keys: [undoCap()], does: K.undo },
         { keys: [CAPS.enter], does: K.save },
         { keys: [CAPS.esc], does: K.cancel },
       ],
@@ -533,7 +535,14 @@ const hints = computed<KeyHint[]>(() =>
 
 /** The palette's rows do what the buttons do. */
 watch(
-  () => ready.value && [edit.cropping, edit.edited, edit.canStepBack, edit.tonesWork],
+  () =>
+    ready.value && [
+      edit.cropping,
+      edit.edited,
+      edit.canStepBack,
+      edit.canStepForward,
+      edit.tonesWork,
+    ],
   (now) => {
     editCommands.value = now
       ? {
@@ -544,6 +553,7 @@ watch(
           original: toggleOriginal,
           clipping: () => setClipping(!clipping.value),
           undo: edit.canStepBack ? edit.stepBack : null,
+          redo: edit.canStepForward ? edit.stepForward : null,
           reset: edit.edited ? reset : null,
           cancel,
         }

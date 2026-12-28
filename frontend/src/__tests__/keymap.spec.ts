@@ -52,7 +52,8 @@ describe('the keyboard map', () => {
       'Rate shot (1 to 5)',
       'Clear stars (0)',
       'Clear keep (U or X)',
-      'Undo last decision (Z)',
+      'Undo (Ctrl Z or Z)',
+      'Redo (Ctrl ⇧Z or ⇧Z)',
       'Approve roll (⇧A)',
       'Edit shot (⇧E)',
       'Turn photo (R)',
@@ -79,7 +80,8 @@ describe('the keyboard map', () => {
       'Show or hide the clipped tones (C)',
       'Crop photo (R)',
       'Show the original (\\)',
-      'Undo last change (Z)',
+      'Undo (Ctrl Z or Z)',
+      'Redo (Ctrl ⇧Z or ⇧Z)',
       'Reset edits (⇧R)',
       'Save edits (⏎)',
       'Cancel (Esc)',
@@ -106,7 +108,8 @@ describe('the keyboard map', () => {
       'Define preset (A)',
       'Show two pictures or one (S)',
       'Show or hide the clipped tones (C)',
-      'Undo last change (Z)',
+      'Undo (Ctrl Z or Z)',
+      'Redo (Ctrl ⇧Z or ⇧Z)',
       'Move the chosen point (← or → or ↑ or ↓)',
       'Remove the chosen point (⌫)',
       'Keyboard shortcuts (?)',
@@ -280,7 +283,7 @@ describe('the sheet’s filter', () => {
       'Back to contact sheet (Esc or G)',
       'Contact sheet (G then C)',
     ])
-    expect(found('deciding undo')).toEqual(['Undo last decision (Z)'])
+    expect(found('deciding undo')).toEqual(['Undo (Ctrl Z or Z)'])
     expect(found('slash')).toEqual(['Search (/)', 'Show the original (\\)'])
     expect(found('docs')).toEqual(['Search (/)'])
     expect(found('KEEP')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Clear keep (U or X)'])

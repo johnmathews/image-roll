@@ -7,8 +7,9 @@ The keys for the current screen, always in view along the bottom.
 - The verb stands alone, because the key acts on the focused shot: "Keep", "Clear", "Rate".
 - A range of keys is two Keycaps with "to" between them, `space-1` apart: "1 to 5 Rate" (Keycap).
 - Shown at 640px and wider. Below that the PhoneActionBar takes its place.
-- Undo is absent on purpose. The Z key shows on the Toast while there is something to undo. The EditView is the exception: Z undoes every step there, and most steps have no toast.
-- 0 Clear stars is absent on purpose, as Z and ⇧A are (mockup `261216-star-ratings`): with it the bar takes two rows below a window of about 1190px. 0 is in the ShortcutSheet and on the ShotDetail's "Clear stars" button.
+- Undo is absent on purpose on a roll: ⌘Z shows on the Toast after each action. The EditView, its crop mode and the DefineScreen are the exception, with "⌘Z Undo": most steps there have no toast.
+- Redo is in no bar. The ShortcutSheet lists it, and the Toast offers it after an undo.
+- 0 Clear stars is absent on purpose, as Undo and ⇧A are (mockup `261216-star-ratings`): with it the bar takes two rows below a window of about 1190px. 0 is in the ShortcutSheet and on the ShotDetail's "Clear stars" button.
 
 - **R Turn and A Auto exposure are absent on the contact sheet and in the shot view** (brand design call 163), so that the bar keeps its one row. They are in the LargeView's bar, in the ShortcutSheet, in the CommandPalette and on the ShotDetail's buttons.
 
@@ -16,7 +17,7 @@ The keys for the current screen, always in view along the bottom.
 | --- | --- | --- | --- |
 | Contact sheet | 895px | 1103px | 1290px |
 | Shot detail view | 970px | 1178px | 1364px |
-| EditView, no side column | 981px, crop mode 995px | | In it already |
+| EditView, no side column | 988px, crop mode 1072px | | In it already |
 
 ## States
 
@@ -25,8 +26,8 @@ The keys for the current screen, always in view along the bottom.
 | Contact sheet | L H Move, P Keep, U Clear, 1 to 5 Rate, E Full screen, ⏎ Open, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | Shot detail view | L H Next and previous, P Keep, U Clear, 1 to 5 Rate, E Full screen, Esc Back, ⇧E Edit, ? Shortcuts, / Search, ⌘K Commands |
 | An approved roll, and between the two presses of ApproveRoll | Keep, Clear, Rate and Edit are absent |
-| EditView | P Preset, T Next tab, ↑ ↓ Choose, ← → Adjust, A Auto exposure, C Clipping, R Crop, \ Original, Z Undo, ⏎ Save, Esc Cancel |
-| EditView, crop mode | ← → ↑ ↓ Move, ⇧ Move further, S V H Straighten, Vertical, Horizontal, R Turn, A Ratio, O Swap, ⌫ Reset crop, ⏎ Apply, Esc Back |
+| EditView | P Preset, T Next tab, ↑ ↓ Choose, ← → Adjust, A Auto exposure, C Clipping, R Crop, \ Original, ⌘Z Undo, ⏎ Save, Esc Cancel |
+| EditView, crop mode | ← → ↑ ↓ Move, ⇧ Move further, S V H Straighten, Vertical, Horizontal, R Turn, A Ratio, O Swap, ⌘Z Undo, ⌫ Reset crop, ⏎ Apply, Esc Back |
 | After G | G then · R Roll list · C Contact sheet · S Settings · P Profile · Esc Cancel, in place of the screen's hints |
 
 A hint is listed only when its key works. No hint is ever faded.
@@ -41,7 +42,7 @@ The LargeView draws its own bar in this style, with the shot's words on the left
 
 ## The move after a decision
 
-P keeps the focused shot and moves focus to the next shot in order, across groups, as L does. U, or X, clears the keep and its stars and moves on. 1 to 5 give the shot that many stars, keep it and move on; 0 clears the stars, keeps the shot and moves on. On a shot already kept P changes nothing and moves on with no toast, and so does U on an undecided shot. On the last shot of the roll focus stays. Z puts focus back on the shot it undid. E opens the LargeView of the focused shot.
+P keeps the focused shot and moves focus to the next shot in order, across groups, as L does. U, or X, clears the keep and its stars and moves on. 1 to 5 give the shot that many stars, keep it and move on; 0 clears the stars, keeps the shot and moves on. On a shot already kept P changes nothing and moves on with no toast, and so does U on an undecided shot. On the last shot of the roll focus stays. Undo puts focus back on the shot it undid, also when the press had changed nothing. Redo of one shot's decision moves on to the next shot, as its key did, and redo of an edit stays on the shot. E opens the LargeView of the focused shot.
 
 ## You provide
 
