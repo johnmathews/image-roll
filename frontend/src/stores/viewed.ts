@@ -107,7 +107,8 @@ export function useMarks(on: {
     }
     let kept: readonly number[]
     try {
-      ;({ kept } = await api.setViewed(roll, ids, viewed, options))
+      // A server from before says nothing of the kept ones.
+      kept = (await api.setViewed(roll, ids, viewed, options)).kept ?? []
     } catch (failure) {
       const { status } = asApiError(failure)
       if (status < 400 || status >= 500 || FOR_LATER.has(status)) return false

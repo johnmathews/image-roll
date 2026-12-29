@@ -281,6 +281,57 @@ test('Next shot in the palette of the shot view marks the shot that is left and 
   expect(new Set(await crossed(page))).toEqual(new Set([...rejected(roll), order[at]!.id]))
 })
 
+for (const { width: across, height, called } of [
+  { width: 640, height: 400, called: '200% zoom in a window of 1280 by 800' },
+  { width: 853, height: 533, called: '150% zoom there' },
+  { width: 1280, height: 500, called: 'a wide and low window' },
+]) {
+  test(`in a low window the header scrolls away and the key bar goes: ${called}`, async ({
+    page,
+    demo,
+  }) => {
+    await page.setViewportSize({ width: across, height })
+    await openSheet(page, demo)
+    const header = page.locator('.sheet-head')
+    const bar = page.locator('footer', { hasText: 'Move' })
+    await expect(header).toBeInViewport()
+    await expect(bar).toBeHidden()
+    // J goes down three rows: the focused photo shows whole, and the header is out of the way.
+    for (let row = 0; row < 3; row += 1) await page.keyboard.press('j', { delay: 20 })
+    await expect(header).not.toBeInViewport()
+    const photo = (await focusedShot(page).boundingBox())!
+    // Scrolling stops at fractions of a pixel.
+    expect(photo.y).toBeGreaterThan(-1)
+    expect(photo.y + photo.height).toBeLessThan(height + 1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(across)
+    // Approve roll by its key: its buttons are in view, and so is what they do.
+    await page.keyboard.press('Shift+A')
+    await expect(page.locator('.sheet-note')).toBeInViewport()
+    await expect(page.locator('.sheet-act button').first()).toBeInViewport()
+    await page.keyboard.press('Escape')
+    // A window that is high enough has both again.
+    await page.setViewportSize({ width: across, height: 720 })
+    await expect(header).toBeInViewport()
+    await expect(bar).toBeVisible()
+  })
+}
+
+test('in a low, wide window the suggestions stay beside the photos', async ({ page, demo }) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await openSheet(page, demo)
+  await page.locator('#weights-toggle').click()
+  const panel = page.locator('#weights-panel')
+  await expect(panel).toBeInViewport()
+  await tile(page, readingOrder(await apiRoll(demo)).at(-1)!.id).scrollIntoViewIfNeeded()
+  await expect(page.locator('.sheet-head')).not.toBeInViewport()
+  const box = (await panel.boundingBox())!
+  expect(box.y).toBeGreaterThan(-1)
+  expect(box.y + box.height).toBeLessThan(501)
+  // Its last control is reached by scrolling the panel.
+  await page.locator('#weights-reset').scrollIntoViewIfNeeded()
+  await expect(page.locator('#weights-reset')).toBeInViewport()
+})
+
 test('a page that is closed right after a key press still sends its marks', async ({
   page,
   freshDemo: demo,
@@ -346,6 +397,49 @@ test('a page that is closed right after three keeps sends them all', async ({
       return ids.map((id) => shotOf(roll, id).decision)
     })
     .toEqual(['keep', 'keep', 'keep'])
+})
+
+test('a switch to another tab keeps the order of the keeps, so undo takes back the last', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  const ids = readingOrder(await apiRoll(demo))
+    .slice(0, 3)
+    .map((shot) => shot.id)
+  await openSheet(page, demo)
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(ids[0]))
+  const sent: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'PUT') sent.push(new URL(request.url()).pathname)
+  })
+  const decisions = async (): Promise<string[]> => {
+    const roll = await apiRoll(demo)
+    return ids.map((id) => shotOf(roll, id).decision)
+  }
+  const show = (state: 'hidden' | 'visible'): Promise<void> =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'visibilityState', { value, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+  const catalogue = new DatabaseSync(join(demo.root, '10_cull', 'catalogue.db'))
+  try {
+    catalogue.exec('BEGIN IMMEDIATE')
+    for (const id of ids) {
+      await page.keyboard.press('p')
+      await expect(tile(page, id)).toContainText('Kept')
+    }
+    await show('hidden')
+    // Long enough for a request that should not go.
+    await page.waitForTimeout(300)
+    expect(sent).toEqual([`/api/shots/${ids[0]}/decision`])
+    await show('visible')
+    catalogue.exec('ROLLBACK')
+  } finally {
+    catalogue.close()
+  }
+  await expect.poll(decisions).toEqual(['keep', 'keep', 'keep'])
+  await page.keyboard.press('z')
+  await expect.poll(decisions).toEqual(['keep', 'keep', 'undecided'])
 })
 
 test('a photo that another window kept has no cross for long', async ({

@@ -574,7 +574,7 @@ export interface DecisionResult {
 export interface ViewedResult {
   counts: Counts
   /** Those of the request's shots that are marked keep: they have no cross, whatever was sent. */
-  kept: number[]
+  kept?: number[]
 }
 
 /** `POST /api/rolls/{name}/undo` and `POST /api/rolls/{name}/redo` (§4.7). */

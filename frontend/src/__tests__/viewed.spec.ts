@@ -90,6 +90,15 @@ describe('what marks a shot viewed (section 2 item 3)', () => {
     sheet.decideAndMove('undecided')
     expect(crosses()).toEqual([3, 38])
   })
+  it('L on the last shot, where focus stays, once', async () => {
+    await open()
+    sheet.focus(38)
+    sheet.move(1)
+    expect([sheet.focusedId, crosses()]).toEqual([38, [38]])
+    sheet.move(1)
+    await settle()
+    expect(server.log).toEqual(['viewed 38 true'])
+  })
   it('a keep, which shows once the keep is cleared', async () => {
     await open()
     sheet.decideAndMove('keep')
@@ -122,12 +131,17 @@ describe('what never marks one (section 2 item 4)', () => {
     expect(state(3)).toBe('kept')
     expect(crosses()).toEqual([4])
   })
-  it('L on the last shot and H on the first, which move nowhere', async () => {
+  it('H on the first shot, which moves nowhere', async () => {
     await open()
     sheet.move(-1)
-    sheet.focus(38)
-    sheet.move(1)
     expect(crosses()).toEqual([])
+  })
+  it('a held L that arrives at the last shot and goes on', async () => {
+    await open()
+    sheet.focus(18)
+    sheet.move(1, true)
+    sheet.move(1, true)
+    expect([sheet.focusedId, crosses()]).toEqual([38, []])
   })
   it('undo and redo', async () => {
     await open()
@@ -397,66 +411,160 @@ describe('how the marks reach the server', () => {
     await flushPromises()
     expect(server.decision(4)).toBe('keep')
   })
-  it('lets every keep that waits go when the page hides, not only the first', async () => {
-    await open()
-    const holds: (() => void)[] = []
-    server.gate = (what) =>
-      what.startsWith('keep') ? new Promise((resolve) => holds.push(resolve)) : Promise.resolve()
-    sheet.decideAndMove('keep') // 3
-    sheet.decideAndMove('keep') // 4
-    sheet.decideAndMove('undecided') // X on 2, which only moves on
-    sheet.decideAndMove('keep') // 7
-    await flushPromises()
-    const keeps = (): string[] => server.log.filter((what) => what.startsWith('keep'))
-    expect(keeps()).toEqual(['keep 3'])
-    sheet.sendMarksNow()
-    await flushPromises()
-    expect(keeps()).toEqual(['keep 3', 'keep 4', 'keep 7'])
-    // The page was only hidden: the answers come in another order, and the roll is read after them.
-    for (const letGo of holds.toReversed()) {
-      letGo()
-      await flushPromises()
+  describe('decisions, as the page goes', () => {
+    /** Holds the answers of these until the test lets one go. */
+    const hold = (...held: string[]): Map<string, () => void> => {
+      const answers = new Map<string, () => void>()
+      server.gate = (what) =>
+        held.some((each) => what.startsWith(each))
+          ? new Promise((resolve) => answers.set(what, resolve))
+          : Promise.resolve()
+      return answers
     }
+    it('lets every keep that waits go when the page closes, not only the first', async () => {
+      await open()
+      const answers = hold('keep')
+      sheet.decideAndMove('keep') // 3
+      sheet.decideAndMove('keep') // 4
+      sheet.decideAndMove('undecided') // X on 2, which only moves on
+      sheet.decideAndMove('keep') // 7
+      await flushPromises()
+      expect([...answers.keys()]).toEqual(['keep 3'])
+      sheet.sendAllNow()
+      await flushPromises()
+      expect([...answers.keys()]).toEqual(['keep 3', 'keep 4', 'keep 7'])
+      // The browser brought the page back: the answers come in another order, and a read follows.
+      for (const answer of [...answers.values()].toReversed()) {
+        answer()
+        await flushPromises()
+      }
+      await settle()
+      expect(server.log.at(-1)).toBe('read')
+      expect([3, 4, 7].map(state)).toEqual(['kept', 'kept', 'kept'])
+      expect(sheet.roll?.undoable).toBe(3)
+    })
+    it('keeps them in their order when the page is only hidden: ⌘Z takes back the last', async () => {
+      await open()
+      await sheet.decide('keep', [3])
+      const answers = hold('undecided', 'keep')
+      void sheet.decide('undecided', [3])
+      void sheet.decide('keep', [3])
+      void sheet.decide('keep', [7])
+      sheet.sendMarksNow() // another tab, and back
+      await flushPromises()
+      expect([...answers.keys()]).toEqual(['undecided 3'])
+      for (const what of ['undecided 3', 'keep 3', 'keep 7']) {
+        answers.get(what)!()
+        await flushPromises()
+      }
+      await sheet.undo()
+      await settle()
+      expect([state(3), server.decision(7)]).toEqual(['kept', 'undecided'])
+    })
+    it('lets them go as it closes after it was hidden, when what held them is answered', async () => {
+      await open()
+      await sheet.decide('keep', [11])
+      const answers = hold('undo', 'keep')
+      void sheet.undo()
+      void sheet.decide('keep', [3])
+      void sheet.decide('keep', [4])
+      sheet.sendAllNow()
+      await flushPromises()
+      expect([...answers.keys()]).toEqual(['undo'])
+      answers.get('undo')!()
+      await flushPromises()
+      expect([...answers.keys()]).toEqual(['undo', 'keep 3'])
+      sheet.sendAllNow()
+      await flushPromises()
+      expect([...answers.keys()]).toEqual(['undo', 'keep 3', 'keep 4'])
+    })
+    it('lets no keep go past an undo: it would take back that keep', async () => {
+      await open()
+      hold('keep 3')
+      sheet.decideAndMove('keep')
+      void sheet.undo()
+      void sheet.decide('keep', [7])
+      sheet.sendAllNow()
+      await flushPromises()
+      expect(server.log).toEqual(['keep 3'])
+    })
+    it('lets a keep go past an undo of another roll', async () => {
+      await open()
+      await sheet.decide('keep', [3])
+      hold('undo', 'keep')
+      void sheet.undo()
+      await flushPromises()
+      const other = demoRoll()
+      fake.getRoll.mockResolvedValue({ ...other, roll: { ...other.roll, name: 'other' } })
+      await sheet.load('other')
+      server.log.length = 0
+      void sheet.decide('keep', [4])
+      void sheet.decide('keep', [7])
+      sheet.sendAllNow()
+      await flushPromises()
+      expect(server.log).toEqual(['keep 4', 'keep 7'])
+    })
+    it('lets no decision go past an earlier one of the same shot', async () => {
+      await open()
+      hold('keep 3')
+      void sheet.decide('keep', [3])
+      void sheet.decide('undecided', [3])
+      void sheet.decide('keep', [7])
+      sheet.sendAllNow()
+      await flushPromises()
+      expect(server.log).toEqual(['keep 3', 'keep 7'])
+    })
+    it('holds an undo back until every keep that went out is answered', async () => {
+      await open()
+      const answers = hold('keep 3')
+      sheet.decideAndMove('keep')
+      sheet.decideAndMove('keep')
+      sheet.sendAllNow()
+      await flushPromises()
+      void sheet.undo()
+      await flushPromises()
+      expect(server.log).toEqual(['keep 3', 'keep 4'])
+      answers.get('keep 3')!()
+      await flushPromises()
+      expect(server.log).toContain('undo')
+    })
+    it('forgets no press that moved on when nothing had to pass', async () => {
+      await open()
+      sheet.decideAndMove('undecided') // X on 3
+      await settle()
+      sheet.sendAllNow()
+      await sheet.undo()
+      expect([sheet.focusedId, crosses()]).toEqual([3, []])
+    })
+    it('forgets the presses that only moved on, whose place among the actions is lost', async () => {
+      await open()
+      const answers = hold('keep')
+      sheet.decideAndMove('keep') // 3
+      sheet.decideAndMove('undecided') // X on 4
+      sheet.decideAndMove('keep') // 2
+      sheet.sendAllNow()
+      await flushPromises()
+      answers.get('keep 2')!()
+      await flushPromises()
+      answers.get('keep 3')!()
+      await settle()
+      await sheet.undo()
+      await settle()
+      // The server's newest action, and the cross stays.
+      expect([server.decision(3), server.decision(2), state(4)]).toEqual([
+        'undecided',
+        'keep',
+        'rejected',
+      ])
+    })
+  })
+  it('sends a keep to a server from before the marks named the kept shots', async () => {
+    await open()
+    fake.setViewed.mockImplementation(async () => ({ counts: server.counts() }))
+    sheet.move(1)
+    sheet.decideAndMove('keep')
     await settle()
-    expect(server.log.at(-1)).toBe('read')
-    expect([3, 4, 7].map(state)).toEqual(['kept', 'kept', 'kept'])
-    expect(sheet.roll?.undoable).toBe(3)
-  })
-  it('lets no keep go past an undo as the page hides: it would take back that keep', async () => {
-    await open()
-    server.gate = (what) => (what === 'keep 3' ? new Promise(() => undefined) : Promise.resolve())
-    sheet.decideAndMove('keep')
-    void sheet.undo()
-    void sheet.decide('keep', [7])
-    sheet.sendMarksNow()
-    await flushPromises()
-    expect(server.log).toEqual(['keep 3'])
-  })
-  it('lets no decision go past an earlier one of the same shot as the page hides', async () => {
-    await open()
-    server.gate = (what) => (what === 'keep 3' ? new Promise(() => undefined) : Promise.resolve())
-    void sheet.decide('keep', [3])
-    void sheet.decide('undecided', [3])
-    void sheet.decide('keep', [7])
-    sheet.sendMarksNow()
-    await flushPromises()
-    expect(server.log).toEqual(['keep 3', 'keep 7'])
-  })
-  it('holds an undo back until every keep that went out as the page hid is answered', async () => {
-    await open()
-    let letGo = (): void => undefined
-    server.gate = (what) =>
-      what === 'keep 3' ? new Promise((resolve) => (letGo = resolve)) : Promise.resolve()
-    sheet.decideAndMove('keep')
-    sheet.decideAndMove('keep')
-    sheet.sendMarksNow()
-    await flushPromises()
-    void sheet.undo()
-    await flushPromises()
-    expect(server.log).toEqual(['keep 3', 'keep 4'])
-    letGo()
-    await flushPromises()
-    expect(server.log).toContain('undo')
+    expect([server.decision(4), sheet.refusals]).toEqual(['keep', []])
   })
   it('waits for what went out as the page hid, before the next request', async () => {
     await open()
@@ -834,7 +942,7 @@ describe('many random reviews', () => {
       } else {
         presses.push(roll < 0.8 ? 'L' : 'H')
         sheet.move(roll < 0.8 ? 1 : -1)
-        if (sheet.focusedId !== from) leave(from)
+        if (sheet.focusedId !== from || (roll < 0.8 && from === ids.at(-1))) leave(from)
       }
       const shown = new Map(sheet.all.map((each) => [each.id, stateIs(each)]))
       expect([presses.join(''), shown]).toEqual([presses.join(''), model])

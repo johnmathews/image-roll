@@ -1,4 +1,4 @@
-The keys for the current screen, always in view along the bottom.
+The keys for the current screen, in view along the bottom.
 
 ## Use
 
@@ -7,6 +7,7 @@ The keys for the current screen, always in view along the bottom.
 - The verb stands alone, because the key acts on the focused shot: "Keep", "Reject", "Rate".
 - A range of keys is two Keycaps with "to" between them, `space-1` apart: "1 to 5 Rate" (Keycap).
 - Shown at 640px and wider. Below that the PhoneActionBar takes its place.
+- **Absent on the contact sheet in a window lower than 560px,** where it takes the room of the photos (SheetHeader, "In a low window"). Every key works there, and the ShortcutSheet lists them. The list after G is absent there too.
 - Undo is absent on purpose on a roll: ⌘Z shows on the Toast after each action. The EditView, its crop mode and the DefineScreen are the exception, with "⌘Z Undo": most steps there have no toast.
 - Redo is in no bar. The ShortcutSheet lists it, and the Toast offers it after an undo.
 - 0 Clear stars is absent on purpose, as Undo and ⇧A are (mockup `261216-star-ratings`): with it the bar takes two rows below a window of about 1190px. 0 is in the ShortcutSheet and on the ShotDetail's "Clear stars" button.
