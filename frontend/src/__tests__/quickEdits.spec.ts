@@ -191,6 +191,24 @@ describe('the queue of turns', () => {
     expect(sheet.focused).toMatchObject({ edited: false, edited_pictures: null })
   })
 
+  it('shows the photo of an undone edit, also when Kept only hid it', async () => {
+    fake.turnPhoto.mockResolvedValue(saved({ turn: 1 }, 't1'))
+    fake.undo.mockResolvedValue({
+      roll: ROLL,
+      action: 'a',
+      restored: [],
+      edit: { shot_id: PHOTO, edited: false, edited_pictures: null },
+      counts: demoRoll().roll.counts,
+      undoable: 0,
+    })
+    const sheet = await opened()
+    await sheet.turnPhoto()
+    sheet.toggleKeptOnly()
+    expect(sheet.focused).toBeNull()
+    await sheet.undo()
+    expect([sheet.keptOnly, sheet.focused?.id]).toEqual([false, PHOTO])
+  })
+
   it('does not undo an older action when the turn before Z failed', async () => {
     const calls = byHand<EditResult>(fake.turnPhoto)
     const sheet = await opened()

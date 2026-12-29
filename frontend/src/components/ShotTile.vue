@@ -119,7 +119,7 @@ const label = computed(() =>
     state: state.value.word,
     stars: stars.value,
     edited: props.shot.edited === true,
-    editProblem: props.shot.edited_pictures?.problem?.message ?? null,
+    editProblem: failed.value ? null : (props.shot.edited_pictures?.problem?.message ?? null),
     quick: props.shot.edited_pictures?.quick === true && !failed.value,
     score: score.value,
     rank: rank.value,

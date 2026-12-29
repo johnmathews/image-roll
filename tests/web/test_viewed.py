@@ -88,7 +88,7 @@ def test_every_answer_with_a_shot_or_counts_has_the_mark(
     before = never_viewed(dataset)
     decide(client, first, "keep")
     answer = mark(client, dataset, second)
-    assert answer == {"counts": sheet(client, dataset)["roll"]["counts"]}
+    assert answer == {"counts": sheet(client, dataset)["roll"]["counts"], "kept": []}
     assert answer["counts"]["not_viewed"] == before - 2 == never_viewed(dataset)
 
     detail = sheet(client, dataset)
@@ -102,6 +102,19 @@ def test_every_answer_with_a_shot_or_counts_has_the_mark(
     assert all(shot["viewed"] is by_id[shot["id"]] for shot in found["shots"])
     tuned = client.post("/api/tuning/preview", json={"tuning": {}, "roll": roll.name}).json()
     assert tuned["roll"]["counts"] == answer["counts"]
+
+
+@pytest.mark.parametrize("sent", [True, False])
+def test_the_answer_names_the_shots_that_are_kept(
+    client: TestClient, dataset: Settings, sent: bool
+) -> None:
+    """Another window can have kept a shot that this page still shows as not kept. Kept shots that
+    the request doesn't name are left out."""
+    first, second, third = stills(dataset, 3)
+    decide(client, first, "keep")
+    decide(client, third, "keep")
+    assert mark(client, dataset, second, first, viewed=sent)["kept"] == [first]
+    assert viewed(dataset, first, second) == [True, sent]
 
 
 @pytest.mark.parametrize("state", [RollState.APPROVED, RollState.UPLOADED])

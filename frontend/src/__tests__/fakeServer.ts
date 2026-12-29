@@ -4,7 +4,15 @@
  * change what it has as another window would.
  */
 import { ApiError } from '@/api/client'
-import type { Counts, Decision, DecisionChange, RollDetail, Shot, UndoResult } from '@/api/types'
+import type {
+  Counts,
+  Decision,
+  DecisionChange,
+  RollDetail,
+  Shot,
+  UndoResult,
+  ViewedResult,
+} from '@/api/types'
 
 interface Held {
   decision: Decision
@@ -81,13 +89,13 @@ export class FakeServer {
     _roll: string,
     ids: readonly number[],
     viewed: boolean,
-  ): Promise<{ counts: Counts }> => {
+  ): Promise<ViewedResult> => {
     await this.arrive(`viewed ${[...ids].join()} ${viewed}`)
     for (const id of ids) {
       const each = this.held.get(id)!
       if (viewed || each.decision !== 'keep') each.viewed = viewed
     }
-    return { counts: this.counts() }
+    return { counts: this.counts(), kept: ids.filter((id) => this.decision(id) === 'keep') }
   }
 
   private change(id: number, to: Held): DecisionChange {

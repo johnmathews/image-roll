@@ -397,6 +397,67 @@ describe('how the marks reach the server', () => {
     await flushPromises()
     expect(server.decision(4)).toBe('keep')
   })
+  it('lets every keep that waits go when the page hides, not only the first', async () => {
+    await open()
+    const holds: (() => void)[] = []
+    server.gate = (what) =>
+      what.startsWith('keep') ? new Promise((resolve) => holds.push(resolve)) : Promise.resolve()
+    sheet.decideAndMove('keep') // 3
+    sheet.decideAndMove('keep') // 4
+    sheet.decideAndMove('undecided') // X on 2, which only moves on
+    sheet.decideAndMove('keep') // 7
+    await flushPromises()
+    const keeps = (): string[] => server.log.filter((what) => what.startsWith('keep'))
+    expect(keeps()).toEqual(['keep 3'])
+    sheet.sendMarksNow()
+    await flushPromises()
+    expect(keeps()).toEqual(['keep 3', 'keep 4', 'keep 7'])
+    // The page was only hidden: the answers come in another order, and the roll is read after them.
+    for (const letGo of holds.toReversed()) {
+      letGo()
+      await flushPromises()
+    }
+    await settle()
+    expect(server.log.at(-1)).toBe('read')
+    expect([3, 4, 7].map(state)).toEqual(['kept', 'kept', 'kept'])
+    expect(sheet.roll?.undoable).toBe(3)
+  })
+  it('lets no keep go past an undo as the page hides: it would take back that keep', async () => {
+    await open()
+    server.gate = (what) => (what === 'keep 3' ? new Promise(() => undefined) : Promise.resolve())
+    sheet.decideAndMove('keep')
+    void sheet.undo()
+    void sheet.decide('keep', [7])
+    sheet.sendMarksNow()
+    await flushPromises()
+    expect(server.log).toEqual(['keep 3'])
+  })
+  it('lets no decision go past an earlier one of the same shot as the page hides', async () => {
+    await open()
+    server.gate = (what) => (what === 'keep 3' ? new Promise(() => undefined) : Promise.resolve())
+    void sheet.decide('keep', [3])
+    void sheet.decide('undecided', [3])
+    void sheet.decide('keep', [7])
+    sheet.sendMarksNow()
+    await flushPromises()
+    expect(server.log).toEqual(['keep 3', 'keep 7'])
+  })
+  it('holds an undo back until every keep that went out as the page hid is answered', async () => {
+    await open()
+    let letGo = (): void => undefined
+    server.gate = (what) =>
+      what === 'keep 3' ? new Promise((resolve) => (letGo = resolve)) : Promise.resolve()
+    sheet.decideAndMove('keep')
+    sheet.decideAndMove('keep')
+    sheet.sendMarksNow()
+    await flushPromises()
+    void sheet.undo()
+    await flushPromises()
+    expect(server.log).toEqual(['keep 3', 'keep 4'])
+    letGo()
+    await flushPromises()
+    expect(server.log).toContain('undo')
+  })
   it('waits for what went out as the page hid, before the next request', async () => {
     await open()
     const holds: (() => void)[] = []
@@ -509,6 +570,34 @@ describe('a read that is older than a mark', () => {
     await settle()
     expect(crosses()).toEqual([])
     expect(server.viewed(3)).toBe(false)
+  })
+  it('leaves no cross on a photo that another window kept', async () => {
+    await open()
+    // That window took a photo of the group out and put another in: as many are kept as before.
+    await server.setDecision(ROLL, [2], 'keep')
+    await sheet.refresh()
+    await server.setDecision(ROLL, [2], 'undecided')
+    await server.setDecision(ROLL, [4], 'keep')
+    sheet.move(1)
+    sheet.move(1)
+    expect(crosses()).toEqual([3, 4])
+    await settle()
+    expect(crosses()).toEqual([3, 2]) // that window's X on 2 is a cross here too
+    expect(state(4)).toBe('kept')
+  })
+  it('leaves none either when the page hides right after the move, to the other window', async () => {
+    await open()
+    await server.setDecision(ROLL, [3], 'keep')
+    sheet.move(1)
+    sheet.sendMarksNow()
+    await flushPromises()
+    expect(crosses()).toEqual([])
+  })
+  it('does not read the roll again after marks on photos that no window kept', async () => {
+    await open()
+    sheet.move(1)
+    await settle()
+    expect(server.log).toEqual(['viewed 3 true'])
   })
   it('shows what another window marked', async () => {
     await open()
@@ -670,6 +759,28 @@ describe('Kept only', () => {
     await settle()
     expect(server.log.filter((what) => what !== 'read')).not.toContain('viewed 10 true')
     expect(order()).toContain(sheet.focusedId)
+  })
+  it('goes off when an undo goes back to a photo that it hides, and says its name', async () => {
+    await kept()
+    sheet.focus(10)
+    sheet.decideAndMove('undecided') // X on a photo that is not kept
+    sheet.toggleKeptOnly()
+    await sheet.undo()
+    expect([sheet.keptOnly, sheet.focusedId, sheet.focused?.id]).toEqual([false, 10, 10])
+    expect(sheet.toast?.text).toContain(sheet.shot(10)!.name)
+  })
+  it('closes the large view once its only keep is refused, so F works again', async () => {
+    await open()
+    server.refuse = (what) =>
+      what === 'keep 3' ? new ApiError(500, 'operation_failed', 'no') : null
+    void sheet.decide('keep', [3])
+    sheet.toggleKeptOnly()
+    sheet.openLarge()
+    expect(sheet.large).toBe(true)
+    await settle()
+    expect([sheet.order.length, sheet.large]).toEqual([0, false])
+    sheet.toggleKeptOnly()
+    expect(sheet.large).toBe(false)
   })
   it('is not remembered for another roll', async () => {
     await kept()

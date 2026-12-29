@@ -40,7 +40,8 @@ export interface Marks {
 export function useMarks(on: {
   /** Puts a send in the queue of the writes: no decision crosses it. */
   inQueue: (send: () => Promise<void>) => void
-  saved: (roll: string, ids: readonly number[], viewed: boolean) => void
+  /** `kept` names those of the shots that the server holds as kept: a mark means nothing on them. */
+  saved: (roll: string, ids: readonly number[], viewed: boolean, kept: readonly number[]) => void
   /** The server will not have these. */
   refused: (roll: string, ids: readonly number[]) => void
 }): Marks {
@@ -104,8 +105,9 @@ export function useMarks(on: {
     const settled = (): void => {
       for (const id of ids) if (marks.get(id) === viewed) marks.delete(id)
     }
+    let kept: readonly number[]
     try {
-      await api.setViewed(roll, ids, viewed, options)
+      ;({ kept } = await api.setViewed(roll, ids, viewed, options))
     } catch (failure) {
       const { status } = asApiError(failure)
       if (status < 400 || status >= 500 || FOR_LATER.has(status)) return false
@@ -116,7 +118,7 @@ export function useMarks(on: {
     moment += 1
     for (const id of ids) of(saved, roll).set(id, { viewed, at: moment })
     settled()
-    on.saved(roll, ids, viewed)
+    on.saved(roll, ids, viewed, kept)
     return true
   }
 

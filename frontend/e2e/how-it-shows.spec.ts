@@ -1,6 +1,9 @@
 // How the contact sheet shows (docs/frontend.md §5.2, §6.4 and §8): the photo size, one group per row or
 // groups side by side, Kept only, the marks of the shots that were left, the blue border of a suggested
 // photo, the header at three widths and the Suggestions tooltip. What only a browser can show.
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
 import type { Page } from '@playwright/test'
 
 import type { Demo } from './support/demo.ts'
@@ -311,6 +314,71 @@ test('a page that is closed right after a keep still sends it, however slow the 
       return shots.find((shot) => shot.id === second!.id)?.decision
     })
     .toBe('keep')
+})
+
+test('a page that is closed right after three keeps sends them all', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  const ids = readingOrder(await apiRoll(demo))
+    .slice(0, 3)
+    .map((shot) => shot.id)
+  await openSheet(page, demo)
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(ids[0]))
+  // The server is slow: another program holds the catalogue, so the first keep has no answer yet and
+  // the others wait for it in the page. Two would prove nothing here: Playwright ends the first
+  // request as the page goes, and the second one then goes by itself.
+  const catalogue = new DatabaseSync(join(demo.root, '10_cull', 'catalogue.db'))
+  try {
+    catalogue.exec('BEGIN IMMEDIATE')
+    for (const id of ids) {
+      await page.keyboard.press('p')
+      await expect(tile(page, id)).toContainText('Kept')
+    }
+    await page.goto('about:blank')
+    catalogue.exec('ROLLBACK')
+  } finally {
+    catalogue.close()
+  }
+  await expect
+    .poll(async () => {
+      const roll = await apiRoll(demo)
+      return ids.map((id) => shotOf(roll, id).decision)
+    })
+    .toEqual(['keep', 'keep', 'keep'])
+})
+
+test('a photo that another window kept has no cross for long', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  const [first] = readingOrder(await apiRoll(demo))
+  expect(first!.viewed).toBe(false)
+  await openSheet(page, demo)
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(first!.id))
+  await decide(demo, [first!.id], 'keep')
+  await page.keyboard.press('l')
+  await expect(tile(page, first!.id)).toContainText('Rejected')
+  await expect(tile(page, first!.id)).toContainText('Kept')
+  expect(await crossed(page)).not.toContain(first!.id)
+})
+
+test('Keep suggested photos in Kept only keeps those that it hides too', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  const kept = await withKeepers(demo, 12)
+  const wanted = readingOrder(await apiRoll(demo))
+    .filter((shot) => shot.decision === 'keep' || shot.analysis?.suggestion === 'pick')
+    .map((shot) => shot.id)
+  expect(wanted.length).toBeGreaterThan(kept.length)
+  await openSheet(page, demo)
+  await page.keyboard.press('f')
+  await expect(page.locator('main')).toContainText(`Showing the ${kept.length} photos you kept.`)
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.getByRole('option', { name: 'Keep suggested photos' }).click()
+  await expect(page.locator('main')).toContainText(`Showing the ${wanted.length} photos you kept.`)
+  expect((await tiles(page)).map((each) => each.id)).toEqual(wanted)
 })
 
 test('a suggested photo has a blue border until it is left, and nothing moves when it goes', async ({

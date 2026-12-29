@@ -598,7 +598,15 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             catalogue.set_viewed(
                 roll.id, [shot.id for shot in shots], body.viewed, actor=review.ACTOR
             )
-            return {"counts": payloads.counts(catalogue.list_shots(roll.id))}
+            # Read again: a page that still shows one of them as not kept learns it here.
+            now = catalogue.list_shots(roll.id)
+            asked = {shot.id for shot in shots}
+            return {
+                "counts": payloads.counts(now),
+                "kept": [
+                    shot.id for shot in now if shot.id in asked and shot.decision is Decision.KEEP
+                ],
+            }
 
     @app.post("/api/rolls/{name}/undo", dependencies=json_only)
     def undo(name: str, body: EmptyBody) -> Json:
