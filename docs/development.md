@@ -1,6 +1,6 @@
 # Development
 
-**Status:** active. **Last updated:** 2026-12-26. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
+**Status:** active. **Last updated:** 2026-12-29. **Last verified:** 2026-12-18 ([CI workflow](../.github/workflows/ci.yml) runs the same commands; the settings table read against `src/`). **Supersedes:** none. **Covers:** `pyproject.toml`, `.github/`, `scripts/check_tool_versions.py`, `scripts/check_docs.py`, `scripts/measure_models.py`, `scripts/convert_candidates.py`.
 
 > Purpose
 >
@@ -50,18 +50,21 @@ CI runs them in these jobs:
 
 | Workflow | Job | Runs |
 | --- | --- | --- |
-| `ci.yml` | `checks` | ruff, mypy, pytest on every core with the coverage floor, the design-system gate, the ADR digest check (each with its self-test first) and the docs gate ([§8](#8-keep-the-docs-true)) |
+| `ci.yml` | `static` | ruff, mypy, the design-system gate, the ADR digest check (each with its self-test first) and the docs gate ([§8](#8-keep-the-docs-true)) |
+| `ci.yml` | `tests-shard` | a third of the Python tests on every core, three times over (`uv run pytest -n auto --shard 1/3`) |
+| `ci.yml` | `checks` | passes only when `static` and every test shard passed, and the shards' coverage together reaches the floor |
 | `ci.yml` | `frontend` | the tokens and raw-colour checks, ESLint, Prettier, `vue-tsc`, Vitest and the build |
 | `ci.yml` | `e2e-shard` | a third of the Playwright suite against `image-roll serve` with a demo roll, three times over, in Playwright's container image ([frontend.md](frontend.md) §8) |
 | `ci.yml` | `e2e` | passes only when every shard passed. It is the check named `End-to-end` |
 | `image.yml` | `build` | on a pull request that changes what the image is built from: builds the container image and asks its health endpoint, then builds the install files and installs them |
 | `image.yml` | `publish` | when every job of `ci.yml` has passed on `main`: does the same for that commit, and only then pushes both to `ghcr.io/johnmathews/image-roll`. The server installs what it finds there ([self-upgrade.md](self-upgrade.md)) |
 
-1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`). `pytest --cov` and `coverage report` both fail under it.
+1. Coverage must stay at or above the floor in `pyproject.toml` (`fail_under`). `pytest --cov` and `coverage report` both fail under it. One shard alone can be under it, so a shard runs with `--cov-fail-under=0` and hands its coverage to `checks`.
 2. Tests marked `requires_exiftool` skip when exiftool is absent. Set `IMAGE_ROLL_REQUIRE_TOOLS=1` to make them fail instead, as CI does. The two tests marked `requires_darktable` skip when darktable is absent, whatever that variable says: CI does not install it. To run them, set `IMAGE_ROLL_DARKTABLE_CLI` to the `darktable-cli` of darktable 5.8.0 ([runbook.md](runbook.md) §3.2).
 3. A merge to `main` needs the checks named `checks`, `Front end` and `End-to-end`. A check's name is its job's `name`, so those three names stay as they are. `ci.yml` takes no `paths` filter: a filtered workflow does not start on a pull request that misses the filter, its checks never report, and the merge waits for ever. `image.yml` has one because `Build` is not required.
-4. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test. pytest deletes the files of a test that passed at once, and keeps those of a failed one until the next run.
-5. A test never sets a limit on the clock's time, which a busy machine stretches. It compares processor time, as `test_the_card_is_the_same_for_the_same_seed_and_small` does, or how the time grows with the input, as the markdown parser's test in `search.spec.ts` does.
+4. `--shard 2/3` takes every third test in the order pytest collects them, from the second on (`tests/sharding.py`). To add a shard, extend `matrix.shard` of `tests-shard`: the total follows by itself.
+5. Tests run in parallel, in any order. A test keeps its files under `tmp_path`, binds port 0 when it needs a port, and shares nothing with another test. pytest deletes the files of a test that passed at once, and keeps those of a failed one until the next run.
+6. A test never sets a limit on the clock's time, which a busy machine stretches. It compares processor time, as `test_the_card_is_the_same_for_the_same_seed_and_small` does, or how the time grows with the input, as the markdown parser's test in `search.spec.ts` does.
 
 ## 3. Settings
 
@@ -127,7 +130,7 @@ The rule is [ADR-0012](adr/0012-follow-the-latest-stable.md)'s: image-roll runs 
 
 ## 8. Keep the docs true
 
-`python3 scripts/check_docs.py .` is the docs gate. CI runs it in the `checks` job, and its tests are in `tests/scripts/test_check_docs.py`. It reads `README.md`, `CLAUDE.md`, every Markdown file under `docs/` and the journal, and fails when:
+`python3 scripts/check_docs.py .` is the docs gate. CI runs it in the `static` job, and its tests are in `tests/scripts/test_check_docs.py`. It reads `README.md`, `CLAUDE.md`, every Markdown file under `docs/` and the journal, and fails when:
 
 1. A relative link points to a file or directory that does not exist. A link to a file outside the repository, or to a file that is not Markdown, only has to exist. Links inside code (fenced blocks and inline `code`) are not read, and a link with a scheme (`https:`, `mailto:`) is not fetched.
 2. A `#anchor` matches no heading in the Markdown file it points into. Anchors follow GitHub: the heading's text in lower case, punctuation dropped except `-` and `_`, each space a hyphen, and `-1`, `-2` on a repeated heading. `## 3. Where the facts live` is `#3-where-the-facts-live`.

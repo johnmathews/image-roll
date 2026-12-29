@@ -15,8 +15,14 @@ from image_roll.analysis.model_passes import (
 )
 from image_roll.analysis.models import not_ready
 from image_roll.config import ENV_DARKTABLE_CLI, ENV_MODELS_DIR, Settings
+from tests.sharding import Shard, shard
 
 REQUIRE_TOOLS = os.environ.get("IMAGE_ROLL_REQUIRE_TOOLS") == "1"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """``--shard 1/3``: a third of the tests, as each of CI's runners takes one."""
+    parser.addoption("--shard", type=shard, metavar="N/TOTAL", help="run one part of the tests")
 
 
 def models_skip_reason() -> str | None:
@@ -45,6 +51,15 @@ def settings(tmp_path: Path) -> Settings:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Take the tests of the shard asked for, and skip those whose tools are absent."""
+    part: Shard | None = config.getoption("--shard")
+    if part is not None:
+        items[:], others = part.split(items)
+        config.hook.pytest_deselected(items=others)
+    skip_without_tools(items)
+
+
+def skip_without_tools(items: list[pytest.Item]) -> None:
     """Skip the tests that need exiftool, darktable or the real models when those are absent.
 
     With ``IMAGE_ROLL_REQUIRE_TOOLS=1`` (set in CI) the exiftool tests run anyway and fail,

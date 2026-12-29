@@ -17,8 +17,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  checks:
+  static:
+    name: Lint, types and docs
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # setup-uv publishes only full version tags, no floating major tag.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: The design system passes its gate
+        run: |
+          python3 scripts/check_design_system.py --selftest
+          python3 scripts/check_design_system.py brand/design-system --complete
+      - name: Every ADR is in the digest
+        run: |
+          python3 scripts/check_adr_digest.py --selftest
+          python3 scripts/check_adr_digest.py .
+      # Every relative link and #anchor in README.md, CLAUDE.md, docs/ and journal/ resolves, and
+      # every living doc in docs/ has a status stamp with real dates, inside its size budget.
+      - name: Every docs link, anchor and stamp holds
+        run: python3 scripts/check_docs.py .
+
+  # The Python tests, split over three runners (docs/development.md §2). Each test runs in one shard.
+  tests-shard:
+    name: Python tests shard ${{ matrix.shard }} of ${{ strategy.job-total }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Every shard runs to its end, so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,36 +72,65 @@ jobs:
           git clone --quiet --depth 1 --branch "$EXIFTOOL_TAG" https://github.com/exiftool/exiftool "$RUNNER_TEMP/exiftool"
           test "$(git -C "$RUNNER_TEMP/exiftool" rev-parse HEAD)" = "$EXIFTOOL_SHA"
           echo "$RUNNER_TEMP/exiftool" >> "$GITHUB_PATH"
-      # setup-uv publishes only full version tags, no floating major tag.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy
-      - name: Tests with the coverage floor
+      - name: Tests
         env:
           IMAGE_ROLL_REQUIRE_TOOLS: "1"
-        # One pytest worker per core. pytest-cov combines the workers' coverage into one
-        # .coverage file, and both commands fail under the floor in pyproject.toml (fail_under).
+          # The number of shards is the matrix's own, so a shard added there leaves no test out.
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          COVERAGE_FILE: coverage-shard-${{ matrix.shard }}
+        # One pytest worker per core. pytest-cov combines the workers' coverage into one file. A
+        # shard alone can be under the floor (fail_under), so the job `checks` holds all three to it.
         run: |
           exiftool -ver
-          uv run pytest -n auto --cov --cov-report=
+          uv run pytest -n auto --shard "$SHARD" --cov --cov-report= --cov-fail-under=0
+      - name: Hand the coverage to checks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: coverage-shard-${{ matrix.shard }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # The required check. Its name stays `checks` however the work is split. It runs whatever
+  # happened to the jobs above and passes only when all of them passed and the shards' coverage
+  # together reaches the floor in pyproject.toml (fail_under).
+  checks:
+    if: always()
+    needs: [static, tests-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lint, types, docs and every test shard passed
+        env:
+          STATIC: ${{ needs.static.result }}
+          SHARDS: ${{ needs.tests-shard.result }}
+        run: |
+          echo "Lint, types and docs ended as: $STATIC. The test shards ended as: $SHARDS"
+          test "$STATIC" = "success"
+          test "$SHARDS" = "success"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-shard-*
+          path: coverage-shards
+          merge-multiple: true
+      - name: The coverage floor
+        run: |
+          uv run coverage combine coverage-shards/coverage-shard-*
           uv run coverage report
-      - name: The design system passes its gate
-        run: |
-          python3 scripts/check_design_system.py --selftest
-          python3 scripts/check_design_system.py brand/design-system --complete
-      - name: Every ADR is in the digest
-        run: |
-          python3 scripts/check_adr_digest.py --selftest
-          python3 scripts/check_adr_digest.py .
-      # Every relative link and #anchor in README.md, CLAUDE.md, docs/ and journal/ resolves, and
-      # every living doc in docs/ has a status stamp with real dates, inside its size budget.
-      - name: Every docs link, anchor and stamp holds
-        run: python3 scripts/check_docs.py .
 
   # The review front end (docs/frontend.md). Node comes from frontend/.node-version, the version
   # the container image builds with.
