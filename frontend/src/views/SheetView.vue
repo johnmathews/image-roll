@@ -306,6 +306,7 @@ useShortcuts({
     if (sheet.approval.step !== 'confirming' && sheet.approval.step !== 'confirmingNothing') return
     event.preventDefault()
     sheet.cancelApprove()
+    if (isLow()) void backToShot()
   },
 })
 
@@ -314,6 +315,18 @@ onBeforeUnmount(() => {
   sheet.closeLarge()
   overlays.hide()
 })
+
+/**
+ * After Esc in a low window, where Approve roll scrolls with the photos: back to the photo that the
+ * keys act on, once ApproveRoll has given its own button the focus. Not after a press on Cancel, for
+ * the photos would move under the pointer and a double click would reject one. Nor after a step that
+ * cancelled itself, whose reason is at the top.
+ */
+async function backToShot(): Promise<void> {
+  await nextTick()
+  await nextTick()
+  grid.value?.focusCurrent()
+}
 
 /** Show shot: focus goes to the refused decision's shot, and the sheet scrolls to it. */
 function showRefused(id: number): void {
@@ -330,19 +343,6 @@ watch(
       void nextTick(() => grid.value?.focusCurrent())
     }
   },
-)
-
-// In a low window Approve roll scrolls with the photos. Its button takes the focus after Cancel, and
-// that would leave the reader at the top, away from the photo that the keys act on. After ApproveRoll's
-// own watcher, hence `post`.
-watch(
-  () => sheet.approval.step,
-  (step, before) => {
-    if (step === 'idle' && before !== 'approving' && isLow()) {
-      void nextTick(() => grid.value?.focusCurrent())
-    }
-  },
-  { flush: 'post' },
 )
 
 // When the approval ends, its buttons are gone. Focus goes back to the shot.

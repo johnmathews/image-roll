@@ -350,7 +350,10 @@ test('the focused photo stays in view as the window gets low, step by step, and 
   expect(await outOfView(page, 533)).toBeGreaterThan(300)
 })
 
-test('in a low window Cancel goes back to the focused photo', async ({ page, demo }) => {
+test('in a low window Esc goes back to the focused photo, and a press on Cancel moves nothing', async ({
+  page,
+  demo,
+}) => {
   await page.setViewportSize({ width: 1280, height: 500 })
   await openSheet(page, demo)
   for (let row = 0; row < 4; row += 1) await page.keyboard.press('j', { delay: 20 })
@@ -359,6 +362,30 @@ test('in a low window Cancel goes back to the focused photo', async ({ page, dem
   await page.keyboard.press('Escape')
   await expect.poll(() => outOfView(page, 500)).toBeLessThan(2)
   await expect(focusedShot(page)).toBeFocused()
+  // A double click on Cancel: the second click must not land on a photo. It may open the step again.
+  const id = await focusedShot(page).getAttribute('data-shot-id')
+  await page.keyboard.press('Shift+A')
+  await page.locator('.sheet-act').getByRole('button', { name: 'Cancel' }).dblclick()
+  await page.waitForTimeout(300)
+  await expect(page.locator('.sheet-act button').first()).toBeInViewport()
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', id!)
+  await expect(focusedShot(page)).toContainText('Not viewed')
+})
+
+test('in a low window a step that cancels itself keeps its reason in view', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await openSheet(page, demo)
+  for (let row = 0; row < 4; row += 1) await page.keyboard.press('j', { delay: 20 })
+  // Another window keeps the focused photo. The mark of this one brings the news.
+  await decide(demo, [Number(await focusedShot(page).getAttribute('data-shot-id'))], 'keep')
+  await page.keyboard.press('l')
+  await page.keyboard.press('Shift+A')
+  await expect(page.getByText('Approve roll was cancelled.')).toBeInViewport()
+  await page.waitForTimeout(300)
+  await expect(page.getByText('Approve roll was cancelled.')).toBeInViewport()
 })
 
 test('in a low, wide window the suggestions stay beside the photos', async ({ page, demo }) => {
