@@ -99,6 +99,24 @@ describe('the API client', () => {
     ])
   })
 
+  it('sends marks to the roll’s route, and lets them outlive the page when asked to', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, { counts: {} }))
+    const api = createClient(fetcher)
+
+    await api.setViewed('2026-12-11_demo_01', [3, 4], true)
+    await api.setViewed('2026-12-11_demo_01', [3], false, { keepalive: true })
+
+    expect(fetcher.mock.calls.map((call) => [call[0], call[1]?.method, call[1]?.body])).toEqual([
+      ['/api/rolls/2026-12-11_demo_01/viewed', 'POST', '{"shot_ids":[3,4],"viewed":true}'],
+      ['/api/rolls/2026-12-11_demo_01/viewed', 'POST', '{"shot_ids":[3],"viewed":false}'],
+    ])
+    expect(fetcher.mock.calls.map((call) => call[1]?.keepalive ?? false)).toEqual([false, true])
+    // The most the browser lets a request of a closing page carry is 64 KB.
+    const most = Array.from({ length: 500 }, (_, index) => 9_000_000 + index)
+    await api.setViewed('r', most, true, { keepalive: true })
+    expect(String(fetcher.mock.lastCall?.[1]?.body).length).toBeLessThan(16_000)
+  })
+
   it('sends a rating with the keep to the shot route, and null to clear the stars (W13, #7)', async () => {
     const fetcher = vi.fn<Fetcher>(async () =>
       answer(200, { changed: [], unchanged: [], counts: {} }),
@@ -324,6 +342,7 @@ describe('the API client', () => {
       'GET /api/shots/{shot_id}/raw',
       'POST /api/shots/{shot_id}/raw',
       'PUT /api/rolls/{name}/decisions',
+      'POST /api/rolls/{name}/viewed',
       'POST /api/rolls/{name}/undo',
       'POST /api/rolls/{name}/redo',
       'POST /api/rolls/{name}/approve',

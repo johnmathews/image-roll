@@ -51,7 +51,7 @@ describe('the keyboard map', () => {
       'Keep shot (P)',
       'Rate shot (1 to 5)',
       'Clear stars (0)',
-      'Clear keep (U or X)',
+      'Reject shot (X or U)',
       'Undo (Ctrl Z or Z)',
       'Redo (Ctrl ⇧Z or ⇧Z)',
       'Approve roll (⇧A)',
@@ -60,6 +60,10 @@ describe('the keyboard map', () => {
       'Auto exposure (A)',
       'Open shot (⏎)',
       'Full screen (E)',
+      'Larger photos (+)',
+      'Smaller photos (−)',
+      'Kept only (F)',
+      'One group per row (V)',
       'Show or hide objects (O)',
       'Show or hide the subject mask (S)',
       'Show or hide depth (D)',
@@ -133,7 +137,7 @@ describe('the keyboard map', () => {
     const rows = shortcutGroups(context()).flatMap((group) => group.rows)
     const note = (label: string) => rows.find((row) => row.label === label)?.note
     expect(note('Keep shot')).toBe('Then moves to the next shot')
-    expect(note('Approve roll')).toBe('⏎ approves, Esc cancels')
+    expect(note('Approve roll')).toBe('Enter approves, Esc cancels')
     expect(note('Edit shot')).toBeUndefined()
     expect(note('Turn photo')).toBe('A quarter clockwise')
     expect(note('Auto exposure')).toBeUndefined()
@@ -165,10 +169,10 @@ describe('the keyboard map', () => {
 
   it('gives the bar and the palette their keycaps', () => {
     expect(keycap('keep')).toEqual({ k: 'P' })
-    // Vim's moves lead their rows (call 87): the bar shows L and H, and U for Clear keep.
+    // Vim's moves lead their rows (call 87): the bar shows L and H, and X for Reject.
     expect(keycap('nextShot')).toEqual({ k: 'L' })
     expect(keycap('previousShot')).toEqual({ k: 'H' })
-    expect(keycap('clear')).toEqual({ k: 'U' })
+    expect(keycap('reject')).toEqual({ k: 'X' })
     expect(keysOf('rowMove')).toEqual([
       [{ k: 'J' }],
       [{ k: 'K' }],
@@ -228,9 +232,9 @@ describe('the star keys in the map (W13, mockup 261216-star-ratings)', () => {
     })
   })
 
-  it('says that Clear keep takes the stars too', () => {
-    expect(deciding().find((row) => row.id === 'clear')?.note).toBe(
-      'Its stars go too. Then moves to the next shot',
+  it('says that Reject shot takes the keep and the stars too', () => {
+    expect(deciding().find((row) => row.id === 'reject')?.note).toBe(
+      'Clears a keep and its stars too. Then moves to the next shot',
     )
   })
 
@@ -244,7 +248,7 @@ describe('the star keys in the map (W13, mockup 261216-star-ratings)', () => {
     expect(said(filterShortcuts(groups, 'stars'))).toEqual([
       'Rate shot (1 to 5)',
       'Clear stars (0)',
-      'Clear keep (U or X)',
+      'Reject shot (X or U)',
     ])
   })
 
@@ -266,7 +270,7 @@ describe('the sheet’s filter', () => {
   it('narrows to rows that hold every word, in the name, the note, the group or a key’s name', () => {
     expect(found('full')).toEqual(['Full screen (E)', 'Back to contact sheet (Esc or G)'])
     // A star keeps the shot too, and its note says so.
-    expect(found('keep')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Clear keep (U or X)'])
+    expect(found('keep')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Reject shot (X or U)'])
     expect(found('escape')).toEqual([
       'Back to contact sheet (Esc or G)',
       'Cancel (Esc)',
@@ -280,13 +284,17 @@ describe('the sheet’s filter', () => {
     expect(found('sheet')).toEqual([
       'Shot below or above (J or K or ↓ or ↑)',
       'Open shot (⏎)',
+      'Larger photos (+)',
+      'Smaller photos (−)',
+      'Kept only (F)',
+      'One group per row (V)',
       'Back to contact sheet (Esc or G)',
       'Contact sheet (G then C)',
     ])
     expect(found('deciding undo')).toEqual(['Undo (Ctrl Z or Z)'])
     expect(found('slash')).toEqual(['Search (/)', 'Show the original (\\)'])
     expect(found('docs')).toEqual(['Search (/)'])
-    expect(found('KEEP')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Clear keep (U or X)'])
+    expect(found('KEEP')).toEqual(['Keep shot (P)', 'Rate shot (1 to 5)', 'Reject shot (X or U)'])
   })
 
   it('drops the groups that have no row left', () => {
@@ -318,7 +326,7 @@ describe('the sheet’s filter', () => {
       'Horizontal (H)',
       'Previous photo (H or ←)',
     ])
-    expect(found('x')).toEqual(['Clear keep (U or X)'])
+    expect(found('x')).toEqual(['Reject shot (X or U)'])
     expect(found('?')).toEqual(['Keyboard shortcuts (?)'])
     expect(found('/')).toEqual(['Search (/)'])
     expect(found('a')).toEqual([

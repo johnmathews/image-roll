@@ -44,6 +44,11 @@
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-keep: var(--keep);
+  /* A rejected shot, and nothing else: an error has error-ink. */
+  --color-reject: var(--reject);
+  /* The suggested photo's border and tag until it is viewed, and nothing else. */
+  --color-suggested: var(--suggested);
+  --color-on-suggested: var(--on-suggested);
   /* The card copy's band (components/CardProgress/README.md): the one exception to one accent. */
   --color-notice: var(--notice);
   --color-on-notice: var(--on-notice);
@@ -125,32 +130,22 @@
       sans-serif;
   }
 
-  /* The contact sheet: five columns at 1000px and wider, four from 640px, two below.
-     A group spans as many columns as it has shots and takes the sheet's own column tracks,
-     so every photo on the sheet is the same size (components/ContactSheet/README.md).
+  /* The contact sheet: as many equal columns as fit at the chosen photo size (--photo, 150 to 420px),
+     two below 640px (components/ContactSheet/README.md). ContactSheet.vue sets the size and
+     data-layout, and no tile changes with either: "rows", "boxes" or "kept".
      68px stay clear at the foot so the toast never covers a caption for good. */
   .sheet-grid {
+    --columns: repeat(auto-fill, minmax(min(100%, var(--photo)), 1fr));
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: var(--columns);
     gap: var(--space-4);
     align-content: start;
-    padding: var(--space-3) calc(var(--space-3) + var(--space-1-5)) 68px;
-  }
-  @media (min-width: 640px) {
-    .sheet-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      padding: var(--space-4) var(--space-6) 68px;
-    }
-  }
-  @media (min-width: 1000px) {
-    .sheet-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-    }
+    padding: var(--space-4) var(--space-6) 68px;
   }
 
   /* A group is a band of film: a tile fill with a row of sprocket holes along both edges
-     (components/ShotGroup/README.md). The band's side padding is cancelled by an equal negative
-     margin, so the photos line up with the sheet's columns. */
+     (components/ShotGroup/README.md). In a row of its own its side padding is cancelled by an equal
+     negative margin, so the photos of every group line up with the sheet's columns. */
   .shot-group {
     position: relative;
     display: grid;
@@ -164,9 +159,41 @@
     background: var(--tile);
     border-radius: var(--radius-sm);
   }
-  @media (min-width: 1000px) {
-    .shot-group {
-      grid-column: span var(--n);
+
+  /* Groups share a row: each in a box as wide as its photos (--n), 28px of ground between two. */
+  @media (min-width: 640px) {
+    .sheet-grid[data-layout='boxes'] {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: var(--space-4) calc(var(--space-4) + 2 * var(--space-1-5));
+    }
+    .sheet-grid[data-layout='boxes'] .shot-group {
+      box-sizing: border-box;
+      width: min(100%, calc(var(--n) * (var(--photo) + var(--space-4)) - 2px));
+      margin-inline: 0;
+      grid-template-columns: var(--columns);
+      border: 1px solid var(--control-border);
+    }
+  }
+
+  /* Kept only: the kept photos alone, close together, with no band and no group. */
+  .sheet-grid[data-layout='kept'] {
+    row-gap: var(--space-5);
+  }
+  .sheet-grid[data-layout='kept'] .shot-group {
+    display: contents;
+  }
+  .sheet-grid[data-layout='kept'] .shot-group > :not([data-mark='keep']),
+  .sheet-grid[data-layout='kept'] .shot-group::before,
+  .sheet-grid[data-layout='kept'] .shot-group::after {
+    /* Over the tile's own `grid`: a utility wins from this layer without it. */
+    display: none !important;
+  }
+  @media (max-width: 639px) {
+    .sheet-grid {
+      --columns: repeat(2, minmax(0, 1fr));
+      padding: var(--space-3) calc(var(--space-3) + var(--space-1-5)) 68px;
     }
   }
   .shot-group::before,
@@ -185,29 +212,102 @@
     bottom: var(--space-1-5);
   }
 
-  /* While the scoring weights' panel sits beside the sheet (1000px and wider) the sheet is
-     340px narrower, so it takes fewer columns and keeps its photos near their usual size: three
-     to 1199px, four to 1439px, then five (mockup 261217-weight-sliders, A). Under five columns
-     a group takes the whole row, as it does below 1000px. */
-  @media (min-width: 1000px) {
-    .weights-beside .sheet-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* The sheet's header, laid out by the room it has and not by the window: the roll list beside it
+     takes 208px (components/SheetHeader/README.md). The order on the page is title, counts,
+     controls, Approve roll and its line at every width, and so is the order of focus. */
+  .sheet-head-room {
+    container-type: inline-size;
+  }
+  .sheet-head {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-2) var(--space-5);
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 1px solid var(--line);
+  }
+  .sheet-counts {
+    grid-column: 2 / -1;
+  }
+  .sheet-tools {
+    grid-column: 1 / 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-self: start;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .sheet-size {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin-right: var(--space-2);
+  }
+  .sheet-act {
+    grid-column: 3;
+    justify-self: end;
+    align-self: start;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+  .sheet-note {
+    grid-column: 1 / -1;
+    justify-self: end;
+    align-self: start;
+  }
+  .sheet-result {
+    grid-column: 1 / -1;
+  }
+  @container (min-width: 960px) {
+    .sheet-head {
+      grid-template-columns: minmax(0, auto) minmax(0, 1fr) fit-content(400px);
     }
-    .weights-beside .shot-group {
+    .sheet-counts {
+      grid-column: 2;
+    }
+    .sheet-act {
+      grid-row: 1;
+    }
+    .sheet-tools {
+      grid-row: 2;
+    }
+    .sheet-note {
+      grid-column: 3;
+      grid-row: 2;
+    }
+  }
+  /* A phone: buttons take presses over 44px, so their rows keep apart. The three buttons of the
+     second step have a row of their own above the line. */
+  @media (max-width: 639px) {
+    .sheet-head {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-2) var(--space-3);
+      padding: var(--space-3);
+    }
+    .sheet-counts,
+    .sheet-tools {
       grid-column: 1 / -1;
     }
-  }
-  @media (min-width: 1200px) {
-    .weights-beside .sheet-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+    .sheet-tools,
+    .sheet-act {
+      row-gap: var(--space-4);
     }
-  }
-  @media (min-width: 1440px) {
-    .weights-beside .sheet-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+    .sheet-act {
+      grid-column: 2;
+      grid-row: 1;
     }
-    .weights-beside .shot-group {
-      grid-column: span var(--n);
+    .sheet-act.is-asking {
+      grid-column: 1 / -1;
+      grid-row: auto;
+      justify-self: start;
+      justify-content: flex-start;
+      margin-top: var(--space-2);
+    }
+    .sheet-note {
+      justify-self: start;
     }
   }
 
@@ -449,6 +549,9 @@
   }
   .pencil[data-state='keep'] .wax {
     stroke: var(--keep);
+  }
+  .pencil[data-state='reject'] .wax {
+    stroke: var(--reject);
   }
 
   /* The composition overlay: two strokes on one path, a canvas halo 5px wide at 70% under an

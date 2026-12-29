@@ -65,8 +65,19 @@ export interface CommandContext {
   canEdit: boolean
   /** What the Edit view does, while it is on screen. Its commands take the shot's place. */
   editing: EditCommands | null
-  /** How many suggested picks are not marked keep yet. */
-  picksToKeep: number
+  /** How many photos that the app suggests are not kept yet. */
+  suggestedToKeep: number
+  /** How the contact sheet shows, while it is on screen. What can't change now is null or false. */
+  layout: {
+    /** Null between the two presses of Approve roll. */
+    keptOnly: boolean | null
+    /** Null while the kept photos show alone, and on a phone. */
+    rows: boolean | null
+    canGrow: boolean
+    canShrink: boolean
+    /** Whether the panel of suggestions shows. Null on a roll that has none. */
+    suggestions: boolean | null
+  } | null
   rolls: readonly RollSummary[]
   currentRoll: string | null
   /** The theme a switch leads to. */
@@ -81,7 +92,7 @@ export interface CommandContext {
   page: 'presets' | 'profile' | 'settings' | null
   actions: {
     keep: () => void
-    /** Puts the focused shot back to undecided. */
+    /** X on a kept shot. */
     clear: () => void
     /** 1 to 5: the focused shot's stars, which keep it too. 0 clears them and keeps it. */
     rate: (stars: number) => void
@@ -95,7 +106,12 @@ export interface CommandContext {
     back: () => void
     undo: () => void
     redo: () => void
-    keepPicks: () => void
+    keepSuggested: () => void
+    toggleKeptOnly: () => void
+    toggleRows: () => void
+    growPhotos: () => void
+    shrinkPhotos: () => void
+    toggleSuggestions: () => void
     approve: () => void
     goTo: (roll: string) => void
     switchTheme: () => void
@@ -149,7 +165,8 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       shot.push({
         id: 'clear',
         label: copy.actions.clearKeep,
-        keys: keyOf('clear'),
+        // U is the way of the map that the card gives this row: X says Reject.
+        keys: [CAPS.u],
         run: actions.clear,
       })
     }
@@ -283,8 +300,13 @@ export function buildCommands(context: CommandContext): CommandSection[] {
     if (context.canRedo) {
       roll.push({ id: 'redo', label: copy.actions.redo, keys: keyOf('redo'), run: actions.redo })
     }
-    if (context.picksToKeep > 0) {
-      roll.push({ id: 'keep-picks', label: copy.actions.keepPicks, run: actions.keepPicks })
+    if (context.suggestedToKeep > 0) {
+      roll.push({
+        id: 'keep-suggested',
+        label: copy.actions.keepSuggested,
+        words: copy.palette.suggestedWords,
+        run: actions.keepSuggested,
+      })
     }
     roll.push({
       id: 'approve',
@@ -292,6 +314,49 @@ export function buildCommands(context: CommandContext): CommandSection[] {
       keys: keyOf('approve'),
       run: actions.approve,
     })
+  }
+  if (context.layout !== null) {
+    const { keptOnly, rows, canGrow, canShrink, suggestions } = context.layout
+    const { showAllPhotos, showKeptOnly, shareRows, rowPerGroup } = copy.actions
+    if (keptOnly !== null) {
+      roll.push({
+        id: 'kept-only',
+        label: keptOnly ? showAllPhotos : showKeptOnly,
+        keys: keyOf('keptOnly'),
+        run: actions.toggleKeptOnly,
+      })
+    }
+    if (rows !== null) {
+      roll.push({
+        id: 'group-rows',
+        label: rows ? shareRows : rowPerGroup,
+        keys: keyOf('groupRows'),
+        run: actions.toggleRows,
+      })
+    }
+    if (canGrow) {
+      roll.push({
+        id: 'larger-photos',
+        label: copy.actions.largerPhotos,
+        keys: keyOf('largerPhotos'),
+        run: actions.growPhotos,
+      })
+    }
+    if (canShrink) {
+      roll.push({
+        id: 'smaller-photos',
+        label: copy.actions.smallerPhotos,
+        keys: keyOf('smallerPhotos'),
+        run: actions.shrinkPhotos,
+      })
+    }
+    if (suggestions !== null) {
+      roll.push({
+        id: 'suggestions',
+        label: suggestions ? copy.actions.closeSuggestions : copy.actions.openSuggestions,
+        run: actions.toggleSuggestions,
+      })
+    }
   }
 
   const goTo: Command[] = [

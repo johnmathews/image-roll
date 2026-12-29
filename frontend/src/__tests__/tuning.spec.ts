@@ -435,9 +435,9 @@ describe('the weights rules', () => {
       { groupId: 1, name: 'Group 1', from: 3, to: 4 },
       { groupId: 3, name: 'Group 3', from: null, to: 7 },
     ])
-    expect(copy.weights.move(3, 4)).toBe('Pick moves from shot 3 to shot 4')
-    expect(copy.weights.move(null, 7)).toBe('Shot 7 becomes the pick')
-    expect(copy.weights.move(7, null)).toBe('Shot 7 is no longer the pick')
+    expect(copy.weights.move(3, 4)).toBe('The suggestion moves from shot 3 to shot 4')
+    expect(copy.weights.move(null, 7)).toBe('Shot 7 becomes the suggestion')
+    expect(copy.weights.move(7, null)).toBe('Shot 7 is no longer the suggestion')
   })
 
   it('lays the preview over the sheet without moving a tile', () => {
@@ -459,7 +459,7 @@ describe('the weights rules', () => {
     )
     expect(sections[0]!.shots.map((each) => each.id)).toEqual([1, 2])
     expect(sections[0]!.shots.map((each) => each.analysis?.suggestion)).toEqual(['none', 'pick'])
-    expect(sections[0]!.move).toBe('Pick moves from shot 1 to shot 2')
+    expect(sections[0]!.move).toBe('The suggestion moves from shot 1 to shot 2')
     expect(blurryCount({ groups: preview, not_scored: [] })).toBe(1)
     // The sheet's own shots are untouched.
     expect(sheet[0]!.shots[0]!.analysis?.suggestion).toBe('pick')
@@ -470,9 +470,9 @@ describe('the weights rules', () => {
     expect(summary({ ...base, changed: false }).copy).toEqual(copy.weights.unchanged)
     expect(summary(base)).toEqual({ copy: copy.weights.checking, busy: true })
     const shown = summary({ ...base, preview: { changes: 12, total: 139, blurry: null } })
-    expect(shown.copy.heading).toBe('Picks change in 12 of 139 groups')
+    expect(shown.copy.heading).toBe('Suggestions change in 12 of 139 groups')
     expect(shown.copy.items).toEqual([
-      '127 groups keep their suggested pick.',
+      '127 groups keep their suggested photo.',
       'Your keeps stay as they are.',
     ])
     expect(shown.copy.closing).toBe('A suggestion is a hint. You decide each shot.')
@@ -482,10 +482,10 @@ describe('the weights rules', () => {
       preview: { changes: 1, total: 2, blurry: { now: 12, was: 6, shots: 936 } },
     })
     expect(blurry.busy).toBe(true)
-    expect(blurry.copy.items).toContain('1 group keeps its suggested pick.')
+    expect(blurry.copy.items).toContain('1 group keeps its suggested photo.')
     expect(blurry.copy.items).toContain('Blurry photos: 12 of 936, was 6.')
     expect(summary({ ...base, preview: { changes: 0, total: 5, blurry: null } }).copy.heading).toBe(
-      'No change to the picks',
+      'No change to the suggestions',
     )
     expect(summary({ ...base, saving: true }).copy.heading).toBe('Saving the weights…')
     const saved = summary({ ...base, saved: { roll: ROLL, groups: 14 } }).copy

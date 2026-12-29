@@ -259,11 +259,11 @@ test('a phone has Keep shot, Open shot and Edit shot as buttons, acting on the t
     ...PHONE_EDITS,
   ])
   await page.getByRole('button', { name: 'Clear keep' }).click()
-  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await tile(page, order[1]!.id).click()
   await page.getByRole('button', { name: 'Keep shot' }).click()
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  // The button follows the shot that has focus: Keep shot moved it to the next, undecided one.
+  // The button follows the shot that has focus: Keep shot moved it to the next one, with no keep.
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(order[2]!.id))
   await expect(bar.getByRole('button')).toHaveText([
     'Keep shot',

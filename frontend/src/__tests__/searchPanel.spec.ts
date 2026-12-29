@@ -33,12 +33,13 @@ const shot = (overrides: Partial<FoundShot> = {}): FoundShot => ({
   capture_time: '2026-12-11T13:35:01.800000',
   make: 'Demo',
   model: 'Demo Camera',
-  group: { id: 2, position: 1 },
+  group: { id: 2, position: 1, size: 5 },
   reasons: ['Soft', 'Blurry'],
   suggestion: 'skip',
   decision: 'undecided',
   outcome: null,
-  state: 'undecided',
+  viewed: false,
+  state: 'not_viewed',
   thumb_url: '/api/shots/5/preview?size=thumb',
   ...overrides,
 })
@@ -580,5 +581,44 @@ describe('the search panel', () => {
     await flushPromises()
     expect(fake.searchShots.mock.calls.map((call) => call[0])).toEqual(['Canon EOS R5 Mark II'])
     expect(options()).toHaveLength(1)
+  })
+})
+
+// The states of a found shot (docs/api.md §4.14; brand-design.md §10, calls 176 to 187).
+describe('a found shot’s state', () => {
+  const row = async (overrides: Partial<FoundShot>): Promise<HTMLElement> => {
+    fake.searchShots.mockResolvedValue(found({ shots: [shot(overrides)] }))
+    await openPanel()
+    await type('blurry')
+    await pause()
+    await flushPromises()
+    return options()[0]!
+  }
+
+  it.each([
+    ['kept', 'Kept', 'text-keep'],
+    ['rejected', 'Rejected', 'text-reject'],
+    ['not_viewed', 'Not viewed', 'text-ink-secondary'],
+  ] as const)('%s reads %s, of a photo and of a video', async (state, word, tone) => {
+    for (const shape of ['raw+rendered', 'video'] as const) {
+      const said = (await row({ state, shape })).querySelector(`span[data-state="${state}"]`)!
+      expect(said.textContent!.trim(), shape).toBe(word)
+      expect(said.classList.contains(tone), shape).toBe(true)
+      mounted.splice(0).forEach((each) => each.unmount())
+    }
+  })
+  it('tags a suggested photo, until it is kept', async () => {
+    expect((await row({ suggestion: 'pick' })).textContent).toContain('Suggested')
+    mounted.splice(0).forEach((each) => each.unmount())
+    expect((await row({ suggestion: 'pick', state: 'kept' })).textContent).not.toContain(
+      'Suggested',
+    )
+  })
+  it('tags no photo that is alone in its group', async () => {
+    const alone = { suggestion: 'pick', group: { id: 2, position: 1, size: 1 } } as const
+    expect((await row(alone)).textContent).not.toContain('Suggested')
+  })
+  it('puts no mark on the photo', async () => {
+    expect((await row({ state: 'rejected', viewed: true })).querySelector('svg.pencil')).toBeNull()
   })
 })

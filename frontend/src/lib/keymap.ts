@@ -41,7 +41,7 @@ export type ShortcutId =
   | 'keep'
   | 'rate'
   | 'clearStars'
-  | 'clear'
+  | 'reject'
   | 'undo'
   | 'redo'
   | 'approve'
@@ -50,6 +50,10 @@ export type ShortcutId =
   | 'autoExposure'
   | 'open'
   | 'fullScreen'
+  | 'largerPhotos'
+  | 'smallerPhotos'
+  | 'keptOnly'
+  | 'groupRows'
   | 'overlayObjects'
   | 'overlayMask'
   | 'overlayDepth'
@@ -189,6 +193,27 @@ export const CAPS = {
 
 const onMac = (): boolean => /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
 
+/** The key signs of a Mac, each with the word that a key has on any other computer. */
+const SIGNS: Readonly<Record<string, string>> = {
+  '⏎': 'Enter',
+  '⇧': 'Shift',
+  '⌫': 'Backspace',
+  '⇥': 'Tab',
+}
+/**
+ * A keycap or a sentence as this machine writes its keys. Off a Mac a sign comes from a pale fallback
+ * font and can't be read, so "⇧E" is "Shift E" and "⏎" is "Enter". The arrows stay. On a Mac nothing
+ * changes. The map holds the signs, and only what draws a key or a note calls this.
+ */
+export function printed(text: string): string {
+  if (onMac()) return text
+  return text.replace(
+    /([⏎⇧⌫⇥])(?=([^\s])?)/g,
+    (_, sign: string, next?: string) =>
+      `${SIGNS[sign]}${next && /[\p{L}←→↑↓]/u.test(next) ? ' ' : ''}`,
+  )
+}
+
 /** What the palette's keycap shows on this machine. */
 export function paletteCap(): Keycap {
   return onMac() ? { k: '⌘K', name: 'Command K' } : { k: 'Ctrl K', name: 'Control K' }
@@ -263,11 +288,11 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       ways: [[CAPS.zero]],
     },
     {
-      id: 'clear',
+      id: 'reject',
       group: 'deciding',
-      label: copy.actions.clearKeep,
-      note: notes.clearKeep,
-      ways: [[CAPS.u], [CAPS.x]],
+      label: copy.actions.rejectShot,
+      note: notes.reject,
+      ways: [[CAPS.x], [CAPS.u]],
     },
     {
       id: 'undo',
@@ -317,6 +342,35 @@ export function shortcutList(context: KeymapContext): Shortcut[] {
       label: copy.actions.fullScreen,
       note: notes.leaveLarge,
       ways: [[CAPS.e]],
+    },
+    // How the sheet shows (mockup 261229-rows-and-picks). + is the = key, with or without ⇧.
+    {
+      id: 'largerPhotos',
+      group: 'viewing',
+      label: copy.actions.largerPhotos,
+      note: notes.contactSheet,
+      ways: [[CAPS.plus]],
+    },
+    {
+      id: 'smallerPhotos',
+      group: 'viewing',
+      label: copy.actions.smallerPhotos,
+      note: notes.contactSheet,
+      ways: [[CAPS.minus]],
+    },
+    {
+      id: 'keptOnly',
+      group: 'viewing',
+      label: copy.header.keptOnly,
+      note: notes.contactSheet,
+      ways: [[CAPS.f]],
+    },
+    {
+      id: 'groupRows',
+      group: 'viewing',
+      label: copy.header.rows,
+      note: notes.rows,
+      ways: [[CAPS.v]],
     },
     // The composition overlay (mockup 261218-composition-overlay, A): one layer at a time. S alone
     // is the subject mask; after G it is Settings (call 93).
@@ -578,7 +632,9 @@ export function shortcutGroups(context: KeymapContext): ShortcutGroup[] {
   return GROUPS.map((id) => ({
     id,
     title: copy.shortcuts.groups[id],
-    rows: rows.filter((row) => row.group === id),
+    rows: rows
+      .filter((row) => row.group === id)
+      .map((row) => (row.note === undefined ? row : { ...row, note: printed(row.note) })),
   }))
 }
 

@@ -21,12 +21,16 @@
  *    roll cannot be approved while it does.
  * 7. A rating is a keep of one shot with its stars (mockup 261216-star-ratings): it goes through
  *    the same queue, draws its stars as a decision draws its state, and is undone with it.
- * 8. A press that had nothing to change and moved on, X on an undecided shot say, is an action too, and
+ * 8. A press that had nothing to change and moved on, X on a shot that is not kept say, is an action too, and
  *    ⌘Z goes back to its shot. The server knows nothing of it: `movedOn` keeps it in its place among
  *    the server's own actions, until the roll is left or the page is loaded again.
  * 9. R turns the photo and A sets its exposure (mockup 261228-turn-and-auto): each is an edit that is
  *    saved at once, through the same queue. A turn shows at the press, `PhotoTurns` says by how much,
  *    and a picture is drawn turned for it until the server's own has come (`shotPicture.ts`).
+ * 10. A shot that is not kept has a cross once it was viewed (docs/frontend.md §6.4). Only a move that
+ *    the reviewer made, X and a decision mark one: `move`, `goTo`, `moveOn` and `send`. `focus` and
+ *    `reveal` never do. The marks wait in `viewed.ts`, drawn over what the server confirmed as the
+ *    waiting decisions are, and go out ahead of a decision, an undo or a redo.
  */
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, shallowReactive, shallowRef, watch } from 'vue'
@@ -58,9 +62,11 @@ import {
 import { isEdited, stops } from '@/lib/edit'
 import { serverSays } from '@/lib/failures'
 import { isVideo, readingOrder, step } from '@/lib/navigation'
+import { isKept, stateIs } from '@/lib/shot'
 import { type Section, buildSections, onlyShots } from '@/lib/sections'
 
 import { useRollsStore } from './rolls'
+import { useMarks } from './viewed'
 
 export interface Toast {
   /** Changes with every toast, so a new one restarts the 8 seconds. */
@@ -168,6 +174,8 @@ interface Moved {
   after: number
   /** Which write it was, in the order they were made. */
   made: number
+  /** True when the press drew the cross on its shot: its undo takes it away. */
+  marked: boolean
 }
 
 /** What a decision or a rating sets. `rating` absent leaves a keeper's stars as they are. */
@@ -177,10 +185,11 @@ interface Sets {
   rating?: number | null
 }
 
-/** A shot's state as the server holds it: its decision and its stars. */
+/** A shot's state as the server holds it: its decision, its stars and whether it was viewed. */
 interface Held {
   decision: Decision
   rating: number | null
+  viewed: boolean
 }
 
 /** The stars a shot holds after `sets`: none once it is not kept, else the new ones or the old. */
@@ -258,6 +267,8 @@ export const useSheetStore = defineStore('sheet', () => {
   /** Goes up when a photo's edit was saved or undone: who shows an edit reads it again. */
   const editsChanged = ref(0)
   const problem = ref<Problem | null>(null)
+  /** The kept shots alone on the sheet, and for H and L wherever they work (docs/frontend.md §5.2). */
+  const keptOnly = ref(false)
   /** The decisions the server refused, the newest first. */
   const refused = ref<
     { id: number; what: Refused; shotIds: number[]; unknown: boolean; says: string | null }[]
@@ -313,6 +324,31 @@ export const useSheetStore = defineStore('sheet', () => {
   /** The presets of the edits that can't be finished, as far as they were asked for. */
   const presetOf = ref<ReadonlyMap<number, string | null>>(new Map())
 
+  /**
+   * What the marks were as a decision went out, when they could not be sent before it, by the id of
+   * its action. The server then recorded the wrong earlier value, and the undo puts it right.
+   */
+  const unsaid = new Map<string, ReadonlyMap<number, boolean>>()
+  const marks = useMarks({
+    inQueue: (sendMarks) => {
+      lastWrite = lastWrite.then(sendMarks, sendMarks)
+      void lastWrite.then(readWhenStale)
+    },
+    saved: (rollName, ids, viewed) => {
+      if (rollName !== name.value) return
+      for (const id of ids) {
+        const held = confirmed.get(id)
+        if (held && held.decision !== 'keep') confirmed.set(id, { ...held, viewed })
+      }
+    },
+    refused: (rollName, ids) => {
+      if (rollName !== name.value) return
+      // The roll is approved, or it is not the one on screen any more: the read shows it.
+      stale = true
+      draw(ids)
+    },
+  })
+
   /** Every shot of the roll, in reading order, whatever the sheet shows. */
   const all = computed<Shot[]>(() => readingOrder(groups.value, notScored.value))
   const byId = computed(() => new Map(all.value.map((shot) => [shot.id, shot])))
@@ -324,9 +360,11 @@ export const useSheetStore = defineStore('sheet', () => {
       : every
   })
   /** The shots the sheet shows, in the order L and H walk them. */
-  const order = computed<Shot[]>(() =>
-    approval.showing === 'all' ? all.value : sections.value.flatMap((section) => section.shots),
-  )
+  const order = computed<Shot[]>(() => {
+    if (approval.showing === 'notKept') return sections.value.flatMap((section) => section.shots)
+    return keptOnly.value ? all.value.filter(isKept) : all.value
+  })
+  const shows = (id: number | null): boolean => order.value.some((each) => each.id === id)
   const reviewable = computed(() => roll.value?.reviewable ?? false)
   /** The server's count, as far as nothing ended them here. */
   const serverRedoes = computed(() => Math.max(0, (roll.value?.redoable ?? 0) - ended.value))
@@ -334,19 +372,30 @@ export const useSheetStore = defineStore('sheet', () => {
   const canRedo = computed(
     () => reviewable.value && (serverRedoes.value > 0 || nextOf(movedBack.value) !== null),
   )
+  /** The shot the keys act on. None once Kept only has no photo left to show. */
   const focused = computed<Shot | null>(() =>
-    focusedId.value === null ? null : (byId.value.get(focusedId.value) ?? null),
+    focusedId.value === null || (keptOnly.value && order.value.length === 0)
+      ? null
+      : (byId.value.get(focusedId.value) ?? null),
   )
 
   /** The header's counts, from the shots on screen, so they follow a decision at once. */
   const counts = computed<Counts>(() => {
     // Past review the decisions no longer say what was kept: the API's counts do (§4.2).
     if (roll.value !== null && !roll.value.reviewable) return roll.value.counts
-    const tally: Counts = { shots: 0, kept: 0, not_kept: 0, deleted: 0, videos: 0 }
+    const tally: Counts = {
+      shots: 0,
+      kept: 0,
+      not_kept: 0,
+      not_viewed: 0,
+      deleted: 0,
+      videos: 0,
+    }
     for (const shot of all.value) {
       tally.shots += 1
       if (shot.decision === 'keep') tally.kept += 1
       else tally.not_kept += 1
+      if (shot.decision !== 'keep' && !shot.viewed) tally.not_viewed += 1
       if (isVideo(shot)) tally.videos += 1
     }
     return tally
@@ -355,11 +404,14 @@ export const useSheetStore = defineStore('sheet', () => {
   /**
    * What the approve line states. The counts are the API's own, from the last read of the roll
    * or the last write's answer. Only while a write is not answered yet, and the API has no
-   * count to give, are they counted from the screen.
+   * count to give, are they counted from the screen. The shots not viewed always are: their marks can
+   * still be on their way.
    */
   const figures = computed<ApproveFigures>(() =>
     approveFigures(
-      roll.value !== null && unanswered.value === 0 ? roll.value.counts : counts.value,
+      roll.value !== null && unanswered.value === 0
+        ? { ...roll.value.counts, not_viewed: counts.value.not_viewed }
+        : counts.value,
       roll.value?.retention_days ?? 0,
       reviewable.value
         ? editsOf(all.value, roll.value?.cannot_be_finished ?? [], presetOf.value)
@@ -592,7 +644,8 @@ export const useSheetStore = defineStore('sheet', () => {
 
   /**
    * Draws shots as they stand: the waiting decisions and ratings on the shot, in order, over what
-   * the server last confirmed. This is the only place a shot's decision or stars change on screen.
+   * the server last confirmed. A mark that waits lies between the two. This is the only place where a
+   * shot's decision, stars or mark change on screen.
    */
   function draw(ids: Iterable<number>): void {
     for (const id of ids) {
@@ -601,19 +654,46 @@ export const useSheetStore = defineStore('sheet', () => {
       const held = confirmed.get(id)
       let decision = held?.decision ?? drawn.decision
       let rating = held ? held.rating : ratingOf(drawn)
+      let viewed =
+        (name.value === null ? undefined : marks.waiting(name.value, id)) ??
+        held?.viewed ??
+        drawn.viewed
       for (const write of waiting) {
         if (write.roll === name.value && write.sets?.ids.includes(id)) {
           decision = write.sets.decision
           rating = ratingAfter(write.sets, rating)
+          viewed = true
         }
       }
       drawn.decision = decision
       drawn.rating = rating
+      drawn.viewed = decision === 'keep' || viewed
     }
   }
 
-  /** Shows a roll as the server answered it, with the decisions still waiting drawn over it. */
-  function take(detail: RollDetail): void {
+  /**
+   * The reviewer moves on from a shot: one that is not kept is rejected from then on. Answers whether
+   * that is new. Nothing is marked on a roll past review or from Approve roll's first press on.
+   */
+  function leave(id: number | null): boolean {
+    const left = byId.value.get(id ?? -1)
+    if (left === undefined || name.value === null) return false
+    if (!reviewable.value || approval.step !== 'idle') return false
+    if (left.decision === 'keep' || left.viewed) return false
+    mark(left.id, true)
+    return true
+  }
+  function mark(id: number, viewed: boolean): void {
+    if (name.value === null) return
+    marks.set(name.value, id, viewed)
+    draw([id])
+  }
+
+  /**
+   * Shows a roll as the server answered it, with the marks and the decisions still waiting drawn over
+   * it. `asked` is when it was asked for: a mark that was saved since is newer than the answer.
+   */
+  function take(detail: RollDetail, asked = marks.now()): void {
     roll.value = detail.roll
     ended.value = Math.min(ended.value, detail.roll.redoable ?? 0)
     groups.value = detail.groups
@@ -622,17 +702,19 @@ export const useSheetStore = defineStore('sheet', () => {
     for (const each of all.value) {
       // A server from before ratings sends none: the shot has no stars.
       each.rating = each.rating ?? null
-      confirmed.set(each.id, { decision: each.decision, rating: each.rating })
+      const viewed = marks.savedSince(detail.roll.name, each.id, asked) ?? each.viewed ?? false
+      confirmed.set(each.id, { decision: each.decision, rating: each.rating, viewed })
     }
-    draw(waiting.flatMap((write) => write.sets?.ids ?? []))
+    // Past review the approval decided, and no mark waits any more.
+    if (detail.roll.reviewable) draw(all.value.map((each) => each.id))
+    else marks.forget(detail.roll.name, [...byId.value.keys()])
     if (!detail.roll.reviewable) {
       // Nothing can be retried on a roll past review, and nothing is waiting to be confirmed.
       refused.value = []
       leaveConfirm()
     }
-    if (focusedId.value === null || !order.value.some((each) => each.id === focusedId.value)) {
-      focusedId.value = order.value[0]?.id ?? null
-    }
+    if (keptOnly.value) focusShown()
+    else if (!shows(focusedId.value)) focusedId.value = order.value[0]?.id ?? null
     void namePresets(detail.roll.cannot_be_finished ?? [])
   }
 
@@ -716,8 +798,10 @@ export const useSheetStore = defineStore('sheet', () => {
     }
     const turn = lastWrite.then(run, run)
     lastWrite = turn
-    return turn.then(() => (stale && !writing() ? refresh() : undefined))
+    return turn.then(readWhenStale)
   }
+  const readWhenStale = (): Promise<void> | void =>
+    stale && status.value === 'ready' && !writing() ? refresh() : undefined
 
   /**
    * Reads the roll while no write is waiting. The answer is shown only if no write was made
@@ -732,6 +816,7 @@ export const useSheetStore = defineStore('sheet', () => {
     while (stale && !writing()) {
       stale = false
       const asked = writesMade
+      const moment = marks.now()
       let detail: RollDetail
       try {
         detail = await api.getRoll(rollName)
@@ -741,7 +826,7 @@ export const useSheetStore = defineStore('sheet', () => {
         return asApiError(failure)
       }
       if (name.value !== rollName) return null
-      if (writesMade === asked) take(detail)
+      if (writesMade === asked) take(detail, moment)
       else stale = true
     }
     return null
@@ -770,6 +855,7 @@ export const useSheetStore = defineStore('sheet', () => {
     } else {
       status.value = 'loading'
       large.value = false
+      keptOnly.value = false
       roll.value = null
       groups.value = []
       notScored.value = []
@@ -784,10 +870,11 @@ export const useSheetStore = defineStore('sheet', () => {
       approval.justApproved = false
       // A write of this roll can still be waiting: the roll failed to load and is tried again.
       stale = writing()
+      const moment = marks.now()
       try {
         const detail = await api.getRoll(rollName)
         if (name.value !== rollName) return // another roll was opened meanwhile
-        take(detail)
+        take(detail, moment)
         if (stale) void refresh()
       } catch (thrown) {
         failure = asApiError(thrown)
@@ -804,27 +891,66 @@ export const useSheetStore = defineStore('sheet', () => {
     const wanted = focus ?? (sameRoll ? focusedId.value : null)
     focusedId.value =
       wanted !== null && byId.value.has(wanted) ? wanted : (order.value[0]?.id ?? null)
+    if (focus !== undefined) reveal(focus)
+    // What an earlier try left: a session that ended, a server that was away.
+    marks.schedule()
   }
 
+  /** Puts focus on a shot that shows. It marks nothing: the reviewer did not move there. */
   function focus(id: number): void {
-    if (order.value.some((each) => each.id === id)) focusedId.value = id
+    if (shows(id)) focusedId.value = id
+  }
+  /** The same for a shot that was asked for by name. Kept only gives way when it hides that one. */
+  function reveal(id: number): void {
+    if (keptOnly.value && !shows(id) && byId.value.has(id)) keptOnly.value = false
+    focus(id)
   }
 
-  /** L and H (→ and ←): the next or the previous shot, across groups. */
-  function move(delta: 1 | -1): void {
-    focusedId.value = step(
-      order.value.map((each) => each.id),
-      focusedId.value,
-      delta,
-    )
+  /** Moves focus as the reviewer asked, which rejects the shot that is left unless it is kept. */
+  function goTo(id: number | null): void {
+    if (id === null || id === focusedId.value || !shows(id)) return
+    if (shows(focusedId.value)) leave(focusedId.value)
+    focusedId.value = id
   }
-  /** Where a key that decides on this shot moves on to. */
-  const nextAfter = (id: number): number =>
+  const beside = (id: number | null, delta: 1 | -1): number | null =>
     step(
       order.value.map((each) => each.id),
       id,
-      1,
-    ) ?? id
+      delta,
+    )
+  /** L and H (→ and ←): the next or the previous shot, across groups. */
+  function move(delta: 1 | -1): void {
+    goTo(beside(focusedId.value, delta))
+  }
+  /** Where a key that decides on this shot moves on to. */
+  const nextAfter = (id: number): number => beside(id, 1) ?? id
+  /**
+   * Moves on from a shot that has its decision. It is asked for before the decision is drawn, for one
+   * that X takes out of Kept only has no next shot any more. After the last one comes the one before.
+   */
+  function afterDecision(id: number): () => void {
+    const next = nextAfter(id)
+    const previous = beside(id, -1)
+    return () => {
+      focusedId.value = shows(next) || previous === null ? next : previous
+      // Nothing is left to show.
+      if (keptOnly.value && order.value.length === 0) large.value = false
+    }
+  }
+
+  /** Kept only came on, or its shots changed: focus goes to the kept shot before, else to the first. */
+  function focusShown(): void {
+    if (shows(focusedId.value)) return
+    const at = all.value.findIndex((each) => each.id === focusedId.value)
+    const before = all.value.slice(0, at + 1).filter((each) => shows(each.id))
+    focusedId.value = (before.at(-1) ?? order.value[0])?.id ?? focusedId.value
+  }
+  /** F: the kept shots alone, and all of them again. Off for use in the confirm step. */
+  function toggleKeptOnly(): void {
+    if (status.value !== 'ready' || approval.step !== 'idle') return
+    keptOnly.value = !keptOnly.value
+    if (keptOnly.value) focusShown()
+  }
 
   /** P, U and ⌘Z on a roll past review do nothing, and say why the first time. */
   function sayReadOnly(): void {
@@ -909,6 +1035,7 @@ export const useSheetStore = defineStore('sheet', () => {
 
     await inTurn({ ...writeOf(rollName), sets }, async (_clean, made) => {
       try {
+        const missed = await sendMarksFirst(rollName, targetIds)
         const result =
           sets.rating !== undefined
             ? await api.setDecision(rollName, targetIds, sets.decision, { rating: sets.rating })
@@ -918,10 +1045,17 @@ export const useSheetStore = defineStore('sheet', () => {
           const change = result.changed?.find((each) => each.shot_id === id)
           const before = confirmed.get(id)?.rating ?? null
           confirmed.set(id, {
+            viewed: true,
             decision: sets.decision,
             // The server's own figure when it gives one; else what the write set.
             rating: change?.to_rating !== undefined ? change.to_rating : ratingAfter(sets, before),
           })
+        }
+        marks.forget(rollName, targetIds)
+        if (result.action !== null && missed.size > 0) unsaid.set(result.action, missed)
+        // Another window had cleared the keep: the server left the shot as it was, marked or not.
+        if (sets.decision !== 'keep') {
+          for (const id of result.unchanged ?? []) marks.set(rollName, id, true)
         }
         takeSteps(result, true)
         if (roll.value) roll.value.counts = result.counts
@@ -933,7 +1067,7 @@ export const useSheetStore = defineStore('sheet', () => {
         // action before alone.
         const [only, another] = targetIds
         if (only !== undefined && another === undefined) {
-          recordMove(only, nextAfter(only), made)
+          recordMove(only, nextAfter(only), made, false)
           return true
         }
         dismissToast(shown)
@@ -975,8 +1109,9 @@ export const useSheetStore = defineStore('sheet', () => {
     const target = focused.value
     if (target === null || !canDecide()) return
     if (target.decision === decision) return moveOn(target.id)
+    const moveAfter = afterDecision(target.id)
     void decide(decision, [target.id])
-    move(1)
+    moveAfter()
   }
 
   /**
@@ -987,8 +1122,9 @@ export const useSheetStore = defineStore('sheet', () => {
     const target = focused.value
     if (target === null || !canDecide()) return
     if (ratesNothing(target, stars)) return moveOn(target.id)
+    const moveAfter = afterDecision(target.id)
     void rate(stars, target.id)
-    move(1)
+    moveAfter()
   }
 
   /**
@@ -998,22 +1134,24 @@ export const useSheetStore = defineStore('sheet', () => {
   function moveOn(from: number): void {
     const rollName = name.value
     if (rollName === null) return
-    move(1)
-    const to = focusedId.value ?? from
+    // X on a shot that is not kept: the cross is all it changes.
+    const marked = leave(from)
+    const to = nextAfter(from)
+    focusedId.value = to
     // What a toast on screen offers to take back is no longer the last thing done.
     dismissToast()
     quietPresses.value += 1
     void inTurn(writeOf(rollName), async (_clean, made) => {
-      if (name.value === rollName) recordMove(from, to, made)
+      if (name.value === rollName) recordMove(from, to, made, marked)
       return true
     })
   }
   /** Gives a press that changed nothing its place after the server's actions so far. */
-  function recordMove(from: number, to: number, made: number): void {
+  function recordMove(from: number, to: number, made: number, marked: boolean): void {
     if (roll.value === null) return
     const after = roll.value.undoable
     const before = movedOn.value.filter((each) => each.after <= after)
-    movedOn.value = [...before, { from, to, after, made }]
+    movedOn.value = [...before, { from, to, after, made, marked }]
     movedBack.value = []
     ended.value = roll.value.redoable ?? 0
     needless = false
@@ -1189,8 +1327,8 @@ export const useSheetStore = defineStore('sheet', () => {
   function showRefusal(id: number): void {
     const first = refused.value.find((each) => each.id === id)?.shotIds[0]
     if (first === undefined) return
-    if (!order.value.some((each) => each.id === first)) approval.showing = 'all'
-    focus(first)
+    if (!shows(first)) approval.showing = 'all'
+    reveal(first)
   }
 
   /** Takes away the message of an undo that failed, or of a decision on an approved roll. */
@@ -1247,6 +1385,7 @@ export const useSheetStore = defineStore('sheet', () => {
         return true
       }
       try {
+        await marks.send(rollName)
         const result = undoing ? await api.undo(rollName) : await api.redo(rollName)
         if (name.value === rollName) takeStep(result, undoing)
         return true
@@ -1293,7 +1432,8 @@ export const useSheetStore = defineStore('sheet', () => {
     problem.value = null
     focus(undoing ? moved.from : moved.to)
     if (whose === undefined) return
-    if (undoing) show(copy.toast.backTo(whose.name, whose.decision, ratingOf(whose)), 'redo')
+    if (moved.marked && whose.decision !== 'keep') mark(whose.id, !undoing)
+    if (undoing) show(copy.toast.backTo(whose.name, stateIs(whose), ratingOf(whose)), 'redo')
     else show(copy.toast.movedOn(whose.name), true)
   }
 
@@ -1302,11 +1442,24 @@ export const useSheetStore = defineStore('sheet', () => {
     needless = false
     const { restored } = result
     const ids = restored.map((change) => change.shot_id)
+    const [only, another] = ids
+    // Where the redo of one decision moves on to, as its key did.
+    const moveAfter =
+      !undoing && only !== undefined && another === undefined ? afterDecision(only) : null
+    // The undo has the last word on a mark, but for one that the server never got.
+    marks.forget(result.roll, ids)
+    const missed = undoing ? unsaid.get(result.action) : undefined
     for (const change of restored) {
-      confirmed.set(change.shot_id, {
+      const id = change.shot_id
+      const viewed = change.to_viewed
+      confirmed.set(id, {
         decision: change.to,
         rating: change.to === 'keep' ? (change.to_rating ?? null) : null,
+        viewed: viewed || change.to === 'keep',
       })
+      const was = missed?.get(id)
+      if (was !== undefined && was !== viewed && change.to !== 'keep')
+        marks.set(result.roll, id, was)
     }
     draw(ids)
     takeSteps(result, false)
@@ -1322,23 +1475,43 @@ export const useSheetStore = defineStore('sheet', () => {
       if (whose === undefined) return
       const { undone, redone } = copy.edit.toast
       show((undoing ? undone : redone)(whose.name, edited), offers)
-      focusedId.value = whose.id
+      focus(whose.id)
       return
     }
     const [first] = restored
     if (first === undefined) return
     const one = restored.length === 1 ? byId.value.get(first.shot_id) : undefined
-    const same = restored.every((change) => change.to === first.to) ? first.to : null
+    const states = new Set(ids.flatMap((id) => (shot(id) ? [stateIs(shot(id)!)] : [])))
+    const [state] = states
+    if (state === undefined) return
+    const same = states.size === 1 ? state : null
     const { undoneOne, undoneMany } = copy.toast
     show(
       one
-        ? undoneOne(one.name, first.to, first.to_rating ?? null, !undoing)
+        ? undoneOne(one.name, state, first.to_rating ?? null, !undoing)
         : undoneMany(restored.length, same, !undoing),
       offers,
     )
-    // The keys that decide on one shot move on from it, and "Keep picks" stays where it was.
-    if (undoing || one !== undefined) focus(first.shot_id)
-    if (!undoing && one !== undefined) move(1)
+    // The keys that decide on one shot move on from it, and "Keep suggested photos" stays where it was.
+    if (undoing) {
+      focus(first.shot_id)
+      // An undone keep has left Kept only.
+      if (keptOnly.value) focusShown()
+    } else moveAfter?.()
+  }
+
+  /** Sends the marks that wait. Answers those of the shots that could not be sent. */
+  async function sendMarksFirst(
+    rollName: string,
+    ids: readonly number[],
+  ): Promise<ReadonlyMap<number, boolean>> {
+    await marks.send(rollName)
+    return new Map(
+      ids.flatMap((id) => {
+        const viewed = marks.waiting(rollName, id)
+        return viewed === undefined ? [] : [[id, viewed] as const]
+      }),
+    )
   }
 
   /** P, U or ⌘Z between the two presses of Approve roll: nothing changes, and a toast says why. */
@@ -1366,6 +1539,8 @@ export const useSheetStore = defineStore('sheet', () => {
     }
     approval.failed = null
     noted = { ...figures.value }
+    // Its own filter is "Show discarded".
+    keptOnly.value = false
     approval.step = 'confirming'
   }
 
@@ -1430,6 +1605,7 @@ export const useSheetStore = defineStore('sheet', () => {
       approval.failed = copy.errors.approvalDropped
       return false
     }
+    await marks.send(rollName)
     const detail = await readInTurn(rollName)
     if (name.value !== rollName) return false
     if (detail instanceof Error) {
@@ -1578,7 +1754,12 @@ export const useSheetStore = defineStore('sheet', () => {
     load,
     refresh,
     focus,
+    reveal,
+    goTo,
     move,
+    keptOnly,
+    toggleKeptOnly,
+    sendMarksNow: marks.sendNow,
     decide,
     decideAndMove,
     rate,

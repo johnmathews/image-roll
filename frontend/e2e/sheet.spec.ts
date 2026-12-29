@@ -1,6 +1,16 @@
 // W11 criterion 1, first half: against a demo roll the sheet shows every group and every shot,
 // with its score, its reasons and its state.
-import { apiRoll, expect, openSheet, readingOrder, test, tile } from './support/fixtures.ts'
+import {
+  apiRoll,
+  expect,
+  expectCounts,
+  openSheet,
+  readingOrder,
+  rejected,
+  stateWord,
+  test,
+  tile,
+} from './support/fixtures.ts'
 
 test('the sheet shows every group and every shot of the roll', async ({ page, demo }) => {
   const roll = await apiRoll(demo)
@@ -25,7 +35,6 @@ test('the sheet shows every group and every shot of the roll', async ({ page, de
 test('each shot shows its number, name, score, rank, state and reasons', async ({ page, demo }) => {
   const roll = await apiRoll(demo)
   await openSheet(page, demo)
-  const words = { keep: 'Kept', undecided: 'Undecided' }
 
   for (const group of roll.groups) {
     const ranked = group.shots.filter((shot) => shot.analysis?.rank != null).length
@@ -33,7 +42,7 @@ test('each shot shows its number, name, score, rank, state and reasons', async (
       const card = tile(page, shot.id)
       await expect(card).toContainText(`${shot.frame}`)
       await expect(card).toContainText(shot.name)
-      await expect(card.locator('[data-part="state"]')).toHaveText(words[shot.decision])
+      await expect(card.locator('[data-part="state"]')).toHaveText(stateWord(shot))
       const analysis = shot.analysis
       if (analysis?.score != null) {
         await expect(card).toContainText(`Score${Math.round(analysis.score)}`)
@@ -43,7 +52,12 @@ test('each shot shows its number, name, score, rank, state and reasons', async (
         await expect(card).not.toContainText('Score')
       }
       for (const reason of analysis?.reasons ?? []) await expect(card).toContainText(reason)
-      if (analysis?.suggestion === 'pick') await expect(card).toContainText('Pick')
+      // A photo alone in its group has no tag: there was nothing to choose it from.
+      if (analysis?.suggestion === 'pick' && group.shots.length > 1) {
+        await expect(card).toContainText('Suggested')
+      } else if (analysis?.suggestion !== 'skip') {
+        await expect(card).not.toContainText('Suggested')
+      }
       if (analysis?.suggestion === 'skip') {
         await expect(card).toContainText('Suggested skip')
         if (analysis.suggestion_reason) await expect(card).toContainText(analysis.suggestion_reason)
@@ -74,7 +88,7 @@ test('videos sit in a group of their own, with a length and no score', async ({ 
   await expect(section).toContainText(`${videos.length} videos · not scored`)
   for (const video of videos) {
     const card = tile(page, video.id)
-    await expect(card.locator('[data-part="state"]')).toHaveText('Video')
+    await expect(card.locator('[data-part="state"]')).toHaveText(stateWord(video))
     await expect(card).toContainText('Not scored')
     await expect(card).toContainText('0:01')
     await expect(card).not.toContainText('Score')
@@ -121,9 +135,13 @@ test('the header counts are the roll’s, and videos count as shots', async ({ p
   for (const name of ['shots', 'kept', 'videos'] as const) {
     await expect(page.locator(`[data-count="${name}"] b`)).toHaveText(String(counts[name]))
   }
-  // Every shot not marked keep, under the word a roll in review gives it.
-  await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${counts.not_kept}undecided`)
-  await expect(page.locator('[data-count]')).toHaveCount(4)
+  // The shots with no keep are rejected once they were viewed, and not viewed until then.
+  await expectCounts(page, {
+    kept: counts.kept,
+    rejected: counts.not_kept - counts.not_viewed,
+    notViewed: counts.not_viewed,
+  })
+  await expect(page.locator('[data-count]')).toHaveCount(5)
   expect(counts.kept + counts.not_kept).toBe(counts.shots)
   expect(counts.deleted).toBe(0)
 })
@@ -139,7 +157,8 @@ test('thumbnails load lazily, and one filter serves every pencil mark', async ({
 
   await page.keyboard.press('p') // keeps and moves on
   await page.keyboard.press('p')
-  await expect(page.locator('svg.pencil')).toHaveCount(2)
+  await expect(page.locator('svg.pencil[data-state="keep"]')).toHaveCount(2)
+  await expect(page.locator('svg.pencil[data-state="reject"]')).toHaveCount(rejected(roll).length)
   await expect(page.locator('filter')).toHaveCount(1)
 })
 

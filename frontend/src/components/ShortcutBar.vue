@@ -52,8 +52,14 @@ const HINT = 'caption inline-flex items-center gap-1.5 leading-5! whitespace-now
         {{ hint.does }}
       </span>
     </template>
-    <!-- Always on the page, so a screen reader hears what appears in it. -->
-    <div class="flex flex-wrap gap-x-4 gap-y-1.5" aria-live="polite" data-part="go">
+    <!-- Always on the page, so a screen reader hears what appears in it. While it is empty it gives
+         back the gap before it, or the row would need 16px more than its keys. -->
+    <div
+      class="flex flex-wrap gap-x-4 gap-y-1.5"
+      :class="{ '-ml-4': !goPending }"
+      aria-live="polite"
+      data-part="go"
+    >
       <template v-if="goPending">
         <span :class="[HINT, 'text-ink']"><KeyCap :k="CAPS.g.k" />{{ copy.keys.then }}</span>
         <span v-for="place in places" :key="place.id" :class="[HINT, 'text-ink-secondary']">

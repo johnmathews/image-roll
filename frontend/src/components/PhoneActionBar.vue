@@ -4,7 +4,7 @@
  * (components/PhoneActionBar/README.md). The buttons act on the focused shot. A tap on a shot
  * moves focus to it.
  *
- * The first button says what its press does: "Keep shot" on an undecided shot, "Clear keep" on
+ * The first button says what its press does: "Keep shot" on a shot that is not kept, "Clear keep" on
  * a kept one. Under the contact sheet the bar also holds "Open shot" (`canOpen`). On a roll
  * that takes no decision it holds that button alone.
  *

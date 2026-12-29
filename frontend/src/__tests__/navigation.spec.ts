@@ -97,4 +97,45 @@ describe('the up and down arrows', () => {
   it('starts at the first shot when nothing has focus', () => {
     expect(rowStep(boxes, null, 1)).toBe(1)
   })
+
+  // Boxes side by side: a burst with two lines of heading beside a single with one, and captions of
+  // different heights. The tiles of one row start up to a few lines apart (docs/frontend.md §5.2).
+  const at = (id: number, left: number, top: number, width = 180): Box => ({
+    id,
+    left,
+    right: left + width,
+    top,
+    bottom: top + width * (2 / 3) + 60,
+  })
+  const inBoxes = [
+    at(1, 0, 40),
+    at(2, 200, 40),
+    at(3, 400, 40),
+    at(4, 640, 22),
+    at(5, 0, 300),
+    at(6, 240, 282),
+    at(7, 440, 282),
+    at(8, 640, 318),
+  ]
+  it('goes by where the tiles are, in boxes of different height', () => {
+    expect([1, 2, 3, 4].map((id) => rowStep(inBoxes, id, 1))).toEqual([5, 6, 7, 8])
+    expect([5, 6, 7, 8].map((id) => rowStep(inBoxes, id, -1))).toEqual([1, 2, 3, 4])
+  })
+  it('never takes the tile beside it for a row of its own', () => {
+    // 4 starts higher than 3, and is no row above it.
+    expect(rowStep(inBoxes, 3, -1)).toBe(3)
+    expect(rowStep(inBoxes, 6, 1)).toBe(6)
+  })
+  it('comes back where it was from a row as long, at each photo size', () => {
+    for (const width of [150, 180, 220, 270, 330, 420]) {
+      const sheet = Array.from({ length: 12 }, (_, index) =>
+        at(index, (index % 4) * (width + 16), Math.floor(index / 4) * (width + 90), width),
+      )
+      for (const id of [0, 1, 2, 3]) {
+        const below = rowStep(sheet, id, 1)
+        expect(below).toBe(id + 4)
+        expect(rowStep(sheet, below, -1)).toBe(id)
+      }
+    }
+  })
 })

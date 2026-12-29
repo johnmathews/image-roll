@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Suggestion } from '@/api/types'
+import type { Shot, Suggestion } from '@/api/types'
 import { isKept, reasonsOf, stateOf, suggestionOf } from '@/lib/shot'
 
 import { shot, video } from './fixtures'
@@ -50,7 +50,7 @@ describe('reasonsOf', () => {
 
 describe('suggestionOf', () => {
   it('tags a pick and a suggested skip, and nothing else', () => {
-    expect(suggestionOf(withAnalysis([], null, 'pick'))).toEqual({ text: 'Pick', pick: true })
+    expect(suggestionOf(withAnalysis([], null, 'pick'))).toEqual({ text: 'Suggested', pick: true })
     expect(suggestionOf(withAnalysis([], 'Blurry', 'skip'))).toEqual({
       text: 'Suggested skip',
       pick: false,
@@ -61,28 +61,27 @@ describe('suggestionOf', () => {
 })
 
 describe('stateOf', () => {
-  it('knows two states: kept and undecided', () => {
-    expect(stateOf(shot(1, { decision: 'keep' }))).toEqual({ word: 'Kept', glyph: 'kept' })
-    expect(stateOf(shot(1))).toEqual({ word: 'Undecided', glyph: 'undecided' })
+  const says = (each: Shot): [string, string] => [stateOf(each).word, stateOf(each).glyph]
+
+  it('knows three states: kept, else rejected once it was viewed and not viewed until then', () => {
+    expect(says(shot(1, { decision: 'keep' }))).toEqual(['Kept', 'kept'])
+    expect(says(shot(1, { viewed: true }))).toEqual(['Rejected', 'rejected'])
+    expect(says(shot(1))).toEqual(['Not viewed', 'not-viewed'])
+    expect(stateOf(shot(1, { viewed: true })).tone).toContain('text-reject')
   })
 
-  it('says Video for an undecided video, and Kept for a kept one', () => {
-    expect(stateOf(video(2))).toEqual({ word: 'Video', glyph: null })
-    expect(stateOf(video(2, { decision: 'keep' }))).toEqual({ word: 'Kept', glyph: 'kept' })
+  it('reads a video as it reads a photo (call 187)', () => {
+    expect(says(video(2))).toEqual(['Not viewed', 'not-viewed'])
+    expect(says(video(2, { viewed: true }))).toEqual(['Rejected', 'rejected'])
+    expect(says(video(2, { decision: 'keep' }))).toEqual(['Kept', 'kept'])
   })
 
-  it('follows what the approval did past review, never the decision', () => {
+  it('follows what the approval did past review, never the decision, and never says Not viewed', () => {
     // Kept by keep everything, or by a release before ADR-0013: never marked keep.
-    expect(stateOf(shot(1, { outcome: 'kept' }))).toEqual({ word: 'Kept', glyph: 'kept' })
-    expect(stateOf(video(2, { outcome: 'kept' }))).toEqual({ word: 'Kept', glyph: 'kept' })
+    expect(says(shot(1, { outcome: 'kept' }))).toEqual(['Kept', 'kept'])
     for (const outcome of ['not_kept', 'set_aside', 'deleted'] as const) {
-      expect(stateOf(shot(1, { outcome })), outcome).toEqual({ word: 'Rejected', glyph: null })
-      expect(stateOf(video(2, { outcome })), outcome).toEqual({ word: 'Rejected', glyph: null })
-      // A keep the approval did not honour does not show as kept.
-      expect(stateOf(shot(1, { decision: 'keep', outcome })), outcome).toEqual({
-        word: 'Rejected',
-        glyph: null,
-      })
+      expect(says(shot(1, { outcome }))).toEqual(['Rejected', 'rejected'])
+      expect(says(video(2, { outcome }))).toEqual(['Rejected', 'rejected'])
     }
   })
 
@@ -94,8 +93,10 @@ describe('stateOf', () => {
     expect(isKept(shot(1, { decision: 'keep', outcome: 'kept' }))).toBe(true)
   })
 
-  it('leaves a suggested skip undecided: a hint is never a state', () => {
-    const hinted = { ...shot(1), ...withAnalysis([], 'Blurry', 'skip') }
-    expect(stateOf(hinted)).toEqual({ word: 'Undecided', glyph: 'undecided' })
+  it('gives a suggested skip no state: a hint is never one', () => {
+    expect(says({ ...shot(1), ...withAnalysis([], 'Blurry', 'skip') })).toEqual([
+      'Not viewed',
+      'not-viewed',
+    ])
   })
 })

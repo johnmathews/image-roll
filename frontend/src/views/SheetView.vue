@@ -7,9 +7,12 @@
  * stars, then focus moves on, as P does (mockup 261216-star-ratings). R turns the focused photo and A
  * sets its exposure, and focus stays (mockup 261228-turn-and-auto).
  *
- * "Weights" in the header shows the scoring weights' panel (mockup 261217-weight-sliders, A):
- * beside the sheet at 1000px and wider, above it below that. While a slider is moved the sheet
- * shows the preview's picks, with nothing saved.
+ * "Suggestions" in the header shows the panel of the scoring weights (mockup 261217-weight-sliders,
+ * A): beside the sheet at 1000px and wider, above it below that. While a slider is moved the sheet
+ * shows the preview's suggestions, with nothing saved.
+ *
+ * The photo size, a row for each group and Kept only (mockup 261229-rows-and-picks) change how the
+ * sheet shows and nothing else (docs/frontend.md §5.2).
  */
 import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -24,6 +27,7 @@ import LargeView from '@/components/LargeView.vue'
 import NotInImmich from '@/components/NotInImmich.vue'
 import PhoneActionBar from '@/components/PhoneActionBar.vue'
 import RefusedDecisions from '@/components/RefusedDecisions.vue'
+import SheetControls from '@/components/SheetControls.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
 import ShortcutBar, { type KeyHint } from '@/components/ShortcutBar.vue'
 import SlidersToast from '@/components/SlidersToast.vue'
@@ -33,6 +37,7 @@ import { useFinishedPhotos } from '@/composables/finishedPhotos'
 import { useEditShortcut } from '@/composables/openEdit'
 import { useQuickPictures } from '@/composables/quickPictures'
 import { useReadyToEdit } from '@/composables/readyToEdit'
+import { useSheetLayout } from '@/composables/sheetLayout'
 import {
   approveByKey,
   onControl,
@@ -50,7 +55,7 @@ import { useOverlayStore } from '@/stores/overlay'
 import { useEditStore } from '@/stores/edit'
 import { useReadyStore } from '@/stores/readyToEdit'
 import { useSheetStore } from '@/stores/sheet'
-import { useTuningStore } from '@/stores/tuning'
+import { hasSuggestions, useTuningStore } from '@/stores/tuning'
 
 const props = defineProps<{ name: string }>()
 
@@ -126,17 +131,16 @@ const uploadProblem = computed(() => {
   return roll.upload.reason ? copy.errors.uploadWaiting(roll.upload.reason) : null
 })
 
-/**
- * Weights are offered on a roll that is analysed and still in review: a save re-ranks the roll,
- * and the server fixes a roll's ranking once it is approved.
- */
-const weighable = computed(
-  () => ready.value && sheet.reviewable && sheet.roll !== null && sheet.roll.state !== 'ingested',
-)
-const weightsShown = computed(() => weighable.value && tuning.open)
+/** The button stands there while the roll loads too, so that nothing moves as it comes. */
+const weighable = computed(() => hasSuggestions(ready.value ? sheet.roll : listed.value))
+const weightsShown = computed(() => ready.value && weighable.value && tuning.open)
+
+const layout = useSheetLayout()
+const approving = computed(() => sheet.approval.step !== 'idle')
+const noneKept = computed(() => ready.value && sheet.keptOnly && sheet.order.length === 0)
 
 // The weights load the first time the panel shows. The preview ranks the roll on screen, and
-// only while the panel shows: closing it puts the saved picks back on the sheet.
+// only while the panel shows: closing it puts the saved suggestions back on the sheet.
 watch(
   weightsShown,
   (shown) => {
@@ -162,7 +166,7 @@ const previewed = computed(() => {
 const pickMoves = computed(() =>
   previewed.value ? pickChanges(sheet.groups, previewed.value.groups) : [],
 )
-/** The sheet's groups with the preview's picks over them, or as the server ranked them. */
+/** The sheet's groups with the preview's suggestions over them, or as the server ranked them. */
 const sections = computed(() =>
   previewed.value
     ? overlaySections(sheet.sections, analysisById(previewed.value), pickMoves.value)
@@ -175,7 +179,7 @@ const blurry = computed(() => {
   return now === was ? null : { now, was, shots: rankedCount(sheet.groups) }
 })
 
-function open(id: number | null = sheet.focusedId): void {
+function open(id: number | null = sheet.focused?.id ?? null): void {
   if (id === null) return
   sheet.focus(id)
   void router.push({ name: 'shot', params: { name: props.name, id } })
@@ -184,7 +188,7 @@ function open(id: number | null = sheet.focusedId): void {
 const { canEdit, openEdit, turnPhoto, autoExposure } = useEditShortcut()
 useQuickPictures()
 const key = paletteKeycap()
-/** True while P, U and Z act: the roll is in review and Approve roll is not between presses. */
+/** True while P, X and Z act: the roll is in review and Approve roll is not between presses. */
 const deciding = computed(() => sheet.reviewable && sheet.approval.step === 'idle')
 /** The keys come from the keyboard map (lib/keymap.ts), in the ShortcutBar's order. */
 const hints = computed<KeyHint[]>(() => [
@@ -192,7 +196,7 @@ const hints = computed<KeyHint[]>(() => [
   ...(deciding.value
     ? [
         { keys: [keycap('keep')], does: copy.keys.keep },
-        { keys: [keycap('clear')], does: copy.keys.clear },
+        { keys: [keycap('reject')], does: copy.keys.reject },
         // 0 is left out: the bar would take two rows (ShortcutBar/README.md).
         { keys: [CAPS.one, CAPS.five], does: copy.keys.rate, range: true },
       ]
@@ -200,6 +204,9 @@ const hints = computed<KeyHint[]>(() => [
   { keys: [keycap('fullScreen')], does: copy.keys.fullScreen },
   { keys: [keycap('open')], does: copy.keys.open },
   ...(canEdit.value ? [{ keys: [keycap('edit')], does: copy.edit.key }] : []),
+  { keys: [keycap('smallerPhotos'), keycap('largerPhotos')], does: copy.header.size },
+  ...(approving.value ? [] : [{ keys: [keycap('keptOnly')], does: copy.header.keptOnly }]),
+  ...(sheet.keptOnly ? [] : [{ keys: [keycap('groupRows')], does: copy.header.rows }]),
   { keys: [keycap('shortcuts')], does: copy.keys.shortcuts },
   { keys: [key], does: copy.keys.commands },
 ])
@@ -219,7 +226,10 @@ const taking =
     action()
   }
 
-/** The rows (J, K and the arrows ↓ ↑) and ⏎ belong to the sheet: in the large view they do nothing. */
+/**
+ * The rows (J, K and the arrows ↓ ↑), ⏎ and the keys for how the sheet shows belong to the sheet: in
+ * the large view they do nothing.
+ */
 const onSheet =
   (action: () => void) =>
   (event: KeyboardEvent): void => {
@@ -231,7 +241,8 @@ const next = taking(() => sheet.move(1))
 const previous = taking(() => sheet.move(-1))
 const below = onSheet(() => grid.value?.moveRow(1))
 const above = onSheet(() => grid.value?.moveRow(-1))
-const clear = taking(() => sheet.decideAndMove('undecided'))
+const larger = onSheet(layout.grow)
+const reject = taking(() => sheet.decideAndMove('undecided'))
 
 /**
  * O, S and D show a layer of the composition overlay in the large view, on a shot that has one or
@@ -253,7 +264,7 @@ watch(
   },
 )
 
-// The moves are vim's beside the arrows (brand-design.md §10, call 87). X is U's second key.
+// The moves are vim's beside the arrows (brand-design.md §10, call 87).
 useShortcuts({
   l: next,
   h: previous,
@@ -264,8 +275,15 @@ useShortcuts({
   ArrowDown: below,
   ArrowUp: above,
   p: taking(() => sheet.decideAndMove('keep')),
-  u: clear,
-  x: clear,
+  x: reject,
+  u: reject,
+  '-': onSheet(layout.shrink),
+  '=': larger,
+  '+': larger,
+  f: onSheet(() => sheet.toggleKeptOnly()),
+  v: onSheet(() => {
+    if (!sheet.keptOnly) layout.toggleRows()
+  }),
   z: taking(() => void sheet.undo()),
   'shift+z': taking(() => void sheet.redo()),
   ...starKeys(taking, (stars) => sheet.rateAndMove(stars)),
@@ -326,16 +344,15 @@ watch(
     data-part="sheet-scroll"
   >
     <SheetHeader :name="name" :counts="counts" :past-review="pastReview" :ready="readyCount">
-      <AppButton
-        v-if="weighable"
-        id="weights-toggle"
-        reach
-        :aria-expanded="tuning.open ? 'true' : 'false'"
-        aria-controls="weights-panel"
-        @click="tuning.toggle()"
-      >
-        {{ copy.weights.toggle }}
-      </AppButton>
+      <template v-if="!loadFailure" #controls>
+        <SheetControls
+          :kept-only="sheet.keptOnly"
+          :approving="approving"
+          :suggestions="weighable ? tuning.open : null"
+          @kept-only="sheet.toggleKeptOnly()"
+          @suggestions="tuning.toggle()"
+        />
+      </template>
       <ApproveRoll
         v-if="ready && sheet.roll"
         :roll="sheet.roll"
@@ -371,8 +388,8 @@ watch(
         />
       </div>
       <template v-else-if="sheet.status === 'loading'">
-        <span class="invisible h-7 w-28" aria-hidden="true"></span>
-        <p class="caption invisible order-4 w-full sm:order-none" aria-hidden="true">&nbsp;</p>
+        <span class="sheet-act invisible h-7 w-28" aria-hidden="true"></span>
+        <p class="sheet-note caption invisible" aria-hidden="true">&nbsp;</p>
       </template>
     </SheetHeader>
 
@@ -380,7 +397,7 @@ watch(
          the two scroll as one from 640px. With the panel closed the sheet scrolls as before. -->
     <div
       class="flex flex-col sm:min-h-0 sm:flex-1 lg:flex-row"
-      :class="weightsShown ? 'weights-beside sm:max-lg:overflow-y-auto' : ''"
+      :class="weightsShown ? 'sm:max-lg:overflow-y-auto' : ''"
       data-part="sheet-body"
     >
       <WeightsPanel
@@ -477,14 +494,36 @@ watch(
         >
           {{ copy.approve.showing(sheet.figures) }}
         </p>
+        <p
+          v-if="ready && sheet.keptOnly && !noneKept"
+          class="caption text-ink-secondary px-3 pt-3 sm:px-6"
+          role="status"
+          data-part="showing"
+        >
+          {{ copy.header.showingKept(sheet.order.length) }}
+        </p>
+        <div v-if="noneKept" class="p-3 sm:px-6 sm:pt-4" role="status" data-part="none-kept">
+          <EmptyState>
+            {{ copy.empty.noneKept }}
+            <template #action>
+              <AppButton id="show-all-photos" @click="sheet.toggleKeptOnly()">
+                {{ copy.empty.showAllPhotos }}
+              </AppButton>
+            </template>
+          </EmptyState>
+        </div>
         <ContactSheet
           v-if="ready"
+          v-show="!noneKept"
           ref="grid"
+          :photo="layout.size.value"
+          :rows="layout.rows.value"
+          :kept-only="sheet.keptOnly"
           :sections="sections"
           :focused-id="sheet.focusedId"
           :notes="sheet.notes"
-          @pick="sheet.focus($event)"
-          @focus="sheet.focus($event)"
+          @pick="sheet.goTo($event)"
+          @focus="sheet.goTo($event)"
           @open="open($event)"
         />
         <p
@@ -512,7 +551,7 @@ watch(
   <LargeView @closed="grid?.focusCurrent()" />
   <!-- Open shot works on every roll, so the bar stays when Keep shot has gone. -->
   <PhoneActionBar
-    v-if="ready && sheet.focusedId !== null"
+    v-if="ready && sheet.focused !== null"
     class="sm:hidden"
     :deciding="deciding"
     :kept="sheet.focused?.decision === 'keep'"

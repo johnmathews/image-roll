@@ -42,7 +42,7 @@ const accepted = (): DecisionResult => ({
   decision: 'keep',
   changed: [],
   unchanged: [],
-  counts: { shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 },
+  counts: { shots: 8, kept: 1, not_kept: 7, not_viewed: 7, deleted: 0, videos: 2 },
   undoable: 1,
 })
 
@@ -131,7 +131,7 @@ describe.each(['sheet', 'shot'] as const)('the large view from the %s screen', (
     const title = document.getElementById(large.getAttribute('aria-labelledby')!)!
     expect(title.textContent).toBe('DEMO0003, full screen')
     expect(bar().textContent).toContain('3DEMO0003')
-    expect(bar().textContent).toContain('Undecided')
+    expect(bar().textContent).toContain('Not viewed')
     expect(bar().textContent).toContain('Group 1 · 1 of 3')
     expect(large.contains(document.activeElement)).toBe(true)
     expect(large.querySelector('img')?.getAttribute('src')).toBe(
@@ -245,7 +245,7 @@ describe.each(['sheet', 'shot'] as const)('the large view from the %s screen', (
     )
     await press('e')
     expect(document.querySelector('#large-keep')).toBeNull()
-    expect(document.querySelector('#large-clear')).toBeNull()
+    expect(document.querySelector('#large-reject')).toBeNull()
     expect(document.querySelector('#large-next')).not.toBeNull()
   })
 
@@ -274,7 +274,7 @@ describe.each(['sheet', 'shot'] as const)(
         'large-next',
         'large-previous',
         'large-keep',
-        'large-clear',
+        'large-reject',
         'large-back',
       ]) {
         button(id).focus()
@@ -305,7 +305,7 @@ describe.each(['sheet', 'shot'] as const)(
       expect(alerts).toHaveLength(1)
       const said = alerts[0]!.textContent
       expect(said).toContain('The keep for DEMO0003 wasn’t saved.')
-      expect(said).toContain('DEMO0003 is still undecided.')
+      expect(said).toContain('DEMO0003 isn’t kept.')
       expect(document.querySelectorAll('[data-part="error"]')).toHaveLength(1)
 
       await press('Escape')
@@ -481,7 +481,8 @@ describe('the shot detail view', () => {
   it('shows Edit shot with ⇧E in its side panel', async () => {
     const { wrapper } = await screen('shot')
     const edit = wrapper.findAll('button').find((each) => each.text().startsWith('Edit shot'))!
-    expect(edit.text()).toContain('⇧E')
+    // Off a Mac, as here, the key is written out.
+    expect(edit.text()).toContain('Shift E')
   })
 
   it('loads the next shot after Keep shot in the side panel', async () => {

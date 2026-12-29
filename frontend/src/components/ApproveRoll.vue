@@ -2,8 +2,8 @@
 /**
  * The action that ends a review (components/ApproveRoll/README.md): two presses and no dialog.
  * The first press sends nothing. It swaps the button for "Approve 17 shots", "Show discarded"
- * and "Cancel", with a line that says how many shots go to Immich and the library, how many are
- * discarded and so deleted, and that the approval cannot be undone. A roll with no shot kept
+ * and "Cancel", with a line that says how many photos go to Immich and the library, how many are
+ * deleted, how many of those were never viewed, and that the approval cannot be undone. A roll with no shot kept
  * takes one press more. The result then takes the button's place.
  *
  * The line and the result are a heading and a list (foundations.md "Lists"): the line in
@@ -87,24 +87,20 @@ const result = computed(() => copy.approve.result(props.roll, props.left))
 
 <template>
   <template v-if="roll.reviewable">
-    <AppButton
-      v-if="step === 'idle'"
-      id="approve-roll"
-      ref="first"
-      kind="primary"
-      reach
-      :disabled="blocked > 0"
-      aria-describedby="approve-note"
-      @click="emit('begin')"
-    >
-      {{ copy.header.approve }}
-    </AppButton>
-    <!-- Below 640px two rows of buttons sit 16px apart, so their 44px targets never overlap. -->
-    <div
-      v-else-if="confirming"
-      class="flex flex-wrap gap-2 max-sm:gap-y-4"
-      data-part="approve-confirm"
-    >
+    <div v-if="step === 'idle'" class="sheet-act">
+      <AppButton
+        id="approve-roll"
+        ref="first"
+        kind="primary"
+        reach
+        :disabled="blocked > 0"
+        aria-describedby="approve-note"
+        @click="emit('begin')"
+      >
+        {{ copy.header.approve }}
+      </AppButton>
+    </div>
+    <div v-else-if="confirming" class="sheet-act is-asking" data-part="approve-confirm">
       <AppButton id="approve-confirm" ref="confirm" kind="primary" reach @click="emit('confirm')">
         {{
           step === 'confirmingNothing' ? copy.approve.confirmNothing : copy.approve.confirm(figures)
@@ -125,12 +121,14 @@ const result = computed(() => copy.approve.result(props.roll, props.left))
         {{ copy.header.cancel }}
       </AppButton>
     </div>
-    <AppButton v-else kind="primary" reach busy>{{ copy.header.approving }}</AppButton>
+    <div v-else class="sheet-act">
+      <AppButton kind="primary" reach busy>{{ copy.header.approving }}</AppButton>
+    </div>
     <!-- Never faded: when Approve roll is off, this line is what says why. A heading and a
          list sit at the right on a desktop, their text at the left. -->
     <div
       id="approve-note"
-      class="caption order-4 flex w-full justify-start sm:order-none sm:justify-end"
+      class="sheet-note caption min-w-0"
       :class="step === 'idle' && blocked === 0 ? 'text-ink-secondary' : 'text-ink'"
       data-part="approve-note"
     >
@@ -144,7 +142,7 @@ const result = computed(() => copy.approve.result(props.roll, props.left))
   <div
     v-else-if="result"
     id="approve-result"
-    class="body order-4 grid w-full min-w-0 justify-items-start gap-1 sm:order-none"
+    class="sheet-result body grid min-w-0 justify-items-start gap-1"
     :role="justApproved ? 'status' : undefined"
     data-part="approve-result"
   >

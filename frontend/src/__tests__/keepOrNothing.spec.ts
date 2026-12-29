@@ -1,6 +1,7 @@
-// W22 (ADR-0013): a shot is undecided or kept. These tests mount the real screens and check
-// that no key, button, count or word offers a third state, and that U and Z give the way back.
-// The words (brand-design.md §10, call 63): "discarded" in review, "rejected" once approved.
+// W22 (ADR-0013): a shot is undecided or kept, and the server stores no reject. These tests mount
+// the real screens and check their keys, buttons, counts and words, and that U and Z give the way back.
+// The words are those of 2026-12-29 (brand-design.md §10, calls 176 to 187): Kept, Rejected once a shot
+// was viewed, Not viewed until then. No button and no command says Reject but the bars' X.
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +11,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Counts, DecisionResult, RollDetail, RollHead, Shot, ShotFull } from '@/api/types'
 import ApproveRoll from '@/components/ApproveRoll.vue'
 import SheetHeader from '@/components/SheetHeader.vue'
+import ShortcutBar from '@/components/ShortcutBar.vue'
 import * as copy from '@/lib/copy'
 import { localDay } from '@/lib/format'
 import type { ApprovalStep } from '@/stores/sheet'
@@ -49,7 +51,7 @@ function reviewed(): RollDetail {
   everyShot(roll).find((each) => each.id === 2)!.analysis!.suggestion = 'skip'
   everyShot(roll).find((each) => each.id === 2)!.analysis!.suggestion_reason = 'Blurry'
   everyShot(roll).find((each) => each.id === 3)!.analysis!.suggestion = 'pick'
-  roll.roll.counts = { shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 }
+  roll.roll.counts = { shots: 8, kept: 1, not_kept: 7, not_viewed: 7, deleted: 0, videos: 2 }
   return roll
 }
 
@@ -58,7 +60,7 @@ function closed(): RollDetail {
     state: 'closed',
     reviewable: false,
     closed: true,
-    counts: { shots: 8, kept: 5, not_kept: 3, deleted: 1, videos: 2 },
+    counts: { shots: 8, kept: 5, not_kept: 3, not_viewed: 3, deleted: 1, videos: 2 },
     set_aside: {
       path: SET_ASIDE_PATH,
       files: 3,
@@ -177,7 +179,7 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     const { sheet } = await screen(view, reviewed(), 4)
     sheet.focus(4)
     fake.setDecision.mockResolvedValue(
-      answer('undecided', { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 }),
+      answer('undecided', { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 }),
     )
 
     const event = await press('x')
@@ -220,7 +222,7 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
   it('keeps the shot on P', async () => {
     const { sheet } = await screen(view, reviewed())
     fake.setDecision.mockResolvedValue(
-      answer('keep', { shots: 8, kept: 2, not_kept: 6, deleted: 0, videos: 2 }),
+      answer('keep', { shots: 8, kept: 2, not_kept: 6, not_viewed: 6, deleted: 0, videos: 2 }),
     )
 
     const event = await press('p')
@@ -248,7 +250,7 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     const { sheet } = await screen(view, reviewed(), 4)
     sheet.focus(4)
     fake.setDecision.mockResolvedValue(
-      answer('undecided', { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 }),
+      answer('undecided', { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 }),
     )
 
     const event = await press('u')
@@ -275,14 +277,16 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
   it('undoes a keep on Z', async () => {
     const { sheet } = await screen(view, reviewed())
     fake.setDecision.mockResolvedValue(
-      answer('keep', { shots: 8, kept: 2, not_kept: 6, deleted: 0, videos: 2 }),
+      answer('keep', { shots: 8, kept: 2, not_kept: 6, not_viewed: 6, deleted: 0, videos: 2 }),
     )
     await press('p')
     fake.undo.mockResolvedValue({
       roll: ROLL,
       action: '3f9c1a2b4d5e',
-      restored: [{ shot_id: 3, from: 'keep', to: 'undecided' }],
-      counts: { shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 },
+      restored: [
+        { shot_id: 3, from: 'keep', to: 'undecided', from_viewed: true, to_viewed: false },
+      ],
+      counts: { shots: 8, kept: 1, not_kept: 7, not_viewed: 7, deleted: 0, videos: 2 },
       undoable: 1,
     })
 
@@ -290,7 +294,7 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
 
     expect(fake.undo).toHaveBeenCalledTimes(1)
     expect(sheet.shot(3)?.decision).toBe('undecided')
-    expect(sheet.toast?.text).toBe('Undone. DEMO0003 is undecided again.')
+    expect(sheet.toast?.text).toBe('Undone. DEMO0003 has no mark again.')
     expect(sheet.focusedId).toBe(3) // focus back on the shot the undo restored
   })
 
@@ -298,14 +302,16 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     const { sheet } = await screen(view, reviewed(), 4)
     sheet.focus(4)
     fake.setDecision.mockResolvedValue(
-      answer('undecided', { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 }),
+      answer('undecided', { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 }),
     )
     await press('u')
     fake.undo.mockResolvedValue({
       roll: ROLL,
       action: '3f9c1a2b4d5e',
-      restored: [{ shot_id: 4, from: 'undecided', to: 'keep' }],
-      counts: { shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 },
+      restored: [
+        { shot_id: 4, from: 'undecided', to: 'keep', from_viewed: false, to_viewed: true },
+      ],
+      counts: { shots: 8, kept: 1, not_kept: 7, not_viewed: 7, deleted: 0, videos: 2 },
       undoable: 1,
     })
 
@@ -316,19 +322,29 @@ describe.each(['sheet', 'shot'] as const)('the keys of the %s screen', (view) =>
     expect(sheet.toast?.text).toBe('Undone. DEMO0004 is kept again.')
   })
 
-  it('names P, U, E and ⇧E in its key hints: X is U’s second key, off the bar', async () => {
+  it('names P, X, E and ⇧E in its key hints: U is X’s second key, off the bar', async () => {
     const { wrapper } = await screen(view, reviewed())
     const caps = wrapper.findAll('kbd').map((cap) => cap.text())
-    expect(caps).toEqual(expect.arrayContaining(['P', 'U', 'E']))
-    // ⇧E carries its name for a screen reader: "Shift E".
-    expect(caps).toContain('⇧EShift E')
-    expect(caps).not.toContain('X')
+    expect(caps).toEqual(expect.arrayContaining(['P', 'X', 'E']))
+    // Off a Mac ⇧E is drawn "Shift E", and carries the same words for a screen reader.
+    expect(caps).toContain('Shift EShift E')
+    const bar = wrapper.getComponent(ShortcutBar)
+    expect(bar.text()).toMatch(/X\s*Reject/)
+    expect(bar.findAll('kbd').map((cap) => cap.text())).not.toContain('U')
   })
 
-  it('says reject nowhere on the page, in words, labels, ids or classes', async () => {
-    await screen(view, reviewed(), 2)
+  it('calls no shot rejected that nobody has viewed, and names the old states nowhere', async () => {
+    const { wrapper } = await screen(view, reviewed(), 2)
     expect(page()).toContain('Suggested skip')
-    expect(page()).not.toMatch(/reject/i)
+    // A kept shot that is cleared is undecided on the server, so data-state may say it.
+    const said = page().replaceAll('data-state="undecided"', '')
+    expect(said).not.toMatch(/undecided|not kept|\bpicks?\b/i)
+    expect(wrapper.find('svg.pencil[data-state="reject"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-part="state"]').map((each) => each.text())).not.toContain(
+      'Rejected',
+    )
+    // The bar's X and the header's count are the only places with the word.
+    for (const button of wrapper.findAll('button')) expect(button.text()).not.toMatch(/reject/i)
   })
 
   it('says rejected on a closed roll only of what the approval did, and offers no reject', async () => {
@@ -386,7 +402,7 @@ describe('J and K, as ↓ and ↑ (call 87)', () => {
 })
 
 describe('the sheet, step by step through an approval', () => {
-  it('says discarded, never reject, at the confirm step, under the filter, or at the second confirmation', async () => {
+  it('counts the other photos at the confirm step, and shows them as the discarded shots', async () => {
     const { wrapper, sheet } = await screen('sheet', reviewed())
     const text = (): string => wrapper.text()
 
@@ -395,10 +411,11 @@ describe('the sheet, step by step through an approval', () => {
     expect(text()).toContain('Approve 1 shot')
     expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
       'This can’t be undone.',
-      '1 kept shot goes to Immich and the library.',
-      '7 discarded shots are deleted 14 days after the upload finishes.',
+      '1 kept photo goes to Immich and the library.',
+      '7 other photos are deleted 14 days after the upload finishes.',
+      '7 of those you haven’t viewed.',
     ])
-    expect(page()).not.toMatch(/reject|not kept/i)
+    expect(wrapper.getComponent(ShortcutBar).text()).not.toMatch(/reject|kept only/i)
 
     await wrapper.get('#approve-show-discarded').trigger('click')
     expect(sheet.approval.showing).toBe('notKept')
@@ -406,7 +423,6 @@ describe('the sheet, step by step through an approval', () => {
     expect(wrapper.findAll('article[data-shot-id]')).toHaveLength(7)
     expect(wrapper.find('article[data-shot-id="4"]').exists()).toBe(false)
     expect(wrapper.get('#approve-show-discarded').text()).toBe('Show all shots')
-    expect(page()).not.toMatch(/reject|not kept/i)
   })
 
   it('asks a second time, in its own words, for a roll with nothing kept', async () => {
@@ -420,8 +436,8 @@ describe('the sheet, step by step through an approval', () => {
     expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
       'Approving this roll',
       'Nothing goes to Immich.',
-      'All 8 shots are discarded.',
-      'They are deleted 14 days after the roll is closed.',
+      'All 8 photos are deleted 14 days after the roll is closed.',
+      '8 of those you haven’t viewed.',
     ])
     await wrapper.get('#approve-roll').trigger('click')
     expect(wrapper.get('#approve-confirm').text()).toBe('Approve and upload nothing')
@@ -434,14 +450,14 @@ describe('the sheet, step by step through an approval', () => {
     expect(sheet.approval.step).toBe('confirmingNothing')
     expect(wrapper.get('#approve-confirm').text()).toBe('Approve and keep nothing')
     expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
-      'No shot on this roll is kept.',
+      'No photo on this roll is kept.',
       'Nothing goes to Immich.',
-      'All 8 shots are deleted 14 days after the roll is closed.',
+      'All 8 photos are deleted 14 days after the roll is closed.',
+      '8 of those you haven’t viewed.',
       'Press again to approve.',
     ])
     expect(fake.approve).toHaveBeenCalledTimes(1)
     expect(fake.approve).toHaveBeenLastCalledWith(ROLL)
-    expect(page()).not.toMatch(/reject/i)
   })
 })
 
@@ -466,26 +482,27 @@ describe('the shot detail of a rejected shot on a closed roll', () => {
 })
 
 describe('the header’s counts', () => {
-  const counts: Counts = { shots: 48, kept: 17, not_kept: 31, deleted: 0, videos: 2 }
+  const counts: Counts = { shots: 48, kept: 17, not_kept: 31, not_viewed: 9, deleted: 0, videos: 2 }
   const read = (pastReview: boolean): string[] =>
     mount(SheetHeader, { props: { name: ROLL, counts, pastReview } })
       .findAll('[data-count]')
       .map((item) => `${item.attributes('data-count')}: ${item.text()}`)
 
-  it('are shots, kept, undecided and videos while the roll is in review', () => {
+  it('are shots, kept, rejected, not viewed and videos while the roll is in review', () => {
     expect(read(false)).toEqual([
       'shots: 48shots',
       'kept: 17kept',
-      'not-kept: 31undecided',
+      'rejected: 22rejected',
+      'not-viewed: 9not viewed',
       'videos: 2videos',
     ])
   })
 
-  it('say rejected, in place of undecided, once the roll is approved', () => {
+  it('count every shot that was not kept as rejected once the roll is approved', () => {
     expect(read(true)).toEqual([
       'shots: 48shots',
       'kept: 17kept',
-      'not-kept: 31rejected',
+      'rejected: 31rejected',
       'videos: 2videos',
     ])
   })
@@ -498,7 +515,14 @@ describe('the approve action', () => {
     notKept: number,
     showing: 'all' | 'notKept' = 'all',
   ) => {
-    const counts: Counts = { shots: kept + notKept, kept, not_kept: notKept, deleted: 0, videos: 0 }
+    const counts: Counts = {
+      shots: kept + notKept,
+      kept,
+      not_kept: notKept,
+      not_viewed: notKept,
+      deleted: 0,
+      videos: 0,
+    }
     const roll: RollHead = rollHead({ counts })
     return mount(ApproveRoll, {
       props: {
@@ -542,8 +566,9 @@ describe('the approve action', () => {
     expect(buttons(wrapper)).toEqual(['Approve roll'])
     expect(lines(wrapper.get('[data-part="approve-note"]'))).toEqual([
       'Approving this roll',
-      '3 kept shots go to Immich and the library.',
-      '45 discarded shots are deleted 14 days after the upload finishes.',
+      '3 kept photos go to Immich and the library.',
+      '45 other photos are deleted 14 days after the upload finishes.',
+      '45 of those you haven’t viewed.',
     ])
   })
 })

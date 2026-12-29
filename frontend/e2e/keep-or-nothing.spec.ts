@@ -1,15 +1,17 @@
-// ADR-0013, keep or nothing: every shot starts undecided, and only a shot marked keep goes on.
-// The reader sees two states. Nothing on any screen names a third.
+// ADR-0013, keep or nothing: every shot starts without a mark, and only a shot marked keep goes on.
+// The reader sees three states: Kept, Rejected for a shot that was left without a keep, and Not
+// viewed (ADR-0056). Every screen says the same three, and each is the one the server has.
 import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { Page } from '@playwright/test'
 
-import { DEMO_ROLL, REPO } from './support/demo.ts'
+import { type Demo, DEMO_ROLL, REPO } from './support/demo.ts'
 import {
   PHONE_EDITS,
   apiRoll,
+  countsAsServed,
   day,
   errorBanners,
   expect,
@@ -21,6 +23,7 @@ import {
   shotOf,
   signIn,
   signOut,
+  stateWord,
   test,
   tile,
   type ApiRoll,
@@ -30,17 +33,22 @@ import { approve, close, keepAllBut, setAsidePath, uploadedNotClosed } from './s
 const toast = (page: Page) => page.locator('[data-part="toast"]')
 const count = (page: Page, name: string) => page.locator(`[data-count="${name}"] b`)
 
-/** The one place the old word may show in review: the folder a close moves files to. */
-const ALLOWED = '_rejected/'
+/** The words the app had for a shot before 2026-12-29, read or heard anywhere. */
+const OLD_WORDS = /undecided|not kept|\bpick(s|ed)?\b/gi
+/** The folder a close moves files to. */
+const FOLDER = '_rejected/'
 /**
- * Past review a shot that was not kept is "rejected" (brand-design.md call 63): a word for what
- * the approval did, never a decision. "Reject" as a verb, a key, a button or a filter is still
- * caught, and so is "rejected" on a roll in review.
+ * How "reject" may stand on a screen. In review: the state "Rejected", its count, the key hint
+ * "Reject" and the button "Reject shot". Past review nobody rejects anything any more, so only
+ * "rejected" is left (brand-design.md calls 63 and 176).
  */
-const PAST_REVIEW: readonly (string | RegExp)[] = [ALLOWED, /\brejected\b/gi]
+const REJECT = {
+  review: [FOLDER, /\brejected\b/gi, /\bReject shot\b/g, /\bReject\b/g],
+  past: [FOLDER, /\brejected\b/gi],
+} as const
 
-/** Every place the word is left in a text once the allowed folder name is taken out. */
-function leftovers(text: string, allowed: readonly (string | RegExp)[] = [ALLOWED]): string[] {
+/** Every place a text says "reject" in another way than those. */
+function leftovers(text: string, allowed: readonly (string | RegExp)[]): string[] {
   let rest = text
   for (const each of allowed) rest = rest.replaceAll(each, '')
   return [...rest.matchAll(/reject/gi)].map((found) =>
@@ -48,35 +56,62 @@ function leftovers(text: string, allowed: readonly (string | RegExp)[] = [ALLOWE
   )
 }
 
-/**
- * The whole document as it stands: text, attributes, ids, classes, data attributes and labels
- * alike. Nothing in it says the old word, apart from the folder's name.
- */
-async function saysNoThirdState(page: Page, screen: string, pastReview = false): Promise<void> {
-  await settled(page)
-  const html = await page.evaluate(() => document.documentElement.outerHTML)
-  if (!pastReview) {
-    expect(leftovers(html), `${screen} names a third state`).toEqual([])
-    return
-  }
-  // Past review the word may be read or heard (the text and aria-label, which a screen reader
-  // says), and nowhere else: no id, class, data attribute or state carries it, so a
-  // data-state="rejected" still fails here.
-  const { spoken, attributes } = await page.evaluate(() => {
-    const all = [...document.querySelectorAll('*')].flatMap((element) => [...element.attributes])
-    return {
-      spoken: [
-        document.body.innerText,
-        ...all.filter((a) => a.name === 'aria-label').map((a) => a.value),
-      ].join('\n'),
-      attributes: all
-        .filter((a) => a.name !== 'aria-label')
-        .map((a) => `${a.name}="${a.value}"`)
-        .join('\n'),
-    }
+/** What a reader sees and what a screen reader says: the text and every `aria-label`. */
+const spoken = (page: Page): Promise<string> =>
+  page.evaluate(() =>
+    [
+      document.body.innerText,
+      ...[...document.querySelectorAll('[aria-label]')].map((each) =>
+        each.getAttribute('aria-label'),
+      ),
+    ].join('\n'),
+  )
+
+/** The state each shot on the screen shows: its word, and whether a cross lies over its photo. */
+const shown = (page: Page): Promise<Record<string, string>> =>
+  page.evaluate(() =>
+    Object.fromEntries(
+      [...document.querySelectorAll('[data-shot-id]')].map((tile) => [
+        tile.getAttribute('data-shot-id'),
+        [
+          (tile.querySelector('[data-part="state"]')?.textContent ?? '').trim(),
+          tile.querySelector('svg.pencil[data-state="reject"]') ? 'crossed' : '',
+        ].join(' '),
+      ]),
+    ),
+  )
+
+/** The same, as the API has it. A shot whose files have left the roll has no photo to cross. */
+function expected(roll: ApiRoll, ids: readonly string[]): Record<string, string> {
+  const words = readingOrder(roll).map((shot) => {
+    const word =
+      shot.outcome === null ? stateWord(shot) : shot.outcome === 'kept' ? 'Kept' : 'Rejected'
+    const photo = shot.outcome === null || shot.outcome === 'not_kept'
+    return [String(shot.id), `${word} ${word === 'Rejected' && photo ? 'crossed' : ''}`]
   })
-  expect(leftovers(spoken, PAST_REVIEW), `${screen} names a third state`).toEqual([])
-  expect(leftovers(attributes), `${screen} names a third state in an attribute`).toEqual([])
+  return Object.fromEntries(words.filter(([id]) => ids.includes(id!)))
+}
+
+/**
+ * Three states and no other: Kept, Rejected and Not viewed. No old word is left on the screen,
+ * "reject" stands only where it may, and with a `demo` every word and every red cross on the
+ * screen is the one the server has. A wrong cross is the worst this screen could show.
+ */
+async function saysThreeStates(
+  page: Page,
+  screen: string,
+  { demo, when = 'review' }: { demo?: Demo; when?: keyof typeof REJECT } = {},
+): Promise<void> {
+  await settled(page)
+  const text = await spoken(page)
+  expect(text.match(OLD_WORDS), `${screen} has an old word`).toBeNull()
+  expect(leftovers(text, REJECT[when]), `${screen} says "reject"`).toEqual([])
+  if (!demo) return
+  // The marks go out about a second after the key press.
+  await expect(async () => {
+    const drawn = await shown(page)
+    expect(drawn, screen).toEqual(expected(await apiRoll(demo), Object.keys(drawn)))
+  }).toPass({ timeout: 5000 })
 }
 
 // Acceptance criterion 1.
@@ -97,12 +132,14 @@ test('a roll approved with three keeps uploads exactly those three, and sets eve
     await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText('Kept')
   }
   await expect(count(page, 'kept')).toHaveText('3')
-  await expect(count(page, 'not-kept')).toHaveText(String(total - 3))
+  // The shots the clicks left without a keep are rejected.
+  const { notViewed: unseen } = await countsAsServed(page, freshDemo)
   const note = page.locator('[data-part="approve-note"]')
   await expect(lines(note)).toHaveText([
     'Approving this roll',
-    '3 kept shots go to Immich and the library.',
-    `${total - 3} discarded shots are deleted 14 days after the upload finishes.`,
+    '3 kept photos go to Immich and the library.',
+    `${total - 3} other photos are deleted 14 days after the upload finishes.`,
+    `${unseen} of those you haven’t viewed.`,
   ])
   const approvals: (string | null)[] = []
   page.on('request', (request) => {
@@ -112,8 +149,9 @@ test('a roll approved with three keeps uploads exactly those three, and sets eve
   await page.getByRole('button', { name: 'Approve roll' }).click()
   await expect(lines(note)).toHaveText([
     'This can’t be undone.',
-    '3 kept shots go to Immich and the library.',
-    `${total - 3} discarded shots are deleted 14 days after the upload finishes.`,
+    '3 kept photos go to Immich and the library.',
+    `${total - 3} other photos are deleted 14 days after the upload finishes.`,
+    `${unseen} of those you haven’t viewed.`,
   ])
   expect(approvals).toEqual([])
   await page.getByRole('button', { name: 'Approve 3 shots' }).click()
@@ -158,7 +196,7 @@ test('a roll approved with three keeps uploads exactly those three, and sets eve
     'To rescue one, copy it out of that folder before then.',
   ])
   await expect(count(page, 'kept')).toHaveText('3')
-  await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${total - 3}rejected`)
+  await expect(page.locator('[data-count="rejected"]')).toHaveText(`${total - 3}rejected`)
   for (const shot of readingOrder(closed)) {
     const state = tile(page, shot.id).locator('[data-part="state"]')
     if (keptIds.includes(shot.id)) {
@@ -169,7 +207,7 @@ test('a roll approved with three keeps uploads exactly those three, and sets eve
       await expect(tile(page, shot.id).locator('[data-part="set-aside"]')).toHaveText('Set aside')
     }
   }
-  await saysNoThirdState(page, 'the closed roll', true)
+  await saysThreeStates(page, 'the closed roll', { demo: freshDemo, when: 'past' })
 })
 
 // Acceptance criterion 2.
@@ -177,14 +215,15 @@ test('a roll nobody touched is approved only at the third press, and keeps nothi
   page,
   freshDemo,
 }) => {
-  const total = readingOrder(await apiRoll(freshDemo)).length
+  const roll = await apiRoll(freshDemo)
+  const total = readingOrder(roll).length
   await openSheet(page, freshDemo)
   const note = page.locator('[data-part="approve-note"]')
   await expect(lines(note)).toHaveText([
     'Approving this roll',
     'Nothing goes to Immich.',
-    `All ${total} shots are discarded.`,
-    `They are deleted 14 days after the roll is closed.`,
+    `All ${total} photos are deleted 14 days after the roll is closed.`,
+    `${roll.roll.counts.not_viewed} of those you haven’t viewed.`,
   ])
   const sent: { body: string | null; answered: number | null }[] = []
   page.on('request', (request) => {
@@ -207,15 +246,16 @@ test('a roll nobody touched is approved only at the third press, and keeps nothi
   const second = page.getByRole('button', { name: 'Approve and keep nothing' })
   await expect(second).toBeVisible()
   await expect(lines(note)).toHaveText([
-    'No shot on this roll is kept.',
+    'No photo on this roll is kept.',
     'Nothing goes to Immich.',
-    `All ${total} shots are deleted 14 days after the roll is closed.`,
+    `All ${total} photos are deleted 14 days after the roll is closed.`,
+    `${roll.roll.counts.not_viewed} of those you haven’t viewed.`,
     'Press again to approve.',
   ])
   expect(sent).toEqual([{ body: '{}', answered: 409 }])
   expect((await apiRoll(freshDemo)).roll).toMatchObject({ state: 'analysed', reviewable: true })
   expect(existsSync(join(freshDemo.root, '20_outbox', DEMO_ROLL))).toBe(false)
-  await saysNoThirdState(page, 'the second confirmation')
+  await saysThreeStates(page, 'the second confirmation', { demo: freshDemo })
 
   // Cancel is still the way out, and it leaves the roll in review.
   await page.keyboard.press('Escape')
@@ -242,18 +282,20 @@ test('a roll nobody touched is approved only at the third press, and keeps nothi
   const after = await apiRoll(freshDemo)
   expect(after.roll.state).toBe('nothing_kept')
   expect(after.roll.counts).toMatchObject({ kept: 0, not_kept: total })
-  await saysNoThirdState(page, 'the roll with nothing kept', true)
+  await saysThreeStates(page, 'the roll with nothing kept', { demo: freshDemo, when: 'past' })
 })
 
-// Acceptance criterion 3, on the keyboard: X is U's second key (call 87), and never a reject.
-test('X clears a keep as U does on the sheet and in the shot view, and a second P leaves it kept', async ({
+// Acceptance criterion 3, on the keyboard: X rejects, and U is its second key (call 177).
+test('X rejects a shot and clears its keep, as U does, on the sheet and in the shot view, and a second P leaves it kept', async ({
   page,
   freshDemo,
 }) => {
   const [first, second, third] = readingOrder(await apiRoll(freshDemo))
   await openSheet(page, freshDemo)
+  // The decisions and the undos. The marks of the shots that were left go out on their own.
   const writes: string[] = []
   page.on('request', (request) => {
+    if (request.url().endsWith('/viewed')) return
     if (request.method() !== 'GET' && request.url().includes('/api/')) {
       writes.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData()}`)
     }
@@ -263,13 +305,13 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   const keep = `PUT /api/shots/${first!.id}/decision {"decision":"keep"}`
   const clear = `PUT /api/shots/${first!.id}/decision {"decision":"undecided"}`
 
-  // ⇧X is no key. X on an undecided shot changes nothing and moves on, as U does.
+  // ⇧X is no key. X on a shot with no mark crosses it and moves on, and sends no decision.
   await page.keyboard.press('Shift+x')
   await drawn()
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(first!.id))
   await page.keyboard.press('x')
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second!.id))
-  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await expect(toast(page)).toHaveCount(0)
   expect(writes).toEqual([])
 
@@ -281,10 +323,10 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   await page.keyboard.press('h') // P moved on: back to the kept shot
   await page.keyboard.press('x')
   await expect(toast(page)).toContainText(`Cleared the keep on ${first!.name}.`)
-  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await expect(count(page, 'kept')).toHaveText('0')
   await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(second!.id))
-  // The requests first: the shot is undecided on the server before the keep arrives there too.
+  // The requests first: the keep is cleared on the server before the keep arrives there too.
   await expect.poll(() => writes).toEqual([keep, clear])
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision)
@@ -308,7 +350,7 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   await page.keyboard.press('h')
   await page.keyboard.press('u')
   await expect(toast(page)).toContainText(`Cleared the keep on ${first!.name}.`)
-  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, first!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await expect(count(page, 'kept')).toHaveText('0')
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision)
@@ -318,8 +360,8 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   await expect(count(page, 'kept')).toHaveText('1')
   await expect.poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision).toBe('keep')
 
-  // The shot view: X clears a keep there too and loads the next shot; on an undecided shot it
-  // writes nothing and moves on.
+  // The shot view: X clears a keep there too and loads the next shot; on a shot with no keep it
+  // sends no decision and moves on.
   await page.keyboard.press('Enter')
   const heading = page.getByRole('heading', { level: 1 })
   const state = page.locator('[data-part="detail"] [data-part="state"]')
@@ -333,7 +375,7 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
     .poll(async () => shotOf(await apiRoll(freshDemo), first!.id).decision)
     .toBe('undecided')
   expect(writes.slice(opened)).toEqual([clear])
-  await expect(state).toHaveText('Undecided')
+  await expect(state).toHaveText('Rejected')
   await page.keyboard.press('x')
   await expect(heading).toContainText(third!.name)
   await drawn()
@@ -341,22 +383,22 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   // Z takes back each press: the X that only moved on first, and then the one that cleared the keep.
   await page.keyboard.press('z')
   await expect(heading).toContainText(second!.name)
-  await expect(toast(page)).toContainText('It was undecided already.')
+  // The H before it left this shot too, so its cross was there already.
+  await expect(toast(page)).toContainText('It was rejected already.')
   expect(writes.slice(opened)).toEqual([clear])
   await page.keyboard.press('z')
   await expect(heading).toContainText(first!.name)
   await expect(state).toHaveText('Kept')
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
 
-  // The bar and the palette draw Clear keep with U, its first key: X is never drawn alone.
-  await expect(page.locator('kbd', { hasText: /^X$/ })).toHaveCount(0)
+  // The bar says X for Reject, and U is its second key: the palette has it on Clear keep.
+  await expect(page.locator('footer').last()).toContainText('X Reject')
   await page.keyboard.press('Control+k')
   const palette = page.getByRole('dialog')
   await expect(palette.getByRole('option', { name: 'Keep shot' })).toBeVisible()
   await expect(palette.getByRole('option', { name: 'Clear keep' })).toContainText('U')
-  await expect(palette.locator('kbd', { hasText: /^X$/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  // Clear keep is offered only for a kept shot: the next one is undecided.
+  // Clear keep is offered only for a kept shot: the next one has no keep.
   await page.keyboard.press('l')
   await expect(heading).toContainText(second!.name)
   await page.keyboard.press('Control+k')
@@ -366,12 +408,12 @@ test('X clears a keep as U does on the sheet and in the shot view, and a second 
   await page.keyboard.press('h')
   await page.keyboard.press('Control+k')
   await palette.getByRole('option', { name: 'Clear keep' }).click()
-  await expect(state).toHaveText('Undecided')
+  await expect(state).toHaveText('Rejected')
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(0)
 })
 
 // Acceptance criterion 3, on every screen the suite can reach.
-test.describe('no screen names a third state', () => {
+test.describe('every screen says the same three states', () => {
   test.setTimeout(90_000)
 
   test('a roll in review: login, rolls, sheet, palette, shot view, messages and the confirm step', async ({
@@ -385,49 +427,51 @@ test.describe('no screen names a third state', () => {
     await signOut(page.context())
     await page.goto(`${freshDemo.url}/login`)
     await expect(page.getByLabel('Password')).toBeVisible()
-    await saysNoThirdState(page, 'the login screen')
+    await saysThreeStates(page, 'the login screen')
 
     await signIn(page.context(), freshDemo)
     await page.goto(`${freshDemo.url}/rolls`)
     await expect(page.getByRole('main')).toContainText(DEMO_ROLL)
-    await saysNoThirdState(page, 'the roll list')
+    await saysThreeStates(page, 'the roll list')
 
     // The sheet, with every tile drawn: the tags of the analysis are on it.
     await openSheet(page, freshDemo)
     await expect(tile(page, suggested.id)).toContainText('Suggested skip')
-    await saysNoThirdState(page, 'the untouched sheet')
+    await saysThreeStates(page, 'the untouched sheet', { demo: freshDemo })
     await page.keyboard.press('p')
     await expect(toast(page)).toContainText(`Kept ${order[0]!.name}.`)
-    await saysNoThirdState(page, 'the sheet after a keep')
+    await saysThreeStates(page, 'the sheet after a keep', { demo: freshDemo })
     await page.keyboard.press('h') // P moved on: back to the kept shot
     await page.keyboard.press('u')
     await expect(toast(page)).toContainText(`Cleared the keep on ${order[0]!.name}.`)
-    await saysNoThirdState(page, 'the sheet after a keep is cleared')
+    await saysThreeStates(page, 'the sheet after a keep is cleared', { demo: freshDemo })
     await page.keyboard.press('z')
     await expect(toast(page)).toContainText('Undone.')
-    await saysNoThirdState(page, 'the sheet after an undo')
+    await saysThreeStates(page, 'the sheet after an undo', { demo: freshDemo })
 
     // The palette, with a kept shot in focus and with all its commands listed.
     await page.keyboard.press('Control+k')
     await expect(page.getByRole('dialog').getByRole('option', { name: 'Clear keep' })).toBeVisible()
-    await expect(page.getByRole('dialog').getByRole('option', { name: 'Keep picks' })).toBeVisible()
-    await saysNoThirdState(page, 'the command palette')
+    await expect(
+      page.getByRole('dialog').getByRole('option', { name: 'Keep suggested photos' }),
+    ).toBeVisible()
+    await saysThreeStates(page, 'the command palette')
     await page.keyboard.type('reject')
     await expect(page.getByRole('dialog').getByRole('option')).toHaveCount(0)
     await page.keyboard.press('Escape')
 
-    // The shot view of a kept shot, of an undecided one and of a suggested skip.
+    // The shot view of a kept shot, of one with no keep and of a suggested skip.
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Clear keep/ })).toBeEnabled()
-    await saysNoThirdState(page, 'the shot view of a kept shot')
+    await saysThreeStates(page, 'the shot view of a kept shot')
     await page.keyboard.press('l')
     await expect(page.getByRole('button', { name: /Clear keep/ })).toBeDisabled()
-    await saysNoThirdState(page, 'the shot view of an undecided shot')
+    await saysThreeStates(page, 'the shot view of a shot with no keep')
     await page.goto(`${freshDemo.url}/rolls/${DEMO_ROLL}/shots/${suggested.id}`)
     await expect(page.locator('[data-part="detail"]')).toContainText('Suggested skip')
     await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
-    await saysNoThirdState(page, 'the shot view of a suggested skip')
+    await saysThreeStates(page, 'the shot view of a suggested skip')
 
     // A keep and a clear the server refuses.
     await openSheet(page, freshDemo)
@@ -443,7 +487,9 @@ test.describe('no screen names a third state', () => {
     await page.keyboard.press('p')
     await expect(errorBanners(page)).toHaveCount(2)
     await expect(page.locator('[data-part="refused"]')).toHaveCount(2)
-    await saysNoThirdState(page, 'the sheet with two changes that were not saved')
+    await saysThreeStates(page, 'the sheet with two changes that were not saved', {
+      demo: freshDemo,
+    })
     await page.unroute('**/api/shots/*/decision')
     for (let left = 2; left > 0; left -= 1) {
       await page.getByRole('button', { name: 'Dismiss message' }).first().click()
@@ -454,22 +500,22 @@ test.describe('no screen names a third state', () => {
     // The confirm step, and its one filter.
     await page.getByRole('button', { name: 'Approve roll' }).click()
     await expect(page.getByRole('button', { name: 'Approve 1 shot', exact: true })).toBeVisible()
-    await saysNoThirdState(page, 'the confirm step')
+    await saysThreeStates(page, 'the confirm step', { demo: freshDemo })
     await page.keyboard.press('p')
     await expect(toast(page)).toContainText('Approve roll is waiting')
     await page.getByRole('button', { name: 'Show discarded' }).click()
     await expect(page.locator('[data-part="showing"]')).toBeVisible()
     await expect(page.locator('[data-shot-id]')).toHaveCount(order.length - 1)
-    await saysNoThirdState(page, 'the sheet showing only the discarded shots')
+    await saysThreeStates(page, 'the sheet showing only the discarded shots', { demo: freshDemo })
 
     // A phone, at 390px: the sheet with its bar, and the shot view.
     await page.keyboard.press('Escape')
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(page.locator('[data-part="phone-bar"]')).toBeVisible()
-    await saysNoThirdState(page, 'the sheet on a phone')
+    await saysThreeStates(page, 'the sheet on a phone', { demo: freshDemo })
     await page.getByRole('button', { name: 'Open shot' }).click()
     await expect(page.locator('[data-part="shot-nav"]')).toBeVisible()
-    await saysNoThirdState(page, 'the shot view on a phone')
+    await saysThreeStates(page, 'the shot view on a phone')
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.keyboard.press('Escape')
 
@@ -477,18 +523,18 @@ test.describe('no screen names a third state', () => {
     await page.getByRole('button', { name: 'Approve roll' }).click()
     await page.getByRole('button', { name: 'Approve 1 shot', exact: true }).click()
     await expect(page.locator('[data-part="approve-result"]')).toContainText('Approved.')
-    await saysNoThirdState(page, 'the approved roll', true)
+    await saysThreeStates(page, 'the approved roll', { demo: freshDemo, when: 'past' })
     await page.keyboard.press('p')
     await expect(toast(page)).toContainText('Decisions on this roll can no longer change.')
     await page.keyboard.press('Control+k')
     await expect(page.getByRole('dialog')).toBeVisible()
-    await saysNoThirdState(page, 'the palette of an approved roll', true)
+    await saysThreeStates(page, 'the palette of an approved roll', { when: 'past' })
     await page.keyboard.press('Escape')
     await page.keyboard.press('l')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
     await expect(page.locator('[data-part="detail"] [data-part="state"]')).toHaveText('Rejected')
-    await saysNoThirdState(page, 'a shot of an approved roll', true)
+    await saysThreeStates(page, 'a shot of an approved roll', { when: 'past' })
   })
 
   test('a roll past review: uploaded, closed with shots set aside, and after they are deleted', async ({
@@ -502,25 +548,24 @@ test.describe('no screen names a third state', () => {
     await uploadedNotClosed(freshDemo)
     await openSheet(page, freshDemo)
     await expect(page.locator('[data-part="approve-result"]')).toContainText('isn’t closed yet')
-    await saysNoThirdState(page, 'the uploaded roll', true)
+    await saysThreeStates(page, 'the uploaded roll', { demo: freshDemo, when: 'past' })
 
     await close(freshDemo)
     await page.reload()
     await expect(page.locator('[data-part="set-aside-path"]')).toHaveText(`${setAsidePath()}/`)
     await expect(page.locator('[data-shot-id] [data-part="set-aside"]')).toHaveCount(2)
-    // The folder's name is the one place the word is left, and it is there.
-    const html = await page.evaluate(() => document.documentElement.outerHTML)
-    expect(html).toContain(ALLOWED)
-    await saysNoThirdState(page, 'the closed roll', true)
+    // The folder's name is on the screen as it is on the server.
+    expect(await spoken(page)).toContain(FOLDER)
+    await saysThreeStates(page, 'the closed roll', { demo: freshDemo, when: 'past' })
     await page.goto(`${freshDemo.url}/rolls`)
     await expect(page.getByRole('main')).toContainText('closed')
-    await saysNoThirdState(page, 'the roll list with a closed roll', true)
+    await saysThreeStates(page, 'the roll list with a closed roll', { when: 'past' })
     await page.goto(`${freshDemo.url}/rolls/${DEMO_ROLL}/shots/${gone.id}`)
     await expect(page.locator('[data-part="detail"] [data-part="set-aside"]')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
-    await saysNoThirdState(page, 'a shot that was set aside', true)
+    await saysThreeStates(page, 'a shot that was set aside', { when: 'past' })
     await page.setViewportSize({ width: 390, height: 844 })
-    await saysNoThirdState(page, 'a shot that was set aside, on a phone', true)
+    await saysThreeStates(page, 'a shot that was set aside, on a phone', { when: 'past' })
     await page.setViewportSize({ width: 1280, height: 720 })
 
     // Fourteen days on, the sweep has deleted the files. The suite cannot move the server's
@@ -554,58 +599,67 @@ test.describe('no screen names a third state', () => {
       'Deleted',
     ])
     await expect(tile(page, gone.id)).toHaveAttribute('aria-label', /deleted/i)
-    await saysNoThirdState(page, 'the closed roll after its deletion', true)
+    await saysThreeStates(page, 'the closed roll after its deletion', { when: 'past' })
     await tile(page, gone.id).click()
     await page.keyboard.press('Enter')
     await expect(lines(page.locator('[data-part="detail"] [data-part="deleted"]'))).toHaveText([
       'This shot was rejected.',
       'Its files were deleted after the roll was closed.',
     ])
-    await saysNoThirdState(page, 'a shot that was deleted', true)
+    await saysThreeStates(page, 'a shot that was deleted', { when: 'past' })
   })
 })
 
 // The built app itself. The pages above show what a reader can reach. This reads every string
 // the app could ever show: the built scripts, styles and page.
-test('the built app holds the word nowhere but in code that settles promises and the past-review word', async () => {
+test('the built app holds no old name of a state, a tag or a panel', async () => {
   const built = join(REPO, 'src', 'image_roll', 'web', 'static')
   const files = (await readdir(built, { recursive: true })).filter((name) =>
     /\.(js|css|html|svg|json|webmanifest)$/.test(name),
   )
   expect(files.some((name) => name.endsWith('.js'))).toBe(true)
-  // JavaScript's own names, in the libraries the bundle carries (Vue Router, Pinia and Vite's
-  // preloader): `Promise.reject` and the `rejected` status of `Promise.allSettled`. Neither is
-  // ever shown. The app's own source has neither (client.ts names its executor `fail`).
-  // The app's own word past review, "rejected" (call 63), is allowed as that word only.
-  const language = [/Promise\.reject\b/g]
-  for (const name of files) {
-    const text = await readFile(join(built, name), 'utf8')
-    expect(leftovers(text, [...PAST_REVIEW, ...language]), name).toEqual([])
+  const texts = await Promise.all(files.map((name) => readFile(join(built, name), 'utf8')))
+  // With a capital, as a screen writes a state: `undecided` in small letters is the API's word.
+  for (const [at, text] of texts.entries()) {
+    expect(text.match(/Undecided|Not kept|["'`>]Pick["'`<]|Scoring weights/g), files[at]).toBeNull()
+  }
+  const all = texts.join('\n')
+  for (const word of ['Rejected', 'Not viewed', 'Suggested', 'Suggestions']) {
+    expect(all).toContain(word)
   }
 })
 
-// The check itself: it must find the word when it is there, or it proves nothing.
-test('the check finds the word in text, in an attribute and in any case', async ({
+// The check itself: it must find a wrong word and a wrong cross, or it proves nothing.
+test('the check finds an old word, "reject" out of place, and a word or a cross the server does not have', async ({
   page,
   demo,
 }) => {
+  const roll = await apiRoll(demo)
+  const [first] = readingOrder(roll).filter((shot) => stateWord(shot) === 'Not viewed')
   await openSheet(page, demo)
-  await saysNoThirdState(page, 'the sheet')
-  for (const plant of [
-    (shot: Element) => shot.setAttribute('data-state', 'reject'),
-    (shot: Element) => shot.setAttribute('aria-label', 'Rejected'),
-    (shot: Element) => shot.append('REJECT'),
-    (shot: Element) => shot.classList.add('text-reject'),
-  ]) {
+  await saysThreeStates(page, 'the sheet', { demo })
+  const card = tile(page, first!.id)
+  const wrong = async (plant: (shot: Element) => void): Promise<void> => {
     await page.reload()
-    await expect(focusedShot(page)).toBeVisible()
-    await focusedShot(page).evaluate(plant)
-    const html = await page.evaluate(() => document.documentElement.outerHTML)
-    expect(leftovers(html)).toHaveLength(1)
+    await expect(card).toBeVisible()
+    await card.evaluate(plant)
+    let found = false
+    await saysThreeStates(page, 'planted', { demo }).catch(() => (found = true))
+    expect(found, String(plant)).toBe(true)
   }
-  expect(leftovers('in _rejected/roll-1/ and _Rejected/ and `Promise.reject(e)`')).toHaveLength(2)
-  // Past review the word "rejected" is allowed, and the verb is not.
-  expect(leftovers('31 shots are rejected. Reject shot. R rejects.', PAST_REVIEW)).toHaveLength(2)
+  await wrong((shot) => shot.append('Undecided'))
+  await wrong((shot) => shot.setAttribute('aria-label', 'Shot 1, not kept'))
+  await wrong((shot) => shot.append('the group’s pick'))
+  await wrong((shot) => shot.append('REJECTS'))
+  await wrong((shot) => {
+    shot.querySelector('[data-part="state"]')!.textContent = 'Rejected'
+  })
+  await wrong((shot) =>
+    shot.insertAdjacentHTML('beforeend', '<svg class="pencil" data-state="reject"></svg>'),
+  )
+  expect(leftovers('31 shots are rejected. Reject shot. R rejects.', REJECT.review)).toHaveLength(1)
+  // Past review nothing is rejected by a key or a button any more.
+  expect(leftovers('31 shots are rejected. Reject shot. R rejects.', REJECT.past)).toHaveLength(2)
 })
 
 // A phone, 390 by 844: the bar's buttons, their widths and their targets.
@@ -679,10 +733,10 @@ test.describe('the phone’s bar at 390px', () => {
     // A second tap on the focused shot opens it: the shot view's bar has no Open shot.
     await expect(buttons).toHaveText(['Clear keep', /^Edit shot/, ...PHONE_EDITS])
     await evenAndLarge(page, 2 + PHONE_EDITS.length)
-    // Clear keep clears it and loads the next shot, which is undecided.
+    // Clear keep clears it and loads the next shot, which has no keep.
     await buttons.first().tap()
     await expect(page.getByRole('heading', { level: 1 })).toContainText(order[1]!.name)
-    await expect(page.locator('[data-part="detail"] [data-part="state"]')).toHaveText('Undecided')
+    await expect(page.locator('[data-part="detail"] [data-part="state"]')).toHaveText('Rejected')
     await expect(buttons).toHaveText(['Keep shot', /^Edit shot/, ...PHONE_EDITS])
     await expect
       .poll(async () => shotOf(await apiRoll(freshDemo), order[0]!.id).decision)

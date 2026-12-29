@@ -151,14 +151,21 @@ test('the line kept on a phone is nothing to a screen reader, and goes with the 
   const freeLine = page.locator('[data-part="free-line"]')
   await openSheet(page, freshDemo)
   expect((await freeLine.boundingBox())!.height).toBeGreaterThan(16)
-  // Four counts and no fifth item, empty or not.
-  const { shots, kept: keeps, not_kept: rest, videos } = (await apiRoll(freshDemo)).roll.counts
+  // Five counts and no sixth item, empty or not.
+  const {
+    shots,
+    kept: keeps,
+    not_kept: rest,
+    not_viewed: unseen,
+    videos,
+  } = (await apiRoll(freshDemo)).roll.counts
   expect(await counts.locator('..').ariaSnapshot()).toBe(
     [
       '- list:',
       `  - listitem: ${shots} shots`,
       `  - listitem: ${keeps} kept`,
-      `  - listitem: ${rest} undecided`,
+      `  - listitem: ${rest - unseen} rejected`,
+      `  - listitem: ${unseen} not viewed`,
       `  - listitem: ${videos} videos`,
     ].join('\n'),
   )
@@ -166,7 +173,7 @@ test('the line kept on a phone is nothing to a screen reader, and goes with the 
   await decide(freshDemo, [readingOrder(await apiRoll(freshDemo))[0]!.id], 'keep')
   await approve(freshDemo)
   await openSheet(page, freshDemo)
-  await expect(page.locator('[data-count="not-kept"]')).toContainText('rejected')
+  await expect(page.locator('[data-count="rejected"]')).toContainText('rejected')
   await expect(freeLine).toHaveCount(0)
 })
 

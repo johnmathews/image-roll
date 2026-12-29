@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { DEMO_ROLL } from './support/demo.ts'
 import {
   apiRoll,
+  countsAsServed,
   day,
   errorBanners,
   expect,
@@ -37,7 +38,9 @@ test('approving takes two presses, promotes the roll and shows the result', asyn
   await page.keyboard.press('l')
   await page.keyboard.press('p')
   await expect(page.locator('[data-count="kept"] b')).toHaveText('1')
-  await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${total - 1}undecided`)
+  // The first shot was left without a keep, so it is rejected.
+  await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
+  const { notViewed: unseen } = await countsAsServed(page, freshDemo)
 
   // The first press sends nothing. It asks once more, with focus on Cancel.
   await page.getByRole('button', { name: 'Approve roll' }).click()
@@ -46,8 +49,9 @@ test('approving takes two presses, promotes the roll and shows the result', asyn
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await expect(lines(page.locator('[data-part="approve-note"]'))).toHaveText([
     'This can’t be undone.',
-    '1 kept shot goes to Immich and the library.',
-    `${total - 1} discarded shots are deleted 14 days after the upload finishes.`,
+    '1 kept photo goes to Immich and the library.',
+    `${total - 1} other photos are deleted 14 days after the upload finishes.`,
+    `${unseen} of those you haven’t viewed.`,
   ])
   expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
 
@@ -77,8 +81,9 @@ test('approving takes two presses, promotes the roll and shows the result', asyn
   expect(after.roll.state).toBe('approved')
   expect(after.roll.reviewable).toBe(false)
   expect(after.roll.counts).toMatchObject({ kept: 1, not_kept: total - 1 })
-  // Past review the same count reads "rejected": nothing is undecided any more.
-  await expect(page.locator('[data-count="not-kept"]')).toHaveText(`${total - 1}rejected`)
+  // Past review "rejected" counts every shot that was not kept, and nothing is "not viewed".
+  await expect(page.locator('[data-count="not-viewed"]')).toHaveCount(0)
+  await expect(page.locator('[data-count="rejected"]')).toHaveText(`${total - 1}rejected`)
   expect(existsSync(join(freshDemo.root, '20_outbox', DEMO_ROLL))).toBe(true)
   await expect(page.getByRole('navigation', { name: 'Rolls' })).toContainText('waiting for upload')
 })
@@ -110,14 +115,16 @@ test('an approved roll is read-only on screen', async ({ page, freshDemo }) => {
   // P past review left focus where it was, so K brought it back to the second shot.
   expect(await focusedId(page)).toBe(order[1]!.id)
 
-  // The shortcut bar no longer offers Keep and Clear, and the palette has no such command.
+  // The shortcut bar no longer offers Keep and Reject, and the palette has no such command.
   const bar = page.locator('footer').last()
   await expect(bar).not.toContainText('Keep')
-  await expect(bar).not.toContainText('Clear')
+  await expect(bar).not.toContainText('Reject')
   await page.keyboard.press('Control+k')
   const palette = page.getByRole('dialog')
   await expect(palette.getByRole('option', { name: 'Open shot' })).toBeVisible()
-  await expect(palette.getByRole('option', { name: /Keep|Clear|Approve|Undo/ })).toHaveCount(0)
+  await expect(
+    palette.getByRole('option', { name: /Keep |Clear|Reject|Approve|Undo/ }),
+  ).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   // The detail view has no Keep shot and no Clear keep.
@@ -242,7 +249,7 @@ test('an approval is not sent when the decision made just before it is refused',
   await expect(page.locator('[data-part="approve-note"]')).toHaveText(
     'Approve roll is off: 1 change wasn’t saved. Retry it, or dismiss its message, first.',
   )
-  await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Not viewed')
   expect(approvals).toEqual([])
   const after = await apiRoll(freshDemo)
   expect(after.roll.state).toBe('analysed')
@@ -293,8 +300,9 @@ test('an approval is not sent when the server holds other decisions than the con
   await expect(tile(page, order[3]!.id).locator('[data-part="state"]')).toHaveText('Kept')
   await expect(lines(page.locator('[data-part="approve-note"]'))).toHaveText([
     'Approving this roll',
-    '2 kept shots go to Immich and the library.',
-    `${total - 2} discarded shots are deleted 14 days after the upload finishes.`,
+    '2 kept photos go to Immich and the library.',
+    `${total - 2} other photos are deleted 14 days after the upload finishes.`,
+    `${(await countsAsServed(page, freshDemo)).notViewed} of those you haven’t viewed.`,
   ])
   expect(approvals).toEqual([])
   expect((await apiRoll(freshDemo)).roll.state).toBe('analysed')
@@ -342,14 +350,14 @@ test('U, P and Z do nothing while the confirm step shows, and say why', async ({
     'Approve roll is waiting for its second press. Cancel it to change a decision.',
   )
   await page.keyboard.press('z')
-  // The third shot is undecided: P would keep it.
+  // The third shot has no keep: P would keep it.
   await page.keyboard.press('l')
   await page.keyboard.press('p')
 
   await expect(confirm).toBeVisible()
   await expect(page.locator('[data-count="kept"] b')).toHaveText('2')
   await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Kept')
-  await expect(tile(page, order[2]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, order[2]!.id).locator('[data-part="state"]')).toHaveText('Rejected')
   // The shortcut bar offers no Keep and no Clear while the step shows.
   const bar = page.locator('footer').last()
   await expect(bar).not.toContainText('Keep')
@@ -398,18 +406,24 @@ test('the confirm line gives the counts and the days from the API, and Show disc
   const note = page.locator('[data-part="approve-note"]')
   await expect(lines(note)).toHaveText([
     'Approving this roll',
-    `${counts.kept} kept shots go to Immich and the library.`,
-    `2 discarded shots are deleted ${days} days after the upload finishes.`,
+    `${counts.kept} kept photos go to Immich and the library.`,
+    `2 other photos are deleted ${days} days after the upload finishes.`,
+    '2 of those you haven’t viewed.',
   ])
   // The heading and its list sit at the right on a desktop, their text at the left.
-  await expect(note).toHaveCSS('justify-content', /end$/)
+  const [line, button] = [
+    (await note.boundingBox())!,
+    (await page.getByRole('button', { name: 'Approve roll' }).boundingBox())!,
+  ]
+  expect(Math.abs(line.x + line.width - (button.x + button.width))).toBeLessThan(1)
   await expect(note.locator('ul')).toHaveCSS('text-align', 'left')
 
   await page.getByRole('button', { name: 'Approve roll' }).click()
   await expect(lines(note)).toHaveText([
     'This can’t be undone.',
-    `${counts.kept} kept shots go to Immich and the library.`,
-    `2 discarded shots are deleted ${days} days after the upload finishes.`,
+    `${counts.kept} kept photos go to Immich and the library.`,
+    `2 other photos are deleted ${days} days after the upload finishes.`,
+    '2 of those you haven’t viewed.',
   ])
   await expect(page.getByRole('button', { name: `Approve ${counts.kept} shots` })).toBeVisible()
 
@@ -450,21 +464,22 @@ test('the confirm line gives the counts and the days from the API, and Show disc
   await expect(page.getByRole('button', { name: 'Approve roll' })).toBeVisible()
 })
 
-// ADR-0013: every shot starts undecided, so a roll nobody has touched has nothing kept.
+// ADR-0013: every shot starts without a mark, so a roll nobody has touched has nothing kept.
 test('a roll with no shot kept takes a second confirmation, and closes with every shot set aside', async ({
   page,
   freshDemo,
 }) => {
   const order = readingOrder(await apiRoll(freshDemo))
   const total = order.length
-  const days = (await apiRoll(freshDemo)).roll.retention_days
+  const { retention_days: days, counts } = (await apiRoll(freshDemo)).roll
+  const unseen = counts.not_viewed
   await openSheet(page, freshDemo)
   const note = page.locator('[data-part="approve-note"]')
   await expect(lines(note)).toHaveText([
     'Approving this roll',
     'Nothing goes to Immich.',
-    `All ${total} shots are discarded.`,
-    `They are deleted ${days} days after the roll is closed.`,
+    `All ${total} photos are deleted ${days} days after the roll is closed.`,
+    `${unseen} of those you haven’t viewed.`,
   ])
   const approvals: (string | null)[] = []
   page.on('request', (request) => {
@@ -481,9 +496,10 @@ test('a roll with no shot kept takes a second confirmation, and closes with ever
   await expect(second).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await expect(lines(note)).toHaveText([
-    'No shot on this roll is kept.',
+    'No photo on this roll is kept.',
     'Nothing goes to Immich.',
-    `All ${total} shots are deleted ${days} days after the roll is closed.`,
+    `All ${total} photos are deleted ${days} days after the roll is closed.`,
+    `${unseen} of those you haven’t viewed.`,
     'Press again to approve.',
   ])
   await expect(errorBanners(page)).toHaveCount(0)
@@ -573,7 +589,7 @@ test('an uploaded roll says it is not closed yet, and a closed roll names the fo
   ])
   await expect(result.locator('code')).toHaveText(`${aside.path}/`)
   await expect(list).toContainText(`${total} shots · closed`)
-  await expect(page.locator('[data-count="not-kept"]')).toHaveText('2rejected')
+  await expect(page.locator('[data-count="rejected"]')).toHaveText('2rejected')
   await expect(page.getByRole('button', { name: /Approve|Restore/ })).toHaveCount(0)
 
   // A set-aside shot says so where its photo was: no image, and no failed preview.

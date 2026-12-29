@@ -53,7 +53,7 @@ function reviewed(): RollDetail {
     everyShot(roll).find((each) => each.id === 7)!,
     { decision: 'keep', rating: null },
   )
-  roll.roll.counts = { shots: 8, kept: 2, not_kept: 6, deleted: 0, videos: 2 }
+  roll.roll.counts = { shots: 8, kept: 2, not_kept: 6, not_viewed: 6, deleted: 0, videos: 2 }
   return roll
 }
 
@@ -65,7 +65,7 @@ function closed(): RollDetail {
   return roll
 }
 
-const COUNTS: Counts = { shots: 8, kept: 3, not_kept: 5, deleted: 0, videos: 2 }
+const COUNTS: Counts = { shots: 8, kept: 3, not_kept: 5, not_viewed: 5, deleted: 0, videos: 2 }
 
 const answer = (overrides: Partial<DecisionResult> = {}): DecisionResult => ({
   roll: ROLL,
@@ -149,7 +149,17 @@ describe.each(['sheet', 'shot'] as const)('the star keys of the %s screen', (vie
     const { sheet } = await screen(view, reviewed())
     fake.setDecision.mockResolvedValue(
       answer({
-        changed: [{ shot_id: 3, from: 'undecided', to: 'keep', from_rating: null, to_rating: 3 }],
+        changed: [
+          {
+            shot_id: 3,
+            from: 'undecided',
+            to: 'keep',
+            from_rating: null,
+            to_rating: 3,
+            from_viewed: false,
+            to_viewed: true,
+          },
+        ],
       }),
     )
 
@@ -249,8 +259,18 @@ describe.each(['sheet', 'shot'] as const)('the star keys of the %s screen', (vie
     const restored: UndoResult = {
       roll: ROLL,
       action: '3f9c1a2b4d5e',
-      restored: [{ shot_id: 3, from: 'keep', to: 'undecided', from_rating: 3, to_rating: null }],
-      counts: { shots: 8, kept: 2, not_kept: 6, deleted: 0, videos: 2 },
+      restored: [
+        {
+          shot_id: 3,
+          from: 'keep',
+          to: 'undecided',
+          from_rating: 3,
+          to_rating: null,
+          from_viewed: true,
+          to_viewed: false,
+        },
+      ],
+      counts: { shots: 8, kept: 2, not_kept: 6, not_viewed: 6, deleted: 0, videos: 2 },
       undoable: 2,
     }
     fake.undo.mockResolvedValue(restored)
@@ -260,7 +280,7 @@ describe.each(['sheet', 'shot'] as const)('the star keys of the %s screen', (vie
     expect(fake.undo).toHaveBeenCalledWith(ROLL)
     expect(sheet.shot(3)).toMatchObject({ decision: 'undecided', rating: null })
     expect(sheet.focusedId).toBe(3)
-    expect(sheet.toast?.text).toBe('Undone. DEMO0003 is undecided again.')
+    expect(sheet.toast?.text).toBe('Undone. DEMO0003 has no mark again.')
   })
 
   it('brings the stars back on Z after a cleared keep', async () => {
@@ -271,8 +291,18 @@ describe.each(['sheet', 'shot'] as const)('the star keys of the %s screen', (vie
     fake.undo.mockResolvedValue({
       roll: ROLL,
       action: '3f9c1a2b4d5e',
-      restored: [{ shot_id: 4, from: 'undecided', to: 'keep', from_rating: null, to_rating: 3 }],
-      counts: { shots: 8, kept: 2, not_kept: 6, deleted: 0, videos: 2 },
+      restored: [
+        {
+          shot_id: 4,
+          from: 'undecided',
+          to: 'keep',
+          from_rating: null,
+          to_rating: 3,
+          from_viewed: false,
+          to_viewed: true,
+        },
+      ],
+      counts: { shots: 8, kept: 2, not_kept: 6, not_viewed: 6, deleted: 0, videos: 2 },
       undoable: 2,
     } satisfies UndoResult)
 

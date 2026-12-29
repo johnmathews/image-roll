@@ -4,7 +4,7 @@
  * drawn inline so each takes its word's colour, or for `out` (↗, a link that opens in a new tab) the colour it is given. A
  * glyph always sits beside its word, so it is hidden from screen readers.
  */
-defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' | 'out' }>()
+defineProps<{ name: 'kept' | 'rejected' | 'not-viewed' | 'video' | 'error' | 'out' }>()
 </script>
 
 <template>
@@ -36,8 +36,16 @@ defineProps<{ name: 'kept' | 'undecided' | 'video' | 'error' | 'out' }>()
       stroke-linecap="round"
       stroke-linejoin="round"
     />
+    <path
+      v-else-if="name === 'rejected'"
+      d="M3 3l6 6M9 3l-6 6"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+    />
     <circle
-      v-else-if="name === 'undecided'"
+      v-else-if="name === 'not-viewed'"
       cx="6"
       cy="6"
       r="3.6"

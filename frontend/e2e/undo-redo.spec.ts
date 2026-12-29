@@ -35,7 +35,7 @@ test('every key of a review goes back one at a time, and forward again', async (
   await expect(toast(page)).toContainText('Kept DEMO0009.')
   const second = (await focusedId(page))!
   expect(second).not.toBe(JPG)
-  // X on a photo that is undecided: nothing to change, and it moves on.
+  // X on a photo with no keep: a cross, and it moves on.
   await page.keyboard.press('x')
   await expect.poll(() => focusedId(page)).not.toBe(second)
   const third = (await focusedId(page))!
@@ -43,14 +43,14 @@ test('every key of a review goes back one at a time, and forward again', async (
   await expect(toast(page)).toContainText('3 stars')
 
   await page.keyboard.press(UNDO)
-  await expect(toast(page)).toContainText('is undecided again.')
+  await expect(toast(page)).toContainText('has no mark again.')
   expect(await focusedId(page)).toBe(third)
   await page.keyboard.press(UNDO)
-  await expect(toast(page)).toContainText('It was undecided already.')
+  await expect(toast(page)).toContainText('It has no mark again.')
   expect(await focusedId(page)).toBe(second)
   expect((await shotOf(freshDemo, JPG)).decision).toBe('keep')
   await page.keyboard.press(UNDO)
-  await expect(toast(page)).toContainText('Undone. DEMO0009 is undecided again.')
+  await expect(toast(page)).toContainText('Undone. DEMO0009 has no mark again.')
   expect(await focusedId(page)).toBe(JPG)
   await page.keyboard.press(UNDO)
   await expect(toast(page)).toContainText('Undone. DEMO0009 has no edits again.')
@@ -84,7 +84,7 @@ test('the toast offers Redo after an undo, with its key, and it passes the check
   await expect(undo.locator('kbd')).toContainText(/⌘Z|Ctrl Z/)
   await undo.click()
   const redo = toast(page).getByRole('button', { name: /^Redo/ })
-  await expect(redo.locator('kbd')).toContainText(/⇧⌘Z|Ctrl ⇧Z/)
+  await expect(redo.locator('kbd')).toContainText(/⇧⌘Z|Ctrl Shift Z/)
   await settled(page)
   expect(await violations(page)).toEqual([])
   await redo.click()

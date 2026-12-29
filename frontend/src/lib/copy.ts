@@ -7,7 +7,8 @@
  * A message with two or more facts is never one string: it is a heading, one fact per item and
  * what to do (`ListCopy`, `ResultCopy`, `ErrorCopy`), drawn as a heading and a list (voice.md,
  * foundations.md "Lists", brand-design.md §10, call 62). A shot that is not marked keep is
- * "discarded" while its roll is in review and "rejected" once the roll is approved (call 63).
+ * Rejected once it was viewed and Not viewed until then (calls 176, 177). "Discarded" is the approve
+ * step's word for the two together. The app's own tip is a suggestion, never a pick (call 179).
  */
 import type {
   Counts,
@@ -15,6 +16,7 @@ import type {
   FinishedPhotoFailure,
   FinishedPhotoFault,
   FinishedPhotos,
+  FoundState,
   GroupKind,
   Preset,
   PresetEndPoints,
@@ -241,6 +243,8 @@ export function rollStatus(
 }
 
 const thousands = (n: number): string => n.toLocaleString('en-GB')
+/** A figure that stands alone, as in the header: "1,844". */
+export const figure = thousands
 const upperFirst = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1)
 
 /**
@@ -328,6 +332,9 @@ export const card = {
 } as const
 
 export const empty = {
+  /** Kept only, with nothing kept. */
+  noneKept: 'You haven’t kept a photo yet.',
+  showAllPhotos: 'Show all photos',
   noRolls:
     'No rolls yet. Plug a card into the server and the roll appears here once the copy is verified.',
   notAnalysed: 'This roll hasn’t been analysed yet. Scores and groups appear once it has.',
@@ -344,16 +351,22 @@ export const header = {
   approve: 'Approve roll',
   approving: 'Approving…',
   cancel: 'Cancel',
-  /** The one filter of the sheet: the confirm step's look at the discarded shots. */
+  /** The confirm step's filter: a look at the shots that go. */
   showDiscarded: 'Show discarded',
   showAll: 'Show all shots',
+  /** How the sheet shows (mockup 261229-rows-and-picks). */
+  size: 'Photo size',
+  keptOnly: 'Kept only',
+  rows: 'One group per row',
+  /** The line above the grid while only the kept photos show. */
+  showingKept: (n: number): string =>
+    `Showing the ${thousands(n)} ${n === 1 ? 'photo' : 'photos'} you kept.`,
   counts: {
     shots: (n: number): string => (n === 1 ? 'shot' : 'shots'),
     kept: 'kept',
-    /** Every shot not marked keep, while the roll is in review. */
-    undecided: 'undecided',
-    /** The same count once the roll is approved: what the approval did not keep. */
+    /** Past review this is every shot that the approval did not keep. */
     rejected: 'rejected',
+    notViewed: 'not viewed',
     videos: (n: number): string => (n === 1 ? 'video' : 'videos'),
   },
   /**
@@ -389,6 +402,8 @@ export interface ApproveFigures {
   kept: number
   /** Every other shot: set aside when the roll is closed, then deleted. */
   notKept: number
+  /** How many of those the reviewer never viewed. It is said, and stops nothing. */
+  notViewed: number
   /** How many days a rejected shot stays set aside before it is deleted. */
   days: number
   /** What becomes of the kept shots' edits. Absent when no kept shot is edited. */
@@ -428,6 +443,7 @@ export function approveFigures(
     total: counts.shots,
     kept: counts.kept,
     notKept: counts.not_kept,
+    notViewed: counts.not_viewed,
     days: retentionDays,
     ...(edits === null ? {} : { edits }),
   }
@@ -443,14 +459,23 @@ const FINAL = 'Decisions on this roll can no longer change.'
 const AFTER_UPLOAD = 'after the upload finishes'
 const AFTER_CLOSE = 'after the roll is closed'
 
-/** "3 kept shots go to Immich and the library." */
+/** "3 kept photos go to Immich and the library." */
 function going({ kept }: ApproveFigures): string {
-  return `${many(kept, 'kept shot')} ${kept === 1 ? 'goes' : 'go'} to Immich and the library.`
+  return `${many(kept, 'kept photo')} ${kept === 1 ? 'goes' : 'go'} to Immich and the library.`
 }
 
-/** "31 discarded shots are deleted 14 days after the upload finishes." */
-function discarded({ notKept: n, days: d }: ApproveFigures): string {
-  return `${many(n, 'discarded shot')} ${are(n)} deleted ${days(d)} ${AFTER_UPLOAD}.`
+/** "9 of those you haven’t viewed.", after the photos that are deleted. Absent at 0. */
+const unseen = ({ notViewed: n }: ApproveFigures): string[] =>
+  n === 0 ? [] : [`${thousands(n)} of those you haven’t viewed.`]
+
+/** "31 other photos are deleted 14 days after the upload finishes." Nothing with every shot kept. */
+function others(figures: ApproveFigures): string[] {
+  const { notKept: n, days: d } = figures
+  if (n === 0) return []
+  return [
+    `${many(n, 'other photo')} ${are(n)} deleted ${days(d)} ${AFTER_UPLOAD}.`,
+    ...unseen(figures),
+  ]
 }
 
 /** How many shots or photos a line names before it counts the rest. */
@@ -541,19 +566,15 @@ function aboutEdits({ edits }: ApproveFigures, confirming: boolean): { closing?:
   return { closing: `To change ${one ? 'its' : 'their'} edits, cancel and open Edit.` }
 }
 
-/** A roll with no shot kept, before the approval: what goes, what is discarded, and when. */
-function nothingDiscarded({ total, days: d }: ApproveFigures): string[] {
-  return total === 1
-    ? [
-        'Nothing goes to Immich.',
-        'The 1 shot is discarded.',
-        `It is deleted ${days(d)} ${AFTER_CLOSE}.`,
-      ]
-    : [
-        'Nothing goes to Immich.',
-        `All ${thousands(total)} shots are discarded.`,
-        `They are deleted ${days(d)} ${AFTER_CLOSE}.`,
-      ]
+/** A roll with no shot kept, before the approval: nothing goes, and all of it is deleted. */
+function nothingKept(figures: ApproveFigures): string[] {
+  const { total, days: d } = figures
+  const every = total === 1 ? 'The 1 photo is' : `All ${thousands(total)} photos are`
+  return [
+    'Nothing goes to Immich.',
+    `${every} deleted ${days(d)} ${AFTER_CLOSE}.`,
+    ...unseen(figures),
+  ]
 }
 
 /** "31 shots are rejected." and when they are deleted, counted from `after`. */
@@ -581,41 +602,34 @@ export const approve = {
   note(figures: ApproveFigures): string | ListCopy {
     const { kept, notKept } = figures
     const heading = 'Approving this roll'
-    if (kept === 0) return { heading, items: nothingDiscarded(figures) }
+    if (kept === 0) return { heading, items: nothingKept(figures) }
     const edits = edited(figures)
     if (notKept === 0 && edits.length === 0)
-      return `Approving sends ${many(kept, 'kept shot')} to Immich and the library.`
+      return `Approving sends ${many(kept, 'kept photo')} to Immich and the library.`
     return {
       heading,
-      items: [going(figures), ...edits, ...(notKept === 0 ? [] : [discarded(figures)])],
+      items: [going(figures), ...edits, ...others(figures)],
       ...aboutEdits(figures, false),
     }
   },
   /** The line of the second step. Approving is the one action Undo cannot reverse. */
   confirmNote(figures: ApproveFigures): ListCopy {
     const heading = 'This can’t be undone.'
-    if (figures.kept === 0) return { heading, items: nothingDiscarded(figures) }
+    if (figures.kept === 0) return { heading, items: nothingKept(figures) }
     return {
       heading,
-      items: [
-        going(figures),
-        ...edited(figures),
-        ...(figures.notKept === 0 ? [] : [discarded(figures)]),
-      ],
+      items: [going(figures), ...edited(figures), ...others(figures)],
       ...aboutEdits(figures, true),
     }
   },
   confirm: ({ kept }: ApproveFigures): string =>
     kept === 0 ? 'Approve and upload nothing' : `Approve ${shots(kept)}`,
   /** The line of the second confirmation, for a roll with no shot kept. */
-  confirmNothingNote({ total, days: d }: ApproveFigures): ListCopy {
-    const every = total === 1 ? 'The 1 shot is' : `All ${thousands(total)} shots are`
-    return {
-      heading: 'No shot on this roll is kept.',
-      items: ['Nothing goes to Immich.', `${every} deleted ${days(d)} ${AFTER_CLOSE}.`],
-      closing: 'Press again to approve.',
-    }
-  },
+  confirmNothingNote: (figures: ApproveFigures): ListCopy => ({
+    heading: 'No photo on this roll is kept.',
+    items: nothingKept(figures),
+    closing: 'Press again to approve.',
+  }),
   confirmNothing: 'Approve and keep nothing',
   /** The line above the grid while only the discarded shots show. */
   showing: ({ notKept: n }: ApproveFigures): string =>
@@ -1005,9 +1019,11 @@ export const group = {
   waitingMeta: (n: number): string => `${shots(n)} · waiting for analysis`,
 } as const
 
-export const STATE_WORDS: Record<Decision, string> = {
-  keep: 'Kept',
-  undecided: 'Undecided',
+/** The three states of a shot, as every screen writes them. */
+export const STATE_WORDS: Readonly<Record<FoundState, string>> = {
+  kept: 'Kept',
+  rejected: 'Rejected',
+  not_viewed: 'Not viewed',
 }
 
 /**
@@ -1042,10 +1058,10 @@ const theStars = (n: number): string => (n === 1 ? 'the star' : `the ${n} stars`
 
 export const tile = {
   score: 'Score',
-  pick: 'Pick',
-  /** The analysis saw a clear failure. A hint, never a state: the shot stays undecided. */
+  /** The app's tip: the best of its group. The reviewer is the one who picks. */
+  suggested: 'Suggested',
+  /** The analysis saw a clear failure. A hint, never a state. */
   suggestedSkip: 'Suggested skip',
-  video: 'Video',
   notScored: 'Not scored',
   notScoredYet: 'Not scored yet',
   noPreview: 'No preview',
@@ -1053,8 +1069,6 @@ export const tile = {
   retryPreview: 'Retry preview',
   /** In the photo's place on a closed roll, for a shot whose files are in `_rejected/`. */
   setAside: 'Set aside',
-  /** The state line of a shot on a roll past review that the approval did not keep. */
-  rejected: 'Rejected',
   /** In the photo's place once those files are deleted. */
   deleted: 'Deleted',
   /** The caption's line for a change the server refused: "Keep wasn’t saved", "Stars weren’t saved". */
@@ -1066,8 +1080,8 @@ export const keys = {
   move: 'Move',
   nextAndPrevious: 'Next and previous',
   keep: 'Keep',
-  /** U: back to undecided. */
-  clear: 'Clear',
+  /** X, and U: no keep, no stars, and viewed. */
+  reject: 'Reject',
   /** 1 to 5: the stars, which keep the shot too. */
   rate: 'Rate',
   open: 'Open',
@@ -1097,7 +1111,9 @@ export const keys = {
 
 export const actions = {
   keepShot: 'Keep shot',
-  /** Puts a kept shot back to undecided. */
+  /** X or U, in the shortcut sheet. */
+  rejectShot: 'Reject shot',
+  /** The same on a kept shot, on a button and in the palette. */
   clearKeep: 'Clear keep',
   /** 1 to 5: the shortcut sheet's row. */
   rateShot: 'Rate shot',
@@ -1114,7 +1130,16 @@ export const actions = {
   /** ⌘Z and ⇧⌘Z: whatever the last action was. */
   undo: 'Undo',
   redo: 'Redo',
-  keepPicks: 'Keep picks',
+  keepSuggested: 'Keep suggested photos',
+  /** How the sheet shows (mockup 261229-rows-and-picks). */
+  largerPhotos: 'Larger photos',
+  smallerPhotos: 'Smaller photos',
+  showKeptOnly: 'Show kept only',
+  showAllPhotos: 'Show all photos',
+  rowPerGroup: 'Give each group its own row',
+  shareRows: 'Let groups share a row',
+  openSuggestions: 'Open suggestions',
+  closeSuggestions: 'Close suggestions',
   backToSheet: 'Back to contact sheet',
   showRolls: 'Show rolls',
   logOut: 'Log out',
@@ -1163,7 +1188,8 @@ export const shortcuts = {
     thenNext: 'Then moves to the next shot',
     rate: '1 to 5 stars. Keeps the shot too. Then moves to the next shot',
     clearStars: 'The shot stays kept. Then moves to the next shot',
-    clearKeep: 'Its stars go too. Then moves to the next shot',
+    reject: 'Clears a keep and its stars too. Then moves to the next shot',
+    rows: 'Contact sheet. Off, groups share a row',
     approve: '⏎ approves, Esc cancels',
     turn: 'A quarter clockwise',
     undo: 'Your last action, whatever it was',
@@ -1204,9 +1230,12 @@ export const large = {
   previous: 'Previous shot',
 } as const
 
-/** "kept", "kept with 3 stars" or "undecided", in a sentence. */
-const withStars = (now: Decision, rating: number | null): string =>
-  now === 'keep' ? (rating === null ? 'kept' : `kept with ${stars.count(rating)}`) : 'undecided'
+/** What a shot is, in a toast: "is kept", "is kept with 3 stars", "is rejected", "has no mark". */
+const isNow = (now: FoundState, rating: number | null, many = false): string => {
+  if (now === 'not_viewed') return many ? 'have no mark' : 'has no mark'
+  const what = now === 'kept' && rating !== null ? `kept with ${stars.count(rating)}` : now
+  return `${many ? 'are' : 'is'} ${what}`
+}
 const steppedWord = (redone: boolean): string => (redone ? 'Redone.' : 'Undone.')
 
 export const toast = {
@@ -1232,19 +1261,28 @@ export const toast = {
     return wasKept ? `Rated ${name} ${stars.count(to)}.` : `Kept ${name} with ${stars.count(to)}.`
   },
   /**
-   * "Undone. DSCF4129 is undecided again.", "Undone. DSCF4128 is kept with 3 stars again.", and
-   * after a redo "Redone. DSCF4129 is kept again."
+   * "Undone. DSCF4135 has no mark again.", "Undone. DSCF4136 is rejected again.", "Undone. DSCF4128 is
+   * kept with 3 stars again.", and after a redo "Redone. DSCF4129 is kept again."
    */
-  undoneOne: (name: string, now: Decision, rating: number | null = null, redone = false): string =>
-    `${steppedWord(redone)} ${name} is ${withStars(now, rating)} again.`,
-  /** "Undone. 3 shots are undecided again." When they differ, `now` is null. */
-  undoneMany: (n: number, now: Decision | null, redone = false): string =>
+  undoneOne: (
+    name: string,
+    now: FoundState,
+    rating: number | null = null,
+    redone = false,
+  ): string => `${steppedWord(redone)} ${name} ${isNow(now, rating)} again.`,
+  /** "Undone. 3 shots have no mark again." When they differ, `now` is null. */
+  undoneMany: (n: number, now: FoundState | null, redone = false): string =>
     now === null
       ? `${steppedWord(redone)} ${shots(n)} are ${redone ? 'changed again' : 'back as they were'}.`
-      : `${steppedWord(redone)} ${shots(n)} are ${withStars(now, null)} again.`,
-  /** An undo of a press that had nothing to change and moved on: X on an undecided shot. */
-  backTo: (name: string, now: Decision, rating: number | null): string =>
-    `Back to ${name}. It was ${withStars(now, rating)} already.`,
+      : `${steppedWord(redone)} ${shots(n)} ${isNow(now, null, true)} again.`,
+  /**
+   * An undo of a press that changed no decision and moved on. Where that press drew the cross, the
+   * undo takes it away: "Back to DSCF4136. It has no mark again."
+   */
+  backTo: (name: string, now: FoundState, rating: number | null): string =>
+    now === 'not_viewed'
+      ? `Back to ${name}. It has no mark again.`
+      : `Back to ${name}. It was ${isNow(now, rating).slice(3)} already.`,
   /** The redo of such a press. */
   movedOn: (name: string): string => `Moved on from ${name}.`,
   /**
@@ -1741,6 +1779,8 @@ export const palette = {
   turnWords: 'rotate',
   /** More words that find the rating rows besides their names. */
   rateWords: 'rating',
+  /** What finds "Keep suggested photos" besides its name: the tag read "Pick" until 2026-12-29. */
+  suggestedWords: 'pick picks',
   none: (query: string): string => `No command or roll matches “${query}”.`,
 } as const
 
@@ -1790,7 +1830,6 @@ export const search = {
   showAll: (n: number): string => `Show all ${n} shots`,
   allRolls: 'Search all rolls',
   moreMatches: (n: number): string => (n === 1 ? '1 more match' : `${n} more matches`),
-  pick: 'Pick',
   answerFrom: 'Answer from the documentation server',
   /**
    * The steps while Ask works (mockup 261214-ask-answer, 2B), now and done. The words and the
@@ -1963,7 +2002,9 @@ export const errors = {
         ? // Other turns of the photo may be saved, and so may a turn when its exposure is not.
           `${names[0]} shows only the changes that were saved.`
         : one
-          ? `${names[0]} is still ${STATE_WORDS[now].toLowerCase()}.`
+          ? now === 'keep'
+            ? `${names[0]} is still kept.`
+            : `${names[0]} isn’t kept.`
           : `The ${shots(names.length)} are as the server has them.`
     return {
       failed: `${refusedWhat(decision, names, times)} ${isMany(decision, times) ? 'weren’t' : 'wasn’t'} ${doneWith(decision)}.`,
@@ -2382,17 +2423,21 @@ const SIGNALS: Record<string, SignalCopy> = {
 }
 
 const UNSAVED_FILE = 'The tuning file is as it was.'
-const SAVED_PICKS = 'The sheet shows the saved picks.'
+const SAVED_ONES = 'The sheet shows the saved suggestions.'
 const groups = (n: number): string => count(n, 'group')
 
 /**
- * The scoring weights' panel beside the contact sheet (mockup 261217-weight-sliders, A). A
- * weight counts against the others, so nothing here calls one a percentage or a share.
+ * The Suggestions panel beside the contact sheet (mockups 261217-weight-sliders, A, and
+ * 261229-rows-and-picks). It holds the scoring weights, and Save weights saves them. A weight counts
+ * against the others, so nothing here calls one a percentage or a share.
  */
 export const weights = {
   /** The header's button that shows and hides the panel. */
-  toggle: 'Weights',
-  title: 'Scoring weights',
+  toggle: 'Suggestions',
+  title: 'Suggestions',
+  /** The button's tooltip. */
+  about:
+    'These sliders set which photo the app suggests in each group. They hide no photo and change nothing you kept.',
   legend: 'Weight of each signal',
   /** A signal the server lists and the app has no words for yet is named from its key. */
   signal: (name: string): SignalCopy =>
@@ -2423,22 +2468,22 @@ export const weights = {
   ratio: 'Each weight counts against the others, so only how they compare matters.',
   /** The disclosure under the preview's message. */
   showWhich: (n: number): string => `Show which groups (${n})`,
-  /** A group whose suggested pick the preview moves, on the sheet and in the panel's list. */
+  /** A group whose suggestion the preview moves, on the sheet and in the panel's list. */
   move(from: number | null, to: number | null): string {
-    if (from !== null && to !== null) return `Pick moves from shot ${from} to shot ${to}`
-    if (to !== null) return `Shot ${to} becomes the pick`
-    return from !== null ? `Shot ${from} is no longer the pick` : ''
+    if (from !== null && to !== null) return `The suggestion moves from shot ${from} to shot ${to}`
+    if (to !== null) return `Shot ${to} becomes the suggestion`
+    return from !== null ? `Shot ${from} is no longer the suggestion` : ''
   },
   unchanged: {
-    heading: 'No change to the picks',
-    items: ['The weights are the saved ones.', 'Move a slider to see which picks change.'],
+    heading: 'No change to the suggestions',
+    items: ['The weights are the saved ones.', 'Move a slider to see which suggestions change.'],
   } satisfies ListCopy,
   checking: {
-    heading: 'Checking which picks change…',
+    heading: 'Checking which suggestions change…',
     items: ['Nothing is saved until Save weights.'],
   } satisfies ListCopy,
   /**
-   * The preview: how many groups' picks change, and how many photos read Blurry when the floor
+   * The preview: how many groups' suggestions change, and how many photos read Blurry when the floor
    * moved that count. `blurry` is null when the count is the same.
    */
   preview(
@@ -2449,14 +2494,16 @@ export const weights = {
     const kept = total - changed
     const items = [
       kept === 1
-        ? '1 group keeps its suggested pick.'
-        : `${groups(kept)} keep their suggested pick.`,
+        ? '1 group keeps its suggested photo.'
+        : `${groups(kept)} keep their suggested photo.`,
       ...(blurry ? [`Blurry photos: ${blurry.now} of ${blurry.shots}, was ${blurry.was}.`] : []),
       'Your keeps stay as they are.',
     ]
     return {
       heading:
-        changed === 0 ? 'No change to the picks' : `Picks change in ${changed} of ${groups(total)}`,
+        changed === 0
+          ? 'No change to the suggestions'
+          : `Suggestions change in ${changed} of ${groups(total)}`,
       items,
       closing: 'A suggestion is a hint. You decide each shot.',
     }
@@ -2482,12 +2529,12 @@ export const weights = {
   }),
   loadFailed: (serverSays: string | null): ErrorCopy => ({
     failed: 'The weights didn’t load.',
-    items: serverSays === null ? [SERVER_SILENT, SAVED_PICKS] : [SAVED_PICKS],
+    items: serverSays === null ? [SERVER_SILENT, SAVED_ONES] : [SAVED_ONES],
     ...(serverSays === null ? { closing: CHECK_RUNNING } : { reason: serverSays }),
   }),
   previewFailed: (serverSays: string | null): ErrorCopy => ({
     failed: 'The preview didn’t work.',
-    items: [...(serverSays === null ? [SERVER_SILENT] : []), 'Nothing was saved.', SAVED_PICKS],
+    items: [...(serverSays === null ? [SERVER_SILENT] : []), 'Nothing was saved.', SAVED_ONES],
     ...(serverSays === null ? {} : { reason: serverSays }),
   }),
   /**

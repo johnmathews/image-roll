@@ -26,7 +26,7 @@ vi.mock('@/api/client', async (original) => ({
 }))
 
 const ROLL = '2026-12-11_demo_01'
-const COUNTS = { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 }
+const COUNTS = { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 }
 
 type Change = { id: number; was: Decision; now: Decision }
 
@@ -113,7 +113,7 @@ describe('a decision', () => {
     expect(srv.decision(3)).toBe('undecided')
     expect(sheet.focusedId).toBe(3)
     expect(sheet.toast).toMatchObject({
-      text: 'Undone. DEMO0003 is undecided again.',
+      text: 'Undone. DEMO0003 has no mark again.',
       undo: false,
       redo: true,
     })
@@ -193,7 +193,7 @@ describe('a press that had nothing to change and moved on', () => {
     expect(srv.decision(3)).toBe('keep')
     expect(sheet.focusedId).toBe(second)
     expect(sheet.toast).toMatchObject({
-      text: `Back to ${sheet.shot(second)!.name}. It was undecided already.`,
+      text: `Back to ${sheet.shot(second)!.name}. It has no mark again.`,
       redo: true,
     })
     expect(fake.undo).not.toHaveBeenCalled()
@@ -516,7 +516,9 @@ describe('a server from before redo', () => {
     fake.undo.mockResolvedValue({
       roll: ROLL,
       action: 'b',
-      restored: [{ shot_id: 3, from: 'keep', to: 'undecided' }],
+      restored: [
+        { shot_id: 3, from: 'keep', to: 'undecided', from_viewed: true, to_viewed: false },
+      ],
       counts: COUNTS,
       undoable: 0,
     })
@@ -538,7 +540,7 @@ describe('the toast', () => {
     await flushPromises()
     expect(button()!.textContent).toContain(label)
     expect(button()!.querySelector('kbd')!.textContent).toContain(
-      label === 'Undo' ? 'Ctrl Z' : 'Ctrl ⇧Z',
+      label === 'Undo' ? 'Ctrl Z' : 'Ctrl Shift Z',
     )
     button()!.click()
     expect(wrapper.emitted(event)).toHaveLength(1)

@@ -57,7 +57,7 @@ const closed = (its: FinishedPhotos | null, more: Partial<RollHead> = {}): RollH
     state: 'closed',
     reviewable: false,
     closed: true,
-    counts: { shots: 48, kept: 17, not_kept: 31, deleted: 31, videos: 2 },
+    counts: { shots: 48, kept: 17, not_kept: 31, not_viewed: 31, deleted: 31, videos: 2 },
     finished_photos: its,
     ...more,
   })

@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import * as pencil from '@/lib/pencil'
-import { pencilLoop, pencilSeed } from '@/lib/pencil'
+import { pencilCross, pencilLoop, pencilSeed } from '@/lib/pencil'
 
 interface Bundle {
   pencilLoop: (seed: number) => string[]
+  pencilCross: (seed: number) => string[]
 }
 
 /** The design system's own generator, run as it is written. */
@@ -38,11 +39,23 @@ describe('the pencil mark', () => {
     }
   })
 
-  it('has a loop and no other mark, here and in the design system', () => {
+  it('draws the same cross as the design system for every shot number', () => {
+    for (const number of shotNumbers) {
+      expect(pencilCross(pencilSeed(number)), `shot ${number}`).toEqual(
+        bundle.pencilCross(number * 97),
+      )
+    }
+    expect(pencilCross(2134)).toHaveLength(2)
+  })
+
+  it('has a loop, a cross and no other mark, here and in the design system', () => {
     expect(
       Object.keys(pencil).filter((name) => /^pencil[A-Z]/.test(name) && name !== 'pencilSeed'),
-    ).toEqual(['pencilLoop'])
-    expect(Object.keys(bundle).filter((name) => /^pencil/.test(name))).toEqual(['pencilLoop'])
+    ).toEqual(['pencilLoop', 'pencilCross'])
+    expect(Object.keys(bundle).filter((name) => /^pencil/.test(name))).toEqual([
+      'pencilLoop',
+      'pencilCross',
+    ])
   })
 
   it('takes the number under the photo times 97 as the seed', () => {

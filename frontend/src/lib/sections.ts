@@ -5,25 +5,22 @@ import * as copy from './copy'
 import { clock } from './format'
 import { isVideo } from './navigation'
 
-/** The most columns a group spans. The sheet has five. */
-export const MAX_SPAN = 5
-
 export interface Section {
   key: string
   title: string
   meta: string
   shots: Shot[]
-  /** How many of the sheet's columns the group spans on a wide screen. */
-  span: number
   /** How many of its shots have a rank: the "5" in "2 of 5". */
   ranked: number
+  /** True for a group of one shot, whatever part of a group shows: that shot is not "Suggested". */
+  alone: boolean
   /** The middle of the detail view's "Group 8 · Similar · shot 1 of 4". Null where there is none. */
   kind: string | null
   /** When the group's first shot was taken: "14:02". Null where there is none. */
   time: string | null
   /**
-   * While the scoring weights' preview moves the group's suggested pick: "Pick moves from shot
-   * 3 to shot 2" (lib/tuning.ts). Absent otherwise.
+   * While the scoring weights' preview moves the group's suggestion: "The suggestion moves from
+   * shot 3 to shot 2" (lib/tuning.ts). Absent otherwise.
    */
   move?: string
 }
@@ -39,7 +36,6 @@ export function onlyShots(sections: readonly Section[], only: (shot: Shot) => bo
       return {
         ...section,
         shots,
-        span: span(shots),
         meta: copy.group.metaShowing(
           section.kind,
           shots.length,
@@ -51,16 +47,14 @@ export function onlyShots(sections: readonly Section[], only: (shot: Shot) => bo
     .filter((section) => section.shots.length > 0)
 }
 
-const span = (shots: readonly Shot[]): number => Math.max(1, Math.min(MAX_SPAN, shots.length))
-
 export function buildSections(groups: readonly Group[], notScored: readonly Shot[]): Section[] {
   const sections: Section[] = groups.map((group) => ({
     key: `group-${group.id}`,
     title: copy.group.name(group.position),
     meta: copy.group.meta(group.kind, group.shots.length, clock(group.capture_time)),
     shots: group.shots,
-    span: span(group.shots),
     ranked: group.shots.filter((shot) => shot.analysis?.rank != null).length,
+    alone: group.shots.length === 1,
     kind: copy.group.kind(group.kind),
     time: clock(group.capture_time),
   }))
@@ -71,8 +65,8 @@ export function buildSections(groups: readonly Group[], notScored: readonly Shot
       title: copy.group.waiting,
       meta: copy.group.waitingMeta(waiting.length),
       shots: waiting,
-      span: span(waiting),
       ranked: 0,
+      alone: false,
       kind: null,
       time: null,
     })
@@ -84,8 +78,8 @@ export function buildSections(groups: readonly Group[], notScored: readonly Shot
       title: copy.group.videos,
       meta: copy.group.videosMeta(videos.length),
       shots: videos,
-      span: span(videos),
       ranked: 0,
+      alone: false,
       kind: null,
       time: null,
     })

@@ -58,7 +58,7 @@ afterEach(() => {
 })
 
 describe('the count in the header', () => {
-  const COUNTS = { shots: 48, kept: 17, not_kept: 31, deleted: 0, videos: 2 }
+  const COUNTS = { shots: 48, kept: 17, not_kept: 31, not_viewed: 31, deleted: 0, videos: 2 }
   function header(ready: ReadyToEdit | null): VueWrapper {
     const wrapper = mount(SheetHeader, { props: { name: ROLL, counts: COUNTS, ready } })
     mounted.push(wrapper)
@@ -74,7 +74,8 @@ describe('the count in the header', () => {
       '48 shots',
       '17 kept',
       '12 of 17 ready to edit',
-      '31 undecided',
+      '0 rejected',
+      '31 not viewed',
       '2 videos',
     ])
   })
@@ -110,9 +111,9 @@ describe('the count in the header', () => {
   })
 
   it('is not there when all are ready, or when there is nothing to say', () => {
-    expect(said(count({ ready: 17 }))).toHaveLength(4)
-    expect(said(count({ ready: 17, waits_until: QUIET }))).toHaveLength(4)
-    expect(said(null)).toHaveLength(4)
+    expect(said(count({ ready: 17 }))).toHaveLength(5)
+    expect(said(count({ ready: 17, waits_until: QUIET }))).toHaveLength(5)
+    expect(said(null)).toHaveLength(5)
   })
 
   it('is read out by nobody as it goes up', () => {
@@ -127,6 +128,7 @@ describe('when it asks', () => {
     shots: SHOTS,
     kept,
     not_kept: SHOTS - kept,
+    not_viewed: SHOTS - kept,
     deleted: 0,
     videos: 0,
   })

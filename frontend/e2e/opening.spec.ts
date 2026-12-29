@@ -153,7 +153,7 @@ test.describe('on a phone, by touch', () => {
     await page.getByRole('button', { name: 'Keep shot' }).tap()
     await expect(page).toHaveURL(shotUrl(second.id))
     await expect(heading).toContainText(second.name)
-    await expect(state).toHaveText('Undecided')
+    await expect(state).toHaveText('Not viewed')
     // The bar's first button says what its press does: it keeps, then it clears the keep.
     const bar = page.locator('[data-part="phone-bar"]')
     await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/, ...PHONE_EDITS])
@@ -165,7 +165,7 @@ test.describe('on a phone, by touch', () => {
     await bar.getByRole('button', { name: 'Clear keep' }).tap()
     await expect(page).toHaveURL(shotUrl(third.id))
     await previous.tap()
-    await expect(state).toHaveText('Undecided')
+    await expect(state).toHaveText('Rejected')
     await expect(bar.getByRole('button')).toHaveText(['Keep shot', /^Edit shot/, ...PHONE_EDITS])
 
     await expect

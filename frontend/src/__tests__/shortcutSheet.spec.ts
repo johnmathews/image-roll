@@ -81,7 +81,7 @@ describe('the shortcut sheet', () => {
       'Define preset',
       'App',
     ])
-    expect(rows()).toHaveLength(70)
+    expect(rows()).toHaveLength(74)
   })
 
   it('is a list, not a menu: rows are list items, and no row is a button', async () => {
@@ -105,7 +105,7 @@ describe('the shortcut sheet', () => {
       row(name).querySelector('[data-part="keys"]')?.textContent?.replace(/\s+/g, '')
     expect(keys('Next shot')).toBe('Lor→Rightarrow')
     expect(keys('Shot below or above')).toBe('JorKor↓Downarrowor↑Uparrow')
-    expect(keys('Clear keep')).toBe('UorX')
+    expect(keys('Reject shot')).toBe('XorU')
     expect(keys('Roll list')).toBe('GthenR')
     expect(row('Keep shot').querySelector('[data-part="note"]')?.textContent).toBe(
       'Then moves to the next shot',
@@ -125,7 +125,7 @@ describe('the shortcut sheet', () => {
     )
     await type('keep')
     // A star keeps the shot too, and Rate shot's note says so.
-    expect(rows()).toEqual(['Keep shot', 'Rate shot', 'Clear keep'])
+    expect(rows()).toEqual(['Keep shot', 'Rate shot', 'Reject shot'])
     expect(document.getElementById('shortcut-sheet-count')?.textContent).toBe('3 shortcuts')
     expect(dialog().querySelectorAll('section')).toHaveLength(1)
   })
@@ -240,7 +240,7 @@ describe('the shortcut bar after G', () => {
 })
 
 describe('Approve roll’s first press from ⇧A', () => {
-  const counts: Counts = { shots: 48, kept: 3, not_kept: 45, deleted: 0, videos: 0 }
+  const counts: Counts = { shots: 48, kept: 3, not_kept: 45, not_viewed: 45, deleted: 0, videos: 0 }
   const action = (focusConfirm: boolean) => {
     const wrapper = mount(ApproveRoll, {
       props: {
