@@ -18,6 +18,7 @@
     ["error-ink", "tile", 4.5],
     ["keep", "canvas", 4.5], ["keep", "panel", 4.5], ["keep", "tile", 4.5],
     ["reject", "canvas", 4.5], ["reject", "panel", 4.5], ["reject", "tile", 4.5],
+    ["suggested", "canvas", 3.0], ["suggested", "tile", 3.0], ["on-suggested", "suggested", 4.5],
     ["on-notice", "notice", 4.5], ["notice", "on-notice", 4.5],
     ["on-notice", "control-border", 3.0], ["on-notice", "canvas", 3.0],
     ["focus", "notice", 3.0],

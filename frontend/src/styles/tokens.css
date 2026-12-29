@@ -14,6 +14,8 @@
   --on-accent: #1a0f05;
   --keep: #8fd3a0;
   --reject: #ff7385;
+  --suggested: #7fb4ff;
+  --on-suggested: #0b1626;
   --histogram: #4c3c32;
   --notice: #65430e;
   --on-notice: #fcefd6;
@@ -40,6 +42,8 @@
   --on-accent: #fff8ee;
   --keep: #286443;
   --reject: #a82545;
+  --suggested: #1f5fbf;
+  --on-suggested: #ffffff;
   --histogram: #c9beb2;
   --notice: #fae3a5;
   --on-notice: #2e2006;

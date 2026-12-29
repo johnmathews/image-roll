@@ -13,13 +13,16 @@ The keys for the current screen, always in view along the bottom.
 
 - **R Turn and A Auto exposure are absent on the contact sheet and in the shot view** (brand design call 163), to keep the bar short. They are in the LargeView's bar, in the ShortcutSheet, in the CommandPalette and on the ShotDetail's buttons.
 
-| Screen | The bar has one row from | In a window with the side column | With R and A |
-| --- | --- | --- | --- |
-| Contact sheet | 1257px | 1465px | 1652px |
-| Shot detail view | 976px | 1184px | 1370px |
-| EditView, no side column | 988px, crop mode 1072px | | In it already |
+The bar has one row from:
 
-With the photo size, F and V the contact sheet's bar has two rows in a window under 1465px.
+| Screen | On a Mac | In a window with the side column | Not on a Mac | In a window with the side column |
+| --- | --- | --- | --- | --- |
+| Contact sheet | 1257px | 1465px | 1330px | 1538px |
+| Shot detail view | 976px | 1184px | 1027px | 1235px |
+| EditView, no side column | 988px | | 1032px | |
+| EditView, crop mode | 1072px | | 1187px | |
+
+R and A would make the first two about 187px longer. With the photo size, F and V the contact sheet's bar has two rows in a window under 1465px, and under 1538px where the keys are words (Keycap): "Enter Open", "Shift E Edit", "Ctrl K Commands".
 
 ## States
 

@@ -27,7 +27,7 @@ One group of shots on a band of film, under a one-line header.
 
 ## States
 
-A group has no state of its own. Its shots carry theirs.
+A group has no state of its own. Its shots carry theirs, and one of them, or two, the app's suggestion. The only shot of a group carries none, and what counts is the whole group: when "Show discarded" leaves one photo of five, it keeps its Suggested tag.
 
 ## You provide
 

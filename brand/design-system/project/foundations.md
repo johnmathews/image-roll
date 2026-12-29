@@ -12,7 +12,7 @@ Warm browns close to black, cream text, and one accent: the amber of a darkroom 
 - **Pinkish red means rejected.** `reject` colours the pencil cross, the word Rejected with its cross glyph, and the cross beside the rejected count (mockup `261229-rows-and-picks`). Nothing else takes it: no error, no delete button, no warning. A shot nobody has viewed yet takes no colour: "Not viewed" is `ink-secondary`.
 - **Orange red means an error.** `error-ink` is for something that failed, always with the error glyph and a sentence that says what to do. The two reds are 12 to 13 apart (CIEDE2000), too near to carry a meaning by hue, so the glyph and the words tell them apart: ✗ and one word on a shot, a circled exclamation mark and a sentence in a message.
 - **Cool hues mean a depth band.** The depth layer of the CompositionOverlay shades each band of the photo in its own hue, and the band's chip on its tag and in the legend takes the same hue in a 1px `ink` ring. Two sets, one per reviewer's choice in Settings, kept for the account (mockup `261218-overlay-depth-fill`, D36 to D39): three hues, the default, `band-hues-far`, `-middle` and `-near` (cyan, violet, magenta, near one lightness, at 40%); and pale to deep, far to near, `band-ramp-far`, `-middle` and `-near` (pale cyan, blue, deep violet, at 35%), easier to tell apart with red-green colour blindness. Each holds one value in both themes, as the photo under it does. They keep out of amber, pale amber, red and green: each set's nearest hue is 28 or more (CIEDE2000) from `accent`, `notice`, `error-ink` and `keep`. Magenta is 19 to 22 from `reject`: the two never share a photo, for the pencil cross is on the sheet alone. A band hue never draws a line, a control, a state or decoration, and never stands alone: the tag's words name the band.
-- A suggestion from the analysis is neutral. The Suggested tag is `ink` with `on-ink` text. The Suggested skip tag is `canvas` with `ink` text. Neither takes `keep` or `reject`, because the reviewer decides.
+- **Blue means the app suggests this one.** `suggested` is the 5px border inside a suggested photo's edge and the fill of its Suggested tag, with `on-suggested` text (mockup `261229-suggested-border`, 1C). It shows until the shot is kept or rejected: then the border goes and the tag is small, `ink` with `on-ink` text. No link, button or state takes it. A suggestion never takes `keep` or `reject`, because the reviewer decides. The Suggested skip tag has no colour of its own: `canvas` with `ink` text. The blues of the depth bands are near it, 11 to 20 (CIEDE2000), and the two never share a photo: the border is on the sheet alone.
 - `histogram` is the area behind a ToneCurve, how many pixels each tone has, and nothing else. It is `control-border` at 45% on `panel`. The curve in `ink` and the thin line in `ink-secondary` hold 3:1 on it.
 - **The shade of a crop** is `canvas` at 72%, mixed in place with `color-mix`, over the part of a photo that goes. It is the one place where a surface colour is see-through over a photo, and it shows in the EditView's crop mode alone.
 - `line` is for dividers only. Controls, and a group's box where groups share a row, take `control-border`, which holds 3:1 on `canvas`, `panel` and `tile`.
@@ -38,20 +38,20 @@ Two typefaces from one family, both under the SIL Open Font License 1.1 (`licens
 | `label` | Sans | Button labels. The first sentence of an error. The heading of a list of facts. |
 | `caption` | Sans | Supporting lines, mostly in `ink-secondary`. Reasons, in `ink`. |
 | `caption-strong` | Sans | The words Kept and Rejected. The heading of a list of facts in a caption-sized line, such as the one under Approve roll. |
-| `label-small` | Sans | The Suggested tag. |
+| `label-small` | Sans | The Suggested tag, at 13px on a shot not viewed yet. |
 
 - The largest type in the app is 15px. Hierarchy comes from the typeface, the weight and `ink` against `ink-secondary`. Size plays almost no part.
 - Sentence case everywhere. No uppercase labels and no letter-spacing.
 - All figures are tabular (`font-variant-numeric: tabular-nums`), so scores and counts line up.
 - Mono ships in two weights, 400 and 500. Never ask for a heavier mono: the browser would fake it.
-- The two font files hold the Latin range. A keycap falls back to the system font for ⌘, ⏎ and ⌫.
+- The two font files hold the Latin range. On a Mac a keycap falls back to the system font for ⌘, ⏎, ⇧ and ⌫. Elsewhere that font can draw them too pale to read, so the keycap says the key in words: "Ctrl", "Enter", "Shift", "Backspace" (Keycap). ← and → come from the system font everywhere.
 
 ## Space and shape
 
 - Spacing uses the scale: `space-0-5` (2px) to `space-12` (48px). The half steps match Tailwind's `0.5` and `1.5`.
 - Two shots sit `space-4` (16px) apart at every width, so a pencil mark never touches the photo beside it. Two groups' boxes sit 28px apart, so a gap between groups never reads as a gap between photos.
 - A component's drawn sizes are fixed numbers in its README: a button is 28px tall, a keycap 20px, a tag 18px.
-- Five corner sizes. A photo takes `radius-xs`. Buttons, tags, a group's band and list rows take `radius-sm`. Keycaps, the toast, the tooltip and the focus ring round a shot take `radius-md`. Panels take `radius-lg`. `radius-full` is for the play disc on a video and nothing else.
+- Five corner sizes. A photo takes `radius-xs`, and a suggested photo not viewed yet `radius-lg`, as its border does. Buttons, tags, a group's band and list rows take `radius-sm`. Keycaps, the toast, the tooltip and the focus ring round a shot take `radius-md`. Panels take `radius-lg`. `radius-full` is for the play disc on a video and nothing else.
 - One shadow, `shadow-overlay`, under the toast, the tooltip and the command palette. Everything else is flat.
 - The photos on the sheet have six sizes, 150 to 420px wide at least, and the reviewer sets one. The type has one size: no photo size changes it.
 

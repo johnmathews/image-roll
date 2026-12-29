@@ -37,6 +37,10 @@ Exactly one shot has focus. A click or a tap on a shot moves focus to it. A clic
 
 A shot that is not kept has its cross once the reviewer moves on from it: by L, H, J, K or an arrow, by a click on another shot, or by a decision that moves focus. Focus alone draws nothing, and neither does a shot that a jump passed over, a change of photo size or layout, Kept only, a reload, or a press between the two presses of ApproveRoll. The mark is drawn at once and no toast says so. ⌘Z passes over it, because moving is no action.
 
+## The suggested photo
+
+In each group of two or more, the photo that the app suggests has a blue border and a large "Suggested" tag until it is kept or rejected (ShotTile, mockup `261229-suggested-border`, 1C). So the blue ones left are the groups still to look at. A photo alone in its group has neither. The border comes and goes without moving anything. There is none past review, nor with Kept only on.
+
 ## States
 
 - **In review:** as above.

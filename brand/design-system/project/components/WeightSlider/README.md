@@ -99,7 +99,7 @@ The label and the hint, the range and the step, the unit if there is one, the va
 ## The Suggestions panel
 
 - **Its title** is "Suggestions" in `title-2`, the word on the button that opens it. No line under it explains it: the button's Tooltip does.
-- **Its words speak of suggestions, never of picks:** "Suggestions change in 3 of 14 groups" / "11 groups keep their suggested photo." · "Your keeps stay as they are." With no change: "No change to the suggestions". While it checks: "Checking which suggestions change…". For a group: "The suggestion moves from shot 22 to shot 23".
+- **Its words speak of suggestions, never of picks:** "Suggestions change in 3 of 14 groups" / "11 groups keep their suggested photo." · "Your keeps stay as they are." With no change: "No change to the suggestions". While it checks: "Checking which suggestions change…". For a group: "The suggestion moves from shot 22 to shot 23". The sheet beside the panel shows it at once: the Suggested tag moves, and with it the blue border where the shot is not viewed yet (ShotTile).
 - A slider is still a weight and its button still reads "Save weights": the title says what the panel is for, and the weights are what it holds.
 
 ## In the app

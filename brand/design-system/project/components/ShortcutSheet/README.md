@@ -26,7 +26,7 @@ Every key of the app in one list, in columns, with a filter: what `?` opens.
 
 ## You provide
 
-The groups and their rows, read from the app's one keyboard map, and the keycaps for this machine (⌘K, ⌘Z and ⇧⌘Z, or Ctrl K, Ctrl Z and Ctrl ⇧Z).
+The groups and their rows, read from the app's one keyboard map, and the keycaps for this machine (⌘K, ⌘Z, ⇧⌘Z, ⏎, ⇧ and ⌫, or Ctrl K, Ctrl Z, Ctrl Shift Z, Enter, Shift and Backspace: Keycap). The notes name keys the same way: "Enter approves, Esc cancels", "With Shift by 5 steps".
 
 ## In the app
 

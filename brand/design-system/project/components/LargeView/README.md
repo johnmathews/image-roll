@@ -15,15 +15,15 @@ One shot's photo filling the app's window, to judge it before keeping it.
 
 The bar wraps to a second row where the window leaves no room. Measured with "DSCF4133", "Not viewed" and "Group 8 · 1 of 4":
 
-| The bar says | One row from |
-| --- | --- |
-| No edits | 1161px |
-| "Edited" | 1208px |
-| "Edit not shown" | 1253px |
-| "Edited, quick version" | 1284px |
-| "Edited, quick version", kept with 5 stars | 1319px |
+| The bar says | One row from, on a Mac | Elsewhere, with "Shift E" |
+| --- | --- | --- |
+| No edits | 1161px | 1190px |
+| "Edited" | 1208px | 1237px |
+| "Edit not shown" | 1253px | 1282px |
+| "Edited, quick version" | 1284px | 1313px |
+| "Edited, quick version", kept with 5 stars | 1319px | 1348px |
 
-Where the longer words alone need the second row, the photo grows a little as the exact picture comes. At 1280px that is so for a quick version of a shot not viewed yet and of a keeper with stars.
+Where the longer words alone need the second row, the photo grows a little as the exact picture comes. At 1280px that is so for a quick version of a shot not viewed yet and of a keeper with stars, and not on a Mac for "Edit not shown" too.
 
 ## Keys
 

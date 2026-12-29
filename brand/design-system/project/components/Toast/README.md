@@ -14,7 +14,7 @@ One sentence about what just changed, with Undo or Redo beside it.
 | A on a dark photo that stays dark | "DSCF4135 stays as it is: a lighter exposure would turn too much of it white." | None |
 | Undo or Redo pressed before the answer to an A that then changed nothing | "Nothing was undone, because the press before it changed nothing.", or "Nothing was redone," with the same reason. An older change is left alone | None |
 
-- The button is a secondary Button, 26px tall: "Undo" with the ⌘Z Keycap, or "Redo" with ⇧⌘Z (mockup `261228-undo-and-redo`, option A). On Windows and Linux they read "Ctrl Z" and "Ctrl ⇧Z". On a phone the button has no Keycap.
+- The button is a secondary Button, 26px tall: "Undo" with the ⌘Z Keycap, or "Redo" with ⇧⌘Z (mockup `261228-undo-and-redo`, option A). On Windows and Linux they read "Ctrl Z" and "Ctrl Shift Z". On a phone the button has no Keycap.
 - It sits at the bottom right of the sheet, above the ShortcutBar, and in the LargeView above its bar. Below 640px it spans the width above the PhoneActionBar. On the contact sheet the focused shot scrolls clear of it.
 - One toast at a time. A new decision replaces the last toast: after two quick presses of P it names the second shot, the one Undo takes back. Opening or leaving the LargeView moves the toast with it, and its 8 seconds go on.
 - **On the PresetsScreen** it says that changes were left unsaved: "Left Warm evening’s changes unsaved." Undo goes back to the DefineScreen with the changes as they were. The same toast shows on whichever screen the person went to.
