@@ -8,7 +8,7 @@ The contact sheet got a photo size, a row for each group, a Kept only view and a
 4. **Two faults showed only in the screenshots.** Kept only hid nothing, and the phone showed the desktop's controls. Both rules were in the component layer of `main.css`, where a Tailwind utility on the same element wins. All unit tests passed, because jsdom applies no layout.
 5. **The key bar needed 16px more than its keys.** The empty live region for the G keys kept the gap before it. Measuring the bar against its card found it.
 6. **Keys are words off a Mac.** The key signs come from the system's font there, too pale to read. The arrows have the same source and stay (call 196).
-7. **A photo alone in its group is not "Suggested".** There is nothing to choose from. The lines about a suggestion that moves still count such groups.
+7. **A photo alone in its group is not "Suggested".** There is nothing to choose from. The lines about a suggestion that moves leave such groups out too.
 8. **A roll of 920 photos in 288 groups stays quick.** The table gives the median of a made-up roll at 1920x1080 on the development Mac.
 
 | Action | Before | After |

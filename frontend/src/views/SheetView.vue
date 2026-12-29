@@ -49,7 +49,14 @@ import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
 import { LAYER_KEYS, type LayerId } from '@/lib/overlay'
 import { rollFailure } from '@/lib/failures'
-import { analysisById, blurryCount, overlaySections, pickChanges, rankedCount } from '@/lib/tuning'
+import {
+  analysisById,
+  blurryCount,
+  groupsWithAChoice,
+  overlaySections,
+  pickChanges,
+  rankedCount,
+} from '@/lib/tuning'
 import { useRollsStore } from '@/stores/rolls'
 import { useOverlayStore } from '@/stores/overlay'
 import { useEditStore } from '@/stores/edit'
@@ -404,7 +411,7 @@ watch(
         v-if="weightsShown"
         class="lg:order-last"
         :changes="pickMoves"
-        :total="sheet.groups.length"
+        :total="groupsWithAChoice(sheet.groups)"
         :blurry="blurry"
         :reread="sheet.refresh"
       />

@@ -79,13 +79,23 @@ export interface PickChange {
   to: number | null
 }
 
-/** The groups whose suggestion differs between the sheet and the preview, in the sheet's order. */
+/** How many groups hold two photos or more: a photo alone shows no suggestion (call 195). */
+export const groupsWithAChoice = (groups: readonly Group[]): number =>
+  groups.filter(hasChoice).length
+
+const hasChoice = (group: Group): boolean => group.shots.length > 1
+
+/**
+ * The groups whose suggestion differs between the sheet and the preview, in the sheet's order. A
+ * photo alone in its group is left out.
+ */
 export function pickChanges(current: readonly Group[], previewed: readonly Group[]): PickChange[] {
   const after = new Map(previewed.map((group) => [group.id, group]))
   const changes: PickChange[] = []
   for (const group of current) {
     const next = after.get(group.id)
-    if (next === undefined || next.pick_shot_id === group.pick_shot_id) continue
+    if (next === undefined || !hasChoice(group)) continue
+    if (next.pick_shot_id === group.pick_shot_id) continue
     const frame = (id: number | null): number | null =>
       id === null ? null : (group.shots.find((shot) => shot.id === id)?.frame ?? null)
     changes.push({

@@ -18,6 +18,7 @@ import {
   fraction,
   onStep,
   overlaySections,
+  groupsWithAChoice,
   pickChanges,
   sameValues,
   summary,
@@ -420,7 +421,7 @@ describe('the weights rules', () => {
   it('names the groups whose pick moves, by the shots’ numbers', () => {
     const a = [shot(1, { frame: 3 }), shot(2, { frame: 4 })]
     const b = [shot(5), shot(6)]
-    const c = [shot(7)]
+    const c = [shot(7), shot(8)]
     const current = [
       group(0, a, { id: 1, pick_shot_id: 1 }),
       group(1, b, { id: 2, pick_shot_id: 5 }),
@@ -438,6 +439,19 @@ describe('the weights rules', () => {
     expect(copy.weights.move(3, 4)).toBe('The suggestion moves from shot 3 to shot 4')
     expect(copy.weights.move(null, 7)).toBe('Shot 7 becomes the suggestion')
     expect(copy.weights.move(7, null)).toBe('Shot 7 is no longer the suggestion')
+  })
+
+  it('leaves out a photo alone in its group, which shows no “Suggested” (call 195)', () => {
+    const current = [
+      group(0, [shot(1)], { id: 1, pick_shot_id: 1 }),
+      group(1, [shot(2), shot(3)], { id: 2, pick_shot_id: 2 }),
+    ]
+    const previewed = [
+      group(0, [shot(1)], { id: 1, pick_shot_id: null }),
+      group(1, [shot(2), shot(3)], { id: 2, pick_shot_id: 3 }),
+    ]
+    expect(pickChanges(current, previewed).map((change) => change.groupId)).toEqual([2])
+    expect(groupsWithAChoice(current)).toBe(1)
   })
 
   it('lays the preview over the sheet without moving a tile', () => {

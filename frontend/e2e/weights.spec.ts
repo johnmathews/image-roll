@@ -88,13 +88,17 @@ test('moving sharpness moves the suggestions with no save; Save keeps them after
   freshDemo: demo,
 }) => {
   const before = await tuningOf(demo)
-  const saved = picksOf(await apiRoll(demo))
+  const roll = await apiRoll(demo)
+  const saved = picksOf(roll)
   const expected = await previewPicks(demo, { sharpness: 0 })
-  const moved = [...expected].filter(([id, pick]) => saved.get(id) !== pick)
+  // A shot alone in its group shows no suggestion, so the panel leaves its group out.
+  const choices = new Set(
+    roll.groups.filter((group) => group.shots.length > 1).map((group) => group.id),
+  )
+  const moved = [...expected].filter(([id, pick]) => choices.has(id) && saved.get(id) !== pick)
   expect(moved.length, 'the demo roll has picks that sharpness decides').toBeGreaterThan(0)
 
   await openPanel(page, demo)
-  const roll = await apiRoll(demo)
   expect(await picksOnSheet(page)).toEqual(tagged(saved, roll))
   const order = await orderOnSheet(page)
 
@@ -105,7 +109,7 @@ test('moving sharpness moves the suggestions with no save; Save keeps them after
     page.locator('[data-weight="weight-sharpness"] [data-part="weight-value"]'),
   ).toHaveText(/^0\.00\s*· was 0\.80$/)
   await expect(message(page)).toHaveText(
-    `Suggestions change in ${moved.length} of ${saved.size} groups`,
+    `Suggestions change in ${moved.length} of ${choices.size} groups`,
   )
   await expect.poll(() => picksOnSheet(page)).toEqual(tagged(expected, roll))
   // The tiles keep their places while the tags move, and each moved group says so.
