@@ -270,7 +270,7 @@ A shot that is not kept has a red cross once it was viewed ([ADR-0056](adr/0056-
 4. **Before a decision, an undo or a redo** the marks that wait are sent and answered, in the queue of §6. The server records what each shot had, and an undo gives back that.
 5. **A failed send says nothing.** The marks keep waiting and go with the next ones. A server that refuses them (a roll approved elsewhere, a shot that is gone) has them dropped, and the roll is read again. A session that ended keeps them.
 6. **A decision that went out after marks that failed** is noted with them, because the server then recorded the wrong earlier value. The undo of that decision puts the right mark back.
-7. **What the page sent as it hid** goes beside the queue. When the page shows again, the next request waits for it, so that an undone cross is never written after its undo.
+7. **What the page sent as it hid** goes beside the queue, and so does what was already on its way. When the page shows again, the next request waits for all of it, so that an undone cross is never written after its undo.
 8. **An older read takes no mark away.** Marks that wait are drawn over every read. One that was saved after the read was asked for stays as it was saved.
 9. **Undo** follows `to_viewed` in the answer. The toast says what the shot is again: "Undone. DSCF4135 has no mark again."
 
