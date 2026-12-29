@@ -48,7 +48,15 @@ def test_keep_with_three_stars_on_an_undecided_shot_is_one_undoable_action(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["changed"] == [
-        {"shot_id": shot, "from": "undecided", "to": "keep", "from_rating": None, "to_rating": 3}
+        {
+            "shot_id": shot,
+            "from": "undecided",
+            "to": "keep",
+            "from_rating": None,
+            "to_rating": 3,
+            "from_viewed": False,
+            "to_viewed": True,
+        }
     ]
     assert body["unchanged"] == []
     assert body["undoable"] == undoable + 1
@@ -59,7 +67,15 @@ def test_keep_with_three_stars_on_an_undecided_shot_is_one_undoable_action(
         if event.detail["id"] == body["action"]
     ]
     assert action.detail["changes"] == [
-        {"shot_id": shot, "old": "undecided", "new": "keep", "old_rating": None, "new_rating": 3}
+        {
+            "shot_id": shot,
+            "old": "undecided",
+            "new": "keep",
+            "old_rating": None,
+            "new_rating": 3,
+            "old_viewed": False,
+            "new_viewed": True,
+        }
     ]
 
     undone = client.post(f"/api/rolls/{roll_of(dataset).name}/undo", json={})
@@ -67,7 +83,15 @@ def test_keep_with_three_stars_on_an_undecided_shot_is_one_undoable_action(
     assert undone.status_code == 200, undone.text
     assert undone.json()["action"] == body["action"]
     assert undone.json()["restored"] == [
-        {"shot_id": shot, "from": "keep", "to": "undecided", "from_rating": 3, "to_rating": None}
+        {
+            "shot_id": shot,
+            "from": "keep",
+            "to": "undecided",
+            "from_rating": 3,
+            "to_rating": None,
+            "from_viewed": True,
+            "to_viewed": False,
+        }
     ]
     assert ratings(dataset)[shot] == (Decision.UNDECIDED, None)
 
@@ -81,7 +105,15 @@ def test_keep_with_no_stars_clears_the_stars_and_keeps(
     response = put(client, shot, {"decision": "keep", "rating": None})
 
     assert response.json()["changed"] == [
-        {"shot_id": shot, "from": "keep", "to": "keep", "from_rating": 4, "to_rating": None}
+        {
+            "shot_id": shot,
+            "from": "keep",
+            "to": "keep",
+            "from_rating": 4,
+            "to_rating": None,
+            "from_viewed": True,
+            "to_viewed": True,
+        }
     ]
     assert ratings(dataset)[shot] == (Decision.KEEP, None)
 
@@ -105,6 +137,8 @@ def test_keep_without_a_rating_keeps_the_stars_as_they_are(
             "to": "keep",
             "from_rating": None,
             "to_rating": None,
+            "from_viewed": False,
+            "to_viewed": True,
         }
     ]
     assert ratings(dataset)[first] == (Decision.KEEP, 2)
@@ -118,7 +152,15 @@ def test_a_change_of_stars_alone_is_a_change(client: TestClient, dataset: Settin
     response = put(client, shot, {"decision": "keep", "rating": 5})
 
     assert response.json()["changed"] == [
-        {"shot_id": shot, "from": "keep", "to": "keep", "from_rating": 2, "to_rating": 5}
+        {
+            "shot_id": shot,
+            "from": "keep",
+            "to": "keep",
+            "from_rating": 2,
+            "to_rating": 5,
+            "from_viewed": True,
+            "to_viewed": True,
+        }
     ]
     assert len(events(dataset, RATING_CHANGED)) == logged + 1
 
@@ -145,7 +187,15 @@ def test_undecided_clears_the_keep_and_the_stars(client: TestClient, dataset: Se
     response = put(client, shot, {"decision": "undecided"})
 
     assert response.json()["changed"] == [
-        {"shot_id": shot, "from": "keep", "to": "undecided", "from_rating": 5, "to_rating": None}
+        {
+            "shot_id": shot,
+            "from": "keep",
+            "to": "undecided",
+            "from_rating": 5,
+            "to_rating": None,
+            "from_viewed": True,
+            "to_viewed": True,
+        }
     ]
     assert ratings(dataset)[shot] == (Decision.UNDECIDED, None)
 
@@ -160,7 +210,15 @@ def test_undo_restores_a_keeper_s_stars_after_its_keep_was_cleared(
     undone = client.post(f"/api/rolls/{roll_of(dataset).name}/undo", json={})
 
     assert undone.json()["restored"] == [
-        {"shot_id": shot, "from": "undecided", "to": "keep", "from_rating": None, "to_rating": 4}
+        {
+            "shot_id": shot,
+            "from": "undecided",
+            "to": "keep",
+            "from_rating": None,
+            "to_rating": 4,
+            "from_viewed": True,
+            "to_viewed": True,
+        }
     ]
     assert ratings(dataset)[shot] == (Decision.KEEP, 4)
 
@@ -186,7 +244,15 @@ def test_undo_of_an_action_recorded_before_stars_existed_restores_no_stars(
     undone = client.post(f"/api/rolls/{roll.name}/undo", json={})
 
     assert undone.json()["restored"] == [
-        {"shot_id": shot, "from": "undecided", "to": "keep", "from_rating": None, "to_rating": None}
+        {
+            "shot_id": shot,
+            "from": "undecided",
+            "to": "keep",
+            "from_rating": None,
+            "to_rating": None,
+            "from_viewed": False,
+            "to_viewed": True,
+        }
     ]
     assert ratings(dataset)[shot] == (Decision.KEEP, None)
 
@@ -203,7 +269,15 @@ def test_the_batch_route_reports_ratings_and_clears_them_with_a_keep(
     )
 
     assert response.json()["changed"] == [
-        {"shot_id": first, "from": "keep", "to": "undecided", "from_rating": 3, "to_rating": None}
+        {
+            "shot_id": first,
+            "from": "keep",
+            "to": "undecided",
+            "from_rating": 3,
+            "to_rating": None,
+            "from_viewed": True,
+            "to_viewed": True,
+        }
     ]
     assert response.json()["unchanged"] == [second]
 

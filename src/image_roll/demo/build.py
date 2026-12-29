@@ -29,7 +29,7 @@ import pillow_heif
 from PIL import Image, ImageFilter
 
 from image_roll.analysis.run import RollSummary, analyse_roll
-from image_roll.catalogue.models import FileMetadata, ShotShape
+from image_roll.catalogue.models import FileMetadata, Roll, ShotShape
 from image_roll.catalogue.store import Catalogue
 from image_roll.config import ENV_PHOTOS_ROOT, Settings
 from image_roll.demo.overlay import write_demo_overlays
@@ -61,6 +61,12 @@ _CLIP_PAN = 4
 #: How strong the fine detail of a sharp frame is, as the spread of its grain.
 _GRAIN = 9.0
 _JPEG_QUALITY = 92
+
+#: Who the event log names for the shots the demo roll has as viewed.
+_ACTOR = "demo"
+#: When the shots were taken that the demo roll has as viewed, in seconds after
+#: :data:`BASE_TIME`: from the first of the cafe burst to the second of the four of the bridge.
+_VIEWED = (3000.0, 3600.6)
 
 _EXIF_MAKE = 0x010F
 _EXIF_MODEL = 0x0110
@@ -429,9 +435,21 @@ def build_demo_roll(
         # Nothing measured a subject, an object or a depth band: the overlay the shot view
         # draws comes from the shapes the pictures were drawn with (demo/overlay.py).
         write_demo_overlays(settings, catalogue, ingested.roll.name, DEMO_SHOTS)
+        _mark_viewed(catalogue, ingested.roll)
     return DemoResult(
         roll_name=ingested.roll.name,
         shots=ingested.shots,
         shots_by_shape=dict(ingested.shots_by_shape),
         summary=summary,
     )
+
+
+def _mark_viewed(catalogue: Catalogue, roll: Roll) -> None:
+    """Mark some shots viewed, as if somebody had moved on from them (ADR-0056)."""
+    first, last = (BASE_TIME + timedelta(seconds=seconds) for seconds in _VIEWED)
+    shots = [
+        shot.id
+        for shot in catalogue.list_shots(roll.id)
+        if shot.capture_time is not None and first <= shot.capture_time <= last
+    ]
+    catalogue.set_viewed(roll.id, shots, True, actor=_ACTOR)

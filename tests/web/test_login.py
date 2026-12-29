@@ -105,6 +105,7 @@ def test_the_route_table_holds_the_api_and_nothing_outside_it() -> None:
         "/api/rolls/1/approve",
         "/api/rolls/1/decisions",
         "/api/rolls/1/undo",
+        "/api/rolls/1/viewed",
         "/api/shots/1",
         "/api/shots/1/decision",
         "/api/shots/1/preview",

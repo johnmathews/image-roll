@@ -63,7 +63,15 @@ def test_a_redo_brings_back_the_keep_with_its_stars(client: TestClient, dataset:
     body = redo(client, dataset)
 
     assert body["restored"] == [
-        {"shot_id": shot, "from": "undecided", "to": "keep", "from_rating": None, "to_rating": 3}
+        {
+            "shot_id": shot,
+            "from": "undecided",
+            "to": "keep",
+            "from_rating": None,
+            "to_rating": 3,
+            "from_viewed": False,
+            "to_viewed": True,
+        }
     ]
     assert body["edit"] is None
     assert body["counts"]["kept"] == 1

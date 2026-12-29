@@ -130,8 +130,9 @@ def test_a_shot_row_says_where_it_is_and_what_it_shows(
                 "reasons": ["Blurry"],
                 "suggestion": "skip",
                 "decision": "undecided",
+                "viewed": False,
                 "outcome": None,
-                "state": "undecided",
+                "state": "not_viewed",
                 "thumb_url": f"/api/shots/{shot.id}/preview?size=thumb",
                 "edited_pictures": None,
             }
@@ -259,8 +260,29 @@ def test_a_state_finds_the_shots_in_it_while_the_roll_is_under_review(
     keep_shots(client, dataset, kept)
 
     assert sorted(shot["id"] for shot in found(client, "kept", roll)["shots"]) == sorted(kept)
-    assert found(client, "undecided", roll)["count"] == every - 3
-    assert found(client, "rejected", roll)["count"] == 0
+    passed = [shot.id for shot in shots_of(dataset) if shot.viewed and shot.id not in kept]
+    rejected = found(client, "Rejected", roll)
+    assert (rejected["matched"], rejected["count"]) == ("Rejected", len(passed))
+    assert sorted(shot["id"] for shot in rejected["shots"]) == sorted(passed)
+    # The decision stays what it is.
+    assert {(shot["state"], shot["decision"]) for shot in rejected["shots"]} == {
+        ("rejected", "undecided")
+    }
+    unseen = found(client, "not  Viewed", roll)
+    assert (unseen["matched"], unseen["count"]) == ("Not viewed", every - 3 - len(passed))
+    assert {(shot["state"], shot["viewed"]) for shot in unseen["shots"]} == {("not_viewed", False)}
+    # Both kinds that are not kept.
+    both = found(client, "undecided", roll)
+    assert (both["matched"], both["count"]) == ("Undecided", every - 3)
+    assert {shot["state"] for shot in both["shots"]} == {"rejected", "not_viewed"}
+
+
+@pytest.mark.parametrize("typed", ["viewed", "not", "not view", "not viewed yet", "not_viewed"])
+def test_part_of_not_viewed_or_more_is_text_like_any_other(
+    reader: TestClient, shared: Settings, typed: str
+) -> None:
+    body = found(reader, typed, roll_of(shared).name)
+    assert (body["matched"], body["count"]) == (None, 0)
 
 
 def test_rejected_finds_the_shots_an_approval_did_not_keep(
@@ -268,6 +290,7 @@ def test_rejected_finds_the_shots_an_approval_did_not_keep(
 ) -> None:
     roll = roll_of(dataset).name
     left = [shot.id for shot in shots_of(dataset)[:2]]
+    assert not any(shot.viewed for shot in shots_of(dataset)[:2])
     keep_shots(client, dataset, [shot.id for shot in shots_of(dataset) if shot.id not in left])
     assert client.post(f"/api/rolls/{roll}/approve", json={}).status_code == 200
 
@@ -275,6 +298,8 @@ def test_rejected_finds_the_shots_an_approval_did_not_keep(
 
     assert sorted(shot["id"] for shot in rejected["shots"]) == sorted(left)
     assert {shot["outcome"] for shot in rejected["shots"]} == {"not_kept"}
+    assert {shot["state"] for shot in rejected["shots"]} == {"rejected"}
+    assert found(client, "not viewed", roll)["count"] == 0
     assert found(client, "undecided", roll)["count"] == 0
     assert found(client, "kept", roll)["count"] == len(shots_of(dataset)) - 2
 

@@ -775,7 +775,7 @@ So the photo is made in strips of 512 rows: the tones in place, and the shape st
 
 `image-roll bring-back <roll>` puts the photos that a closed roll did not keep under review again, for a roll that was approved too early ([ADR-0051](adr/0051-a-closed-roll-comes-back-as-a-new-roll.md)). [runbook.md](runbook.md) §7.4 has the steps for the operator.
 
-1. The photos become a new roll with nothing decided. It takes the old name with the next free counter: `2026-12-01_x100vi_01` comes back as `2026-12-01_x100vi_02`.
+1. The photos become a new roll with nothing decided and no photo marked as viewed. It takes the old name with the next free counter: `2026-12-01_x100vi_01` comes back as `2026-12-01_x100vi_02`.
 2. The kept photos stay in `library/` and in Immich. The old roll retires with them, and its decisions, history and analysis are gone ([catalogue.md](catalogue.md) §11.7).
 3. The command says what comes back and asks for `yes`. `--yes` skips the question.
 

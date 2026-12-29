@@ -75,6 +75,21 @@ def test_the_demo_roll_is_one_analysed_roll_of_forty_to_fifty_shots(loaded: Load
     assert all(record.stage is Stage.INBOX for record in loaded.files)
 
 
+def test_some_shots_of_the_demo_roll_were_viewed_and_one_group_has_both_kinds(
+    demo: Settings, loaded: Loaded
+) -> None:
+    viewed = {shot.id for shot in loaded.shots if shot.viewed}
+    assert len(viewed) == 9
+    # The first screen is as a new roll is.
+    assert not viewed & {shot.id for shot in loaded.shots[:30]}
+    mixed = [g for g in loaded.groups if len({s.shot_id in viewed for s in g.shots}) == 2]
+    assert len(mixed) == 1
+    with Catalogue.open(demo.catalogue_db) as catalogue:
+        actions = [event.action for event in catalogue.events(roll_id=loaded.roll.id)]
+    assert actions.count("shots_viewed") == 1
+    assert "decision_action" not in actions
+
+
 def test_the_demo_roll_has_every_shot_shape(loaded: Loaded) -> None:
     shapes = Counter(shot.shape for shot in loaded.shots)
 

@@ -92,7 +92,7 @@ Search lists passages of image-roll's own docs and asks the documentation server
 8. The command refuses a dataset that holds a roll from any other source, so test pictures never land in a real library by accident. `--force` overrides that.
 9. To start again, delete the folder `IMAGE_ROLL_PHOTOS_ROOT` names and run the command again.
 10. The command ends by naming the two ways to serve the roll: `image-roll serve`, and `image-roll serve --demo-login` for the demo login of §1.2.
-11. Every shot starts undecided and with no stars, and `undoable` and `redoable` are 0. A test that needs a keeper or stars sets them through the API.
+11. Every shot starts undecided and with no stars, and `undoable` and `redoable` are 0. A test that needs a keeper or stars sets them through the API. Nine shots start as viewed (§4.3 item 14), those taken from 50 to 60 minutes after the first: the café burst, the harbour, the second video and half of the bridge burst, so one group has both kinds.
 12. The analysis runs no model pass, so nothing measures a subject, an object or a depth band. `image_roll.demo.overlay` writes each photo's composition overlay from the shapes its picture was drawn with ([analysis.md](analysis.md) §2.6): a person, a boat, a car or a tree as the subject, the things round it with their roles, and the bands of its ground. The forest's trunk touches the top and bottom edges. The mountain, a HEIC, has none, so the roll also shows a photo analysed before the overlay was kept (§4.17). The overlays change no reading, score or reason.
 13. It writes a made-up preset check too (`image_roll.demo.presets`), so the Presets page can be seen without Lightroom: six drawn photos as RAW stand-ins and exports in `presets/`, and the real check of them with drawn renders in place of darktable's. "Warm evening" passes with one photo that fails, "Faded green" fails because DSCF4103 fails badly, "Clean sky" passes with one export missing and "Soft mono" with one that shows another photo. A dataset that has a `presets/` folder keeps it and gets none of this.
 
@@ -185,7 +185,7 @@ Every error has one shape, FastAPI's own validation errors included.
 | 404 | `not_found` | no such path |
 | 405 | `method_not_allowed` | the path exists and does not take that method |
 | 409 | `no_raw_file` | a shot's RAW file was asked for, and the shot has none (§4.21) |
-| 409 | `roll_not_reviewable` | a decision, an edit, an undo, a redo, a re-rank or a request for a RAW file (§4.21) on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
+| 409 | `roll_not_reviewable` | a decision, a mark as viewed (§4.27), an edit, an undo, a redo, a re-rank or a request for a RAW file (§4.21) on a roll that is no longer under review: `approved`, `uploaded`, `nothing_kept` or `closed` |
 | 409 | `already_approved` | approve on a roll that is `approved`, `uploaded`, `nothing_kept` or `closed` |
 | 409 | `no_shot_kept` | approve on a roll with no shot marked keep, without `keep_nothing`. Nothing changed. Send it again with `{"keep_nothing": true}` to confirm (§4.9) |
 | 409 | `shots_kept` | approve with `keep_nothing` on a roll under review that has a shot marked keep. Nothing changed. Read the roll again (§4.9) |
@@ -245,6 +245,7 @@ All paths start with `/api`. Bodies are JSON. Every `PUT` and `POST` needs the h
 | `GET /api/shots/{id}/auto-exposure` | works it out and saves nothing |
 | `GET /api/rolls/{name}/edited-pictures?shots=1,2,3` | the pictures of those shots with their edits, and when to ask again |
 | `PUT /api/rolls/{name}/decisions` | sets the decision of several shots in one action |
+| `POST /api/rolls/{name}/viewed` | marks several shots as viewed, or takes the mark away (§4.27) |
 | `POST /api/rolls/{name}/undo` | undoes the last action: a decision or an edit |
 | `POST /api/rolls/{name}/redo` | brings back the action that was undone last |
 | `GET /api/tuning` | reads the scoring weights and thresholds |
@@ -280,7 +281,7 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
 {"rolls": [{
   "name": "2026-12-11_demo_01", "source": "demo", "state": "analysed", "reviewable": true,
   "created_at": "2026-12-12T00:41:07.123456+00:00",
-  "counts": {"shots": 43, "kept": 0, "not_kept": 43, "deleted": 0, "videos": 2},
+  "counts": {"shots": 43, "kept": 0, "not_kept": 43, "not_viewed": 34, "deleted": 0, "videos": 2},
   "upload": {"status": "none", "reason": null},
   "closed": false, "retention_days": 14, "set_aside": null,
   "not_in_immich": null, "finished_photos": null
@@ -290,7 +291,7 @@ It opens no file and creates none. `dataset_ready` is false until the catalogue 
 1. Rolls come newest first. `state` is `ingested`, `analysed`, `approved`, `uploaded`, `nothing_kept` or `closed` ([catalogue.md](catalogue.md) §4). `reviewable` is true while decisions can change.
 2. `upload.status` comes from the marker file in the roll's outbox folder: `ready`, `uploading`, `failed` or `none`. `reason` is text for a person when the roll needs attention: why the upload failed and the command that retries it, what an `UPLOADING` marker means, or that a promote did not finish.
 3. An approved roll whose upload finished and whose record did not (an `UPLOADED` marker, in the outbox or in `30_done/`) shows `uploading`. Its `reason` gives the command that finishes the record ([promote-upload.md](promote-upload.md) §9).
-4. `counts` follow the roll ([ADR-0013](adr/0013-keep-or-nothing.md)). While the roll is under review, `kept` is the shots marked keep and `not_kept` is every other shot: what an approval now would keep and would not. `deleted` is 0. Once the roll is approved they say what the approval did. For an `approved` roll that is the rule it was approved with, so a roll promoted with `keep_all`, or approved by a release before ADR-0013, counts its undecided shots as kept. From `uploaded` on they are read from the files' stages. `deleted` is how many of the shots not kept have every file deleted. `kept` plus `not_kept` is always `shots`. `videos` is how many of the shots are videos.
+4. `counts` follow the roll ([ADR-0013](adr/0013-keep-or-nothing.md)). While the roll is under review, `kept` is the shots marked keep and `not_kept` is every other shot: what an approval now would keep and would not. `deleted` is 0. Once the roll is approved they say what the approval did. For an `approved` roll that is the rule it was approved with, so a roll promoted with `keep_all`, or approved by a release before ADR-0013, counts its undecided shots as kept. From `uploaded` on they are read from the files' stages. `deleted` is how many of the shots not kept have every file deleted. `kept` plus `not_kept` is always `shots`. `not_viewed` is how many of the shots not kept were never viewed (item 14 of §4.3), and 0 once the roll is approved. `videos` is how many of the shots are videos.
 
 #### 4.2.1 What becomes of the shots not kept
 
@@ -359,7 +360,7 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
     "pick_shot_id": 3,
     "shots": [{
       "id": 3, "key": "DCIM/100DEMO/DEMO0003", "name": "DEMO0003", "frame": 3,
-      "shape": "raw+rendered", "decision": "undecided", "rating": null, "edited": false,
+      "shape": "raw+rendered", "decision": "undecided", "rating": null, "viewed": false, "edited": false,
       "outcome": null,
       "capture_time": "2026-12-11T13:35:00.600000",
       "format_label": "RAW+JPG",
@@ -399,6 +400,8 @@ It is `null` until the roll's upload is recorded: under review, `approved` and `
 | `not_kept` | the approval did not keep the shot. Its files are still in the inbox, until the roll is closed |
 | `set_aside` | its files are in `set_aside.path` |
 | `deleted` | its files are deleted |
+
+14. `viewed` is true once the reviewer moved on from the shot or decided on it ([ADR-0056](adr/0056-a-shot-is-viewed-or-not.md)). It is always true for a shot marked keep. Under review the app shows `keep` as Kept, any other viewed shot as Rejected and the rest as Not viewed. Past review `outcome` says what became of the shot, and `viewed` stays as it was at the approval. An approval never reads it.
 
 ### 4.4 `GET /api/shots/{id}`
 
@@ -499,9 +502,10 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e", "decision": "keep",
-  "changed": [{"shot_id": 4, "from": "undecided", "to": "keep", "from_rating": null, "to_rating": 3}],
+  "changed": [{"shot_id": 4, "from": "undecided", "to": "keep", "from_rating": null, "to_rating": 3,
+               "from_viewed": false, "to_viewed": true}],
   "unchanged": [5],
-  "counts": {"shots": 43, "kept": 2, "not_kept": 41, "deleted": 0, "videos": 2},
+  "counts": {"shots": 43, "kept": 2, "not_kept": 41, "not_viewed": 32, "deleted": 0, "videos": 2},
   "undoable": 1,
   "redoable": 0
 }
@@ -512,6 +516,7 @@ A shot with a saved edit that changes the photo (§4.20 item 8) has `edited_pict
 3. One request is one call to `Catalogue.set_decisions` with the actor `web`. It saves every change of the request or none (§5).
 4. `from` and `to` are `keep` or `undecided`. A shot that held an old `reject` reads `undecided` in `from`, and `undecided` sent for it counts as a change, shown as `undecided` to `undecided`: the stored value becomes `undecided`.
 5. `from_rating` and `to_rating` are the stars before and after, 1 to 5, or `null` for none.
+6. `from_viewed` and `to_viewed` say whether the shot was viewed before and is now (item 14 of §4.3). A decision marks each shot in `changed`, so `to_viewed` is true here. A shot in `unchanged` keeps what it had: `undecided` sent for a shot that is undecided and not viewed marks nothing. Use §4.27 for that.
 
 ### 4.7 `POST /api/rolls/{name}/undo` and `POST /api/rolls/{name}/redo`
 
@@ -520,8 +525,9 @@ The body of both is `{}`, sent as JSON. Any key in it is a `422`. An undo revers
 ```json
 {
   "roll": "2026-12-11_demo_01", "action": "3f9c1a2b4d5e",
-  "restored": [{"shot_id": 4, "from": "keep", "to": "undecided", "from_rating": 3, "to_rating": null}],
-  "counts": {"shots": 43, "kept": 1, "not_kept": 42, "deleted": 0, "videos": 2},
+  "restored": [{"shot_id": 4, "from": "keep", "to": "undecided", "from_rating": 3, "to_rating": null,
+                "from_viewed": true, "to_viewed": false}],
+  "counts": {"shots": 43, "kept": 1, "not_kept": 42, "not_viewed": 33, "deleted": 0, "videos": 2},
   "undoable": 0,
   "redoable": 1,
   "edit": null
@@ -532,7 +538,14 @@ The body of both is `{}`, sent as JSON. Any key in it is a `422`. An undo revers
 
 An undo restores the decision and the stars together: each `restored` entry carries `from_rating` and `to_rating` as in §4.6. An action recorded before stars existed restores no stars. An action that an earlier release recorded can have `reject` as its old value. Undoing it sets the shot to `undecided`. Where the row itself still held an old `reject`, `restored` shows that change as `undecided` to `undecided`.
 
-A redo ([ADR-0055](adr/0055-an-undone-action-can-come-back.md)) brings back the action that was undone last, and a second call the one undone before that. Each shot gets the decision and stars, or the edit, that the action had given it. The answer has the same shape: `restored` holds what the redo changed, and `action` is the id of the new action that the redo made, which an undo takes back like any other. A new decision or edit ends what a redo can bring back.
+It also restores whether each shot was viewed before the action, in `from_viewed` and `to_viewed`:
+
+1. **It gives back what was true before the action, whatever §4.27 set since.** A shot that was viewed before its keep stays viewed. One that was not has no mark again.
+2. **A mark set after an undo stays when a redo is undone,** because the redo is a new action and records what each shot had when it ran.
+3. **An action from before migration 0016 does not say it.** Its undo leaves `viewed` as it is.
+4. A shot that has its decision and stars already, and only changes `viewed`, is in `restored` too.
+
+A redo ([ADR-0055](adr/0055-an-undone-action-can-come-back.md)) brings back the action that was undone last, and a second call the one undone before that. Each shot gets the decision and stars, or the edit, that the action had given it, and a decision marks it viewed again. The answer has the same shape: `restored` holds what the redo changed, and `action` is the id of the new action that the redo made, which an undo takes back like any other. A new decision or edit ends what a redo can bring back.
 
 With nothing left the answer is `409` with code `nothing_to_undo` or `nothing_to_redo`. On a roll past review it is `409` with code `roll_not_reviewable`. Section 5 describes the record behind it.
 
@@ -748,7 +761,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    "frame": 5, "shape": "raw+rendered", "capture_time": "2026-12-11T13:35:01.800000",
    "make": "Demo", "model": "Demo Camera", "group": {"id": 2, "position": 1},
    "reasons": ["Blurry"], "suggestion": "skip",
-   "decision": "undecided", "outcome": null, "state": "undecided",
+   "decision": "undecided", "viewed": false, "outcome": null, "state": "not_viewed",
    "thumb_url": "/api/shots/5/preview?size=thumb", "edited_pictures": null
  }]}
 ```
@@ -764,7 +777,8 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    | `cluttered` or `clutter` | that shows "Cluttered" in `reasons` |
    | `flat depth` or `flat` | that shows "Flat depth" in `reasons` |
    | `subject in a softer layer`, `softer layer` or `soft layer` | that shows "Subject in a softer layer" in `reasons` |
-   | `kept`, `undecided`, `rejected` | whose `state` it is |
+   | `kept`, `rejected`, `not viewed` | whose `state` it is. `viewed` or `not` alone is any other query (item 3) |
+   | `undecided` | that is not kept, in a roll under review: `rejected` and `not_viewed` |
    | `pick` | that the analysis suggests as its group's pick |
    | `video`, `videos` | that is a video |
 
@@ -772,8 +786,8 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
 4. **Scope.** With `roll`, `shots` and `count` are that roll's matches and `other_rolls` counts the matches in every other roll. Without it every roll is searched and `other_rolls` is `null`. An unknown roll is `404 unknown_roll`.
 5. **Order.** Newest roll first. Inside a roll the contact sheet's order: groups in order, best rank first, then the shots with no score in capture order (§4.3).
 6. `shots` holds the first 200 matches. `count` counts them all.
-7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `outcome`, `thumb_url` and `edited_pictures` (§4.5.1) are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
-8. **`state`** is `kept` or `undecided` while the roll is under review, from `decision`. Past the approval it is `kept` or `rejected`, from `outcome`: a shot whose `outcome` is `not_kept`, `set_aside` or `deleted` is `rejected`.
+7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `viewed`, `outcome`, `thumb_url` and `edited_pictures` (§4.5.1) are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
+8. **`state`** is the word that the contact sheet has for the shot: `kept`, `rejected` or `not_viewed`. While the roll is under review it comes from `decision` and `viewed`: a shot that is not kept is `rejected` once it was viewed, and `not_viewed` until then (item 14 of §4.3). Past the approval it is `kept` or `rejected`, from `outcome`: a shot whose `outcome` is `not_kept`, `set_aside` or `deleted` is `rejected`, viewed or not.
 9. `Catalogue.search_shots` finds the candidates in one query. A reason is always a parameter of that query, never part of its text. For "Eyes closed" it also matches a reason that starts with "Eyes closed (", compared with `substr`, so nothing in a reason acts as a wildcard. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
 10. **What the edits cost.** One query asks which of the listed shots have an edit, and only those have their files read. The looks and the LUTs are read once. On a Mac, in a roll of 2,000 shots, 100 rows with no edit took 12 ms, as before the edits were looked up, and each edited row added 0.2 ms: 200 edited rows took 75 ms and not 33. The files of the preview cache are looked at too, up to three for a row. On the homelab guest a look took 0.1 ms, and 0.7 ms the first time (2026-12-26), so 200 edited rows would add about 50 ms there, or 0.3 s. That is worked out from the looks, with the disks awake.
 
@@ -1270,17 +1284,40 @@ Turns the photo a quarter clockwise, with its crop and all else of its shape ([e
 3. **It is an edit like any other:** an undo (§4.7) takes one quarter back, and the shot is not kept by it.
 4. **Refused as a save is:** `409 roll_not_reviewable`, `422 no_edit_possible` for a video, `404 unknown_shot`.
 
+### 4.27 `POST /api/rolls/{name}/viewed`
+
+Marks shots as viewed, for a reviewer who moved on from them without a decision, or takes the mark away.
+
+```json
+{"shot_ids": [1, 2], "viewed": true}
+```
+
+```json
+{"counts": {"shots": 43, "kept": 1, "not_kept": 42, "not_viewed": 31, "deleted": 0, "videos": 2}}
+```
+
+| Field | Type | |
+| --- | --- | --- |
+| `shot_ids` | 1 to 500 whole numbers | required. Shots of the roll in the path. An id given twice counts once |
+| `viewed` | true or false | required |
+
+1. **Sending what is so already changes nothing** and answers `200`. So does `false` for a shot marked keep, which is always viewed. The other shots of that request still change.
+2. **It is no action.** `undoable` and `redoable` stay as they are, and an undo passes over it (§4.7 says what it restores).
+3. The ids that changed are in one `shots_viewed` event with the actor `web` ([catalogue.md](catalogue.md) §5). A request that changes nothing writes none.
+4. **Send the marks that wait before a decision, an undo or a redo.** An action records what each shot had when it reached the server, so a mark that comes later is not in what its undo gives back.
+5. Refused with nothing changed: `409 roll_not_reviewable`, `404 unknown_roll`, `404 unknown_shot`, and `422 invalid_request` for a shot of another roll, no id or more than 500, another type or another key.
+
 ## 5. How undo and redo work
 
 `Catalogue` has no undo or redo of its own. The API keeps the record in the event log through the store's public methods.
 
 1. A decision request is one call to `Catalogue.set_decisions` ([catalogue.md](catalogue.md) §4). Each real change writes the store's own `decision_changed` event.
-2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old`, `new`, `old_rating` and `new_rating`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject. A change of stars writes the store's `rating_changed` event too.
-3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and its `old_rating` (none where the entry has no rating, which an action before stars never has), and records a `decision_undone` event whose detail names the action in `undoes`.
+2. The same call records one `decision_action` event for the roll with the actor `web`. Its detail holds an action id, the decision, and each change as `shot_id`, `old`, `new`, `old_rating`, `new_rating`, `old_viewed` and `new_viewed`. These are the stored values, so `old` is `reject` where the shot held an earlier release's reject. A change of stars writes the store's `rating_changed` event too.
+3. An undo reads the roll's events, takes the newest `decision_action` whose id no `decision_undone` event names, and makes a second call to `set_decisions`: it sets each shot back to its `old` value (`undecided` where an earlier release recorded `reject`) and its `old_rating` (none where the entry has no rating, which an action before stars never has) and its `old_viewed` (left alone where the entry has none), and records a `decision_undone` event whose detail names the action in `undoes`.
 4. The log therefore shows the action and its reversal: two `decision_changed` events per shot, one `decision_action` and one `decision_undone`.
 5. An edit has the same record: one call to `Catalogue.set_edit` ([catalogue.md](catalogue.md) §16.3) writes the store's `edit_changed` event and one `edit_action` event, whose detail holds an action id, the `shot_id`, and the documents `old` and `new`. Its undo puts `old` back and records `edit_undone`. When the edit now or `old` can't be read, the undo changes no edit, records `edit_undone` with `unreadable`, and answers `409 edit_unreadable`. So one damaged edit does not end the undo of the roll. Decisions and edits are one series, newest first.
 6. A redo makes the undone action again: a new `decision_action` or `edit_action` event with an id of its own, whose detail names the undone action in `redoes`. Nothing in the log is changed or removed. What a redo can reach follows from the log alone: each undone action, the last one first, until a new action that is no redo. An edit that can't be read is passed over, as for an undo, with an `edit_undone` event that has `unreadable`.
-7. One lock inside the server process runs decision requests, saves of an edit, undo, redo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
+7. One lock inside the server process runs decision requests, marks as viewed, saves of an edit, undo, redo, approve and tuning writes one at a time, so two requests never undo the same action. The lock covers one process, which is how `serve` runs.
 8. The changes of a request and their `decision_action` or `edit_action` event are one transaction, and so are the changes of an undo or a redo and its event. A request that fails part-way, or a server killed during it, saves nothing and logs nothing. While a roll is under review, undo reaches each decision and each change of an edit made in it.
 
 ## 6. Requests and the catalogue

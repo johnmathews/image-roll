@@ -118,7 +118,14 @@ def test_three_keeps_of_six_count_as_three_kept_and_three_not_kept(six: Six) -> 
 
     counts = six.roll()["counts"]
 
-    assert counts == {"shots": 6, "kept": 3, "not_kept": 3, "deleted": 0, "videos": 1}
+    assert counts == {
+        "shots": 6,
+        "kept": 3,
+        "not_kept": 3,
+        "not_viewed": 3,
+        "deleted": 0,
+        "videos": 1,
+    }
     shots = six.shots()
     assert {key: shot["decision"] for key, shot in shots.items()} == {
         **dict.fromkeys(KEPT_THREE, "keep"),

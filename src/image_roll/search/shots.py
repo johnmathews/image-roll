@@ -32,10 +32,12 @@ MAX_QUERY = 200
 SHOWN = 200
 
 
-#: The states a shot search names (``docs/api.md`` §4.14 item 8).
+#: The states of a shot, as the contact sheet has them (``docs/api.md`` §4.14 item 8).
 KEPT = "kept"
-UNDECIDED = "undecided"
 REJECTED = "rejected"
+NOT_VIEWED = "not_viewed"
+#: No state of a shot, but a word that finds both kinds that are not kept in a roll under review.
+UNDECIDED = "undecided"
 
 #: A year, then optionally the rest of a date and a time: the start of a capture time.
 _CAPTURED = re.compile(r"\d{4}(?:-[\d-]*(?:[ t][\d:.]*)?)?")
@@ -101,8 +103,10 @@ def _words() -> dict[str, Word]:
     # Closed eyes names a count of faces when it judged several (``analysis.md`` §4.2).
     for typed in ("eyes closed", "closed eyes", "eyes"):
         words[typed] = Word(Kind.REASON, REASON_EYES_CLOSED, REASON_EYES_CLOSED, counted=True)
-    for state in (KEPT, UNDECIDED, REJECTED):
-        words[state] = Word(Kind.STATE, state.capitalize(), state)
+    # Two words, matched whole: "viewed" or "not" alone is free text.
+    for state in (KEPT, REJECTED, NOT_VIEWED, UNDECIDED):
+        typed = state.replace("_", " ")
+        words[typed] = Word(Kind.STATE, typed.capitalize(), state)
     words["pick"] = Word(Kind.PICK, "Pick", "pick")
     words["video"] = words["videos"] = Word(Kind.VIDEO, "Video", "video")
     return words
@@ -131,17 +135,20 @@ class Query:
             clock=None if clock is None else f"{int(clock[1]):02d}{clock[2]}",
         )
 
-    def shows(self, reasons: Sequence[str], state: str) -> bool:
+    def shows(self, reasons: Sequence[str], state: str, *, under_review: bool) -> bool:
         """Whether a shot the catalogue found shows what the word names.
 
         The catalogue finds every shot whose signals gave a reason, and a tile leaves
         some out (``analysis.md`` §5.1). It cannot know a state, which needs the rule its
         roll was approved with. So both are checked here, against what the shot shows.
+        ``under_review`` is whether its roll is: "undecided" finds nothing in any other.
         """
         if self.word is None:
             return True
         if self.word.kind is Kind.REASON:
             return any(self.word.names(reason) for reason in reasons)
+        if self.word.value == UNDECIDED:
+            return under_review and state != KEPT
         if self.word.kind is Kind.STATE:
             return state == self.word.value
         return True

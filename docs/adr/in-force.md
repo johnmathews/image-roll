@@ -64,7 +64,9 @@
 
 - Once the password is changed, in the app (`POST /api/account/password`) or with `image-roll reset-password` on the server, the catalogue's `account` row holds its hash and the environment file's no longer logs in. The login reads the catalogue at every check. A new password has 15 to 1024 characters and no other rule, and a wrong current password counts toward the login's failures. A new hash ends every session through the cookie's stamp, and the changing browser gets a new cookie. `reset-password --forget` gives the environment file's password back. Schema 6 is one-way. (0016)
 
-- A shot is undecided or keep, and there is no rejected state. Promote and Approve keep only the shots marked keep; every other shot is set aside at close and deleted 14 days later. A roll with nothing kept needs a second confirmation (`--keep-nothing`, `keep_nothing`), and `--keep-all` keeps everything. The names `rejected`, `set_aside`, `_rejected/` and the stored value `reject` stay as internal names; an old `reject` decision reads as undecided. A roll approved before this rule keeps what it kept. Past review, the roll header's third count reads "rejected" (words decision, 2026-12-13); review itself still shows no reject. (0013)
+- A shot is undecided or keep, and there is no rejected state. Promote and Approve keep only the shots marked keep; every other shot is set aside at close and deleted 14 days later. A roll with nothing kept needs a second confirmation (`--keep-nothing`, `keep_nothing`), and `--keep-all` keeps everything. The names `rejected`, `set_aside`, `_rejected/` and the stored value `reject` stay as internal names; an old `reject` decision reads as undecided. A roll approved before this rule keeps what it kept. Past review, the roll header's third count reads "rejected" (words decision, 2026-12-13). (0013, amended by 0056)
+
+- A shot is also viewed or not (`shots.viewed`). Moving on from the focused shot marks it, and so does a decision on it. Under review a kept shot is Kept, one viewed and not kept is Rejected, with a red cross, and any other is Not viewed. No reject is stored, and approval, upload, close and sweep never read it: every shot that is not kept is set aside, viewed or not. An undo gives back what a shot had before the action, and a mark from only moving on is no action. Schema 16 is one-way. ([catalogue.md](../catalogue.md) §4, [api.md](../api.md) §4.27.) (0056, amends 0013)
 
 - Docs search goes through the image-roll server, behind its login, to the documentation server's REST API. Passages: `GET /api/search` with `source=image-roll` and a service token, kept from a rerank score of -5. An answer: `POST /api/chat/stream` with no token, so the chat runs on the public scope and reads only the sources marked public there (image-roll is one), relayed as server-sent events that cite only image-roll's docs. Three settings, no defaults, all or none: the API's address, the token, and the documentation web app's address for links. The browser never sees the address or the token, every failure is one "didn't answer" state, and the web app logs at startup a token the documentation server doesn't know. ([api.md](../api.md) §1.4.) (0017)
 
@@ -76,7 +78,7 @@
 
 - The reviewer's preferences, such as the depth overlay's colours (`depth_colours`: `hues` by default, or `ramp`), belong to the account: the catalogue's `preferences` table holds one row per preference set, and every browser reads the same value through `GET` and `PUT /api/preferences`. The names, values and defaults are in `image_roll.catalogue.preferences`, never in the schema, so a new one needs no migration. A change is all or none, and a name or value not taken is `422 preference_invalid`. The theme stays per browser. Schema 8 is one-way. (0030)
 
-- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022, 0023, 0030
+- **In force:** 0007, 0011, 0013, 0016, 0017, 0020, 0022, 0023, 0030, 0056
 
 ## 6. Versions
 

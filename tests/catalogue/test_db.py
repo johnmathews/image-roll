@@ -426,7 +426,8 @@ def assert_rows_carried(
     """Every table and row from before is there after, value for value.
 
     A later migration may add tables, and columns at the end of a table. A
-    column it adds is null in every row that was carried across.
+    column it adds is null in every row that was carried across, but for
+    ``shots.viewed``, which is 1 for a kept shot and 0 for any other (0016).
     """
     assert set(before) <= set(after)
     for table, (columns, *rows_before) in before.items():
@@ -435,7 +436,11 @@ def assert_rows_carried(
         assert columns_after[:width] == columns, table
         assert len(rows_after) == len(rows_before), table
         assert [row[:width] for row in rows_after] == rows_before, table
-        assert all(value is None for row in rows_after for value in row[width:]), table
+        for row in rows_after:
+            added = dict(zip(columns_after[width:], row[width:], strict=True))
+            if table == "shots" and "viewed" in added:
+                assert added.pop("viewed") == int(row[columns.index("decision")] == "keep")
+            assert set(added.values()) <= {None}, table
 
 
 def test_migration_0003_keeps_every_row_and_lets_only_sidecars_share_a_checksum(

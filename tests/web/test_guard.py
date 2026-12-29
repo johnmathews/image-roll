@@ -184,6 +184,11 @@ def test_no_write_from_another_site_changes_anything(
         client.post(f"/api/rolls/{roll.name}/approve", json={"keep_all": True}, headers=headers),
         client.post(f"/api/rolls/{roll.name}/undo", json={}, headers=headers),
         client.post(f"/api/rolls/{roll.name}/redo", json={}, headers=headers),
+        client.post(
+            f"/api/rolls/{roll.name}/viewed",
+            json={"shot_ids": [shot], "viewed": True},
+            headers=headers,
+        ),
         client.put(f"/api/shots/{shot}/decision", json={"decision": "keep"}, headers=headers),
         client.put(
             f"/api/rolls/{roll.name}/decisions",
@@ -315,6 +320,7 @@ def test_the_api_has_the_writes_this_file_expects(reader: TestClient) -> None:
         ("POST", "/api/rolls/anything/finished-photos/retry"),
         ("POST", "/api/rolls/anything/redo"),
         ("POST", "/api/rolls/anything/undo"),
+        ("POST", "/api/rolls/anything/viewed"),
         ("POST", "/api/search/ask"),
         ("POST", "/api/session"),
         ("POST", "/api/shots/1/edit/auto-exposure"),
@@ -340,7 +346,7 @@ def test_every_write_takes_json_only(reader: TestClient, content_type: str | Non
 
     # A DELETE takes no body, and no page on another site can send one without a preflight.
     writes = [(method, path) for method, path in write_routes(reader) if method != "DELETE"]
-    assert len(writes) == 17
+    assert len(writes) == 18
     for method, path in writes:
         response = reader.request(method, path, headers=headers, content=b'{"keep_all": true}')
 

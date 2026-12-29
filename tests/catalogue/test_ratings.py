@@ -93,7 +93,11 @@ def test_keeping_an_undecided_shot_with_stars_is_one_change_logged_with_its_acti
         ratings={a.id: 3},
     )
 
-    assert changed == (DecisionChange(a.id, Decision.UNDECIDED, Decision.KEEP, None, 3),)
+    assert changed == (
+        DecisionChange(
+            a.id, Decision.UNDECIDED, Decision.KEEP, None, 3, old_viewed=False, new_viewed=True
+        ),
+    )
     now = catalogue.get_shot(a.id)
     assert (now.decision, now.rating) == (Decision.KEEP, 3)
     assert logged(catalogue, earlier) == [
@@ -110,6 +114,8 @@ def test_keeping_an_undecided_shot_with_stars_is_one_change_logged_with_its_acti
                 "new": "keep",
                 "old_rating": None,
                 "new_rating": 3,
+                "old_viewed": False,
+                "new_viewed": True,
             }
         ],
     }
@@ -126,7 +132,9 @@ def test_a_change_of_stars_alone_is_a_change_and_logs_no_decision(
         roll.id, [(a.id, Decision.KEEP)], actor="web", action="batch", ratings={a.id: 5}
     )
 
-    assert changed == (DecisionChange(a.id, Decision.KEEP, Decision.KEEP, 3, 5),)
+    assert changed == (
+        DecisionChange(a.id, Decision.KEEP, Decision.KEEP, 3, 5, old_viewed=True, new_viewed=True),
+    )
     assert catalogue.get_shot(a.id).rating == 5
     assert logged(catalogue, earlier) == [
         (RATING_CHANGED, a.id, "3", "5"),
@@ -161,7 +169,11 @@ def test_keep_without_stars_leaves_the_stars_as_they_are(
         roll.id, [(a.id, Decision.KEEP), (b.id, Decision.KEEP)], actor="web", action="batch"
     )
 
-    assert changed == (DecisionChange(b.id, Decision.UNDECIDED, Decision.KEEP, None, None),)
+    assert changed == (
+        DecisionChange(
+            b.id, Decision.UNDECIDED, Decision.KEEP, None, None, old_viewed=False, new_viewed=True
+        ),
+    )
     assert catalogue.get_shot(a.id).rating == 2
     assert catalogue.get_shot(b.id).rating is None
     assert len(snapshot(db_path)["events"]) == len(before["events"]) + 2
@@ -176,7 +188,11 @@ def test_keep_with_no_stars_clears_the_stars_and_keeps(catalogue: Catalogue, rol
         roll.id, [(a.id, Decision.KEEP)], actor="web", action="batch", ratings={a.id: None}
     )
 
-    assert changed == (DecisionChange(a.id, Decision.KEEP, Decision.KEEP, 3, None),)
+    assert changed == (
+        DecisionChange(
+            a.id, Decision.KEEP, Decision.KEEP, 3, None, old_viewed=True, new_viewed=True
+        ),
+    )
     now = catalogue.get_shot(a.id)
     assert (now.decision, now.rating) == (Decision.KEEP, None)
     assert logged(catalogue, earlier)[0] == (RATING_CHANGED, a.id, "3", None)
@@ -193,7 +209,11 @@ def test_clearing_a_keep_clears_its_stars_in_the_same_change(
         roll.id, [(a.id, Decision.UNDECIDED)], actor="web", action="batch"
     )
 
-    assert changed == (DecisionChange(a.id, Decision.KEEP, Decision.UNDECIDED, 3, None),)
+    assert changed == (
+        DecisionChange(
+            a.id, Decision.KEEP, Decision.UNDECIDED, 3, None, old_viewed=True, new_viewed=True
+        ),
+    )
     now = catalogue.get_shot(a.id)
     assert (now.decision, now.rating) == (Decision.UNDECIDED, None)
     assert logged(catalogue, earlier) == [
@@ -243,7 +263,11 @@ def test_an_old_reject_kept_with_stars_is_a_real_change(
         roll.id, [(a.id, Decision.KEEP)], actor="web", action="batch", ratings={a.id: 1}
     )
 
-    assert changed == (DecisionChange(a.id, Decision.REJECT, Decision.KEEP, None, 1),)
+    assert changed == (
+        DecisionChange(
+            a.id, Decision.REJECT, Decision.KEEP, None, 1, old_viewed=False, new_viewed=True
+        ),
+    )
     assert catalogue.get_shot(a.id).rating == 1
 
 

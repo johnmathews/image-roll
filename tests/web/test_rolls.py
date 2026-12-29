@@ -134,6 +134,7 @@ def test_rolls_lists_the_demo_roll_with_its_state_and_counts(
             "shots": len(DEMO_SHOTS),
             "kept": 0,
             "not_kept": len(DEMO_SHOTS),
+            "not_viewed": len(DEMO_SHOTS) - 9,
             "deleted": 0,
             "videos": videos,
         },
@@ -164,6 +165,7 @@ def test_rolls_come_newest_first_and_count_decisions(client: TestClient, dataset
         "shots": 3,
         "kept": 0,
         "not_kept": 3,
+        "not_viewed": 3,
         "deleted": 0,
         "videos": 0,
     }
@@ -333,6 +335,7 @@ def test_a_shot_carries_what_the_contact_sheet_draws(detail: Json, shared: Setti
             "shape",
             "decision",
             "rating",
+            "viewed",
             "edited_pictures",
             "edited",
             "outcome",
