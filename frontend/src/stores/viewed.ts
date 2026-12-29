@@ -27,6 +27,8 @@ export interface Marks {
   send: (roll?: string) => Promise<void>
   /** Sends everything at once, in requests that outlive the page. */
   sendNow: () => void
+  /** Settles as the page next hides: a decision that waits for marks has to leave before it does. */
+  hiding: () => Promise<void>
   /** Sends what an earlier try left, in about a second. */
   schedule: () => void
   /** A moment, for `savedSince`. */
@@ -48,6 +50,9 @@ export function useMarks(on: {
   let timer: ReturnType<typeof setTimeout> | undefined
   /** The requests that went out beside the queue as the page hid, for a page that shows again. */
   let beside: Promise<unknown> = Promise.resolve()
+  /** Settles as the page hides. */
+  let letGo: () => void = () => undefined
+  let hides = new Promise<void>((resolve) => (letGo = resolve))
 
   const of = <T>(all: Map<string, Map<number, T>>, roll: string): Map<number, T> => {
     const found = all.get(roll) ?? new Map<number, T>()
@@ -59,7 +64,7 @@ export function useMarks(on: {
     if (![...pending.values()].some((marks) => marks.size > 0)) return
     timer ??= setTimeout(() => {
       timer = undefined
-      on.inQueue(() => send())
+      on.inQueue(() => Promise.race([send(), hides]))
     }, MARKS_PAUSE_MS)
   }
 
@@ -122,6 +127,7 @@ export function useMarks(on: {
       for (const id of ids) pending.get(roll)?.delete(id)
     },
     send,
+    hiding: () => hides,
     sendNow() {
       beside = Promise.all([
         beside,
@@ -129,6 +135,8 @@ export function useMarks(on: {
           batches(roll).map(({ ids, viewed }) => post(roll, ids, viewed, { keepalive: true })),
         ),
       ])
+      letGo()
+      hides = new Promise<void>((resolve) => (letGo = resolve))
     },
     schedule,
     now: () => moment,

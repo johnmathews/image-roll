@@ -291,6 +291,28 @@ test('a page that is closed right after a key press still sends its marks', asyn
   await expect.poll(() => viewedOnServer(demo, first!.id)).toBe(true)
 })
 
+test('a page that is closed right after a keep still sends it, however slow the marks are', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  const [first, second] = readingOrder(await apiRoll(demo))
+  expect([first!.viewed, second!.decision]).toEqual([false, 'undecided'])
+  await openSheet(page, demo)
+  await expect(focusedShot(page)).toHaveAttribute('data-shot-id', String(first!.id))
+  // The first try hangs. What the page sends as it goes is let through.
+  await page.route('**/viewed', () => undefined, { times: 1 })
+  await page.keyboard.press('l')
+  await page.keyboard.press('p')
+  await expect(tile(page, second!.id)).toContainText('Kept')
+  await page.goto('about:blank')
+  await expect
+    .poll(async () => {
+      const shots = readingOrder(await apiRoll(demo))
+      return shots.find((shot) => shot.id === second!.id)?.decision
+    })
+    .toBe('keep')
+})
+
 test('a suggested photo has a blue border until it is left, and nothing moves when it goes', async ({
   page,
   freshDemo: demo,

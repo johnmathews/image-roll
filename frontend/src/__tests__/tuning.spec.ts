@@ -21,6 +21,7 @@ import {
   groupsWithAChoice,
   pickChanges,
   sameValues,
+  suggestedToKeep,
   summary,
   valuesOf,
 } from '@/lib/tuning'
@@ -477,6 +478,25 @@ describe('the weights rules', () => {
     expect(blurryCount({ groups: preview, not_scored: [] })).toBe(1)
     // The sheet's own shots are untouched.
     expect(sheet[0]!.shots[0]!.analysis?.suggestion).toBe('pick')
+  })
+
+  it('keeps the photos that the sliders on screen suggest, not the saved ones', () => {
+    const analysed = (id: number, suggestion: 'pick' | 'none', keep = false) =>
+      shot(id, {
+        decision: keep ? 'keep' : 'undecided',
+        analysis: { ...shot(id).analysis!, suggestion },
+      })
+    const shots = [analysed(1, 'pick'), analysed(2, 'none'), analysed(3, 'pick', true)]
+    const preview = {
+      groups: [
+        group(0, [analysed(2, 'pick'), analysed(1, 'none')]),
+        group(1, [analysed(3, 'pick')]),
+      ],
+      not_scored: [],
+    }
+    expect(suggestedToKeep(shots, null)).toEqual([1])
+    // 3 is kept on the sheet, whatever the preview's own copy says.
+    expect(suggestedToKeep(shots, preview)).toEqual([2])
   })
 
   it('words the panel’s message as a heading and a list', () => {

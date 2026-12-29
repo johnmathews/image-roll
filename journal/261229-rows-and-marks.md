@@ -9,7 +9,8 @@ The contact sheet got a photo size, a row for each group, a Kept only view and a
 5. **The key bar needed 16px more than its keys.** The empty live region for the G keys kept the gap before it. Measuring the bar against its card found it.
 6. **Keys are words off a Mac.** The key signs come from the system's font there, too pale to read. The arrows have the same source and stay (call 196).
 7. **A photo alone in its group is not "Suggested".** There is nothing to choose from. The lines about a suggestion that moves leave such groups out too.
-8. **A roll of 920 photos in 288 groups stays quick.** The table gives the median of a made-up roll at 1920x1080 on the development Mac.
+8. **The review found two faults that the tests had missed.** "Keep suggested photos" read the saved suggestions while the sheet drew those of the sliders, so it kept other photos than the blue ones. And a decision waits for the marks before it, so a page that closed within that moment lost a keep that already showed. The page hiding now lets it go, with `keepalive`.
+9. **A roll of 920 photos in 288 groups stays quick.** The table gives the median of a made-up roll at 1920x1080 on the development Mac.
 
 | Action | Before | After |
 | --- | --- | --- |

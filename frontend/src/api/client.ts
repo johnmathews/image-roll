@@ -100,6 +100,12 @@ export const ENDPOINTS = [
 type Method = (typeof ENDPOINTS)[number]['method']
 
 /**
+ * The most shots of a decision that is sent to outlive its page: the browser takes 64 KB for all such
+ * requests together.
+ */
+const MOST_TO_OUTLIVE = 2000
+
+/**
  * How long a request may take, in milliseconds, before it is given up. An approval copies the
  * roll's files to the outbox before it answers, so it gets the longest. A login is a write like
  * any other: the server answers a login it holds back at once, with the wait (docs/api.md §1.2).
@@ -704,11 +710,20 @@ export function createClient(
             'PUT',
             `/api/shots/${only}/decision`,
             rated ? { decision, rating: options.rating ?? null } : { decision },
+            TIMEOUTS_MS.write,
+            undefined,
+            undefined,
+            true,
           )
-        : request<DecisionResult>('PUT', `${roll(name)}/decisions`, {
-            decision,
-            shot_ids: [...shotIds],
-          })
+        : request<DecisionResult>(
+            'PUT',
+            `${roll(name)}/decisions`,
+            { decision, shot_ids: [...shotIds] },
+            TIMEOUTS_MS.write,
+            undefined,
+            undefined,
+            shotIds.length <= MOST_TO_OUTLIVE,
+          )
     },
     // A decision waits for this answer, so it gets a read's time and not a write's.
     setViewed: (name, shotIds, viewed, options) =>

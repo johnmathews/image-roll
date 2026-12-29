@@ -99,6 +99,19 @@ describe('the API client', () => {
     ])
   })
 
+  it('lets a decision on one shot outlive the page', async () => {
+    const fetcher = vi.fn<Fetcher>(async () => answer(200, { counts: {} }))
+    const api = createClient(fetcher)
+    await api.setDecision('r', [3], 'keep')
+    await api.setDecision('r', [3], 'keep', { rating: 4 })
+    await api.setDecision('r', [3, 4], 'keep')
+    expect(fetcher.mock.calls.map((call) => call[1]?.keepalive ?? false)).toEqual([
+      true,
+      true,
+      true,
+    ])
+  })
+
   it('sends marks to the roll’s route, and lets them outlive the page when asked to', async () => {
     const fetcher = vi.fn<Fetcher>(async () => answer(200, { counts: {} }))
     const api = createClient(fetcher)

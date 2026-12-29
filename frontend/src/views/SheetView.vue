@@ -163,13 +163,9 @@ watch(
 onBeforeUnmount(() => tuning.setRoll(null))
 
 /** The preview of the roll on screen, while the panel shows it. */
-const previewed = computed(() => {
-  const preview = tuning.preview
-  if (!weightsShown.value || preview === null || preview.roll !== props.name) return null
-  return preview.result.groups
-    ? { groups: preview.result.groups, not_scored: preview.result.not_scored ?? [] }
-    : null
-})
+const previewed = computed(() =>
+  weightsShown.value && tuning.roll === props.name ? tuning.previewed : null,
+)
 const pickMoves = computed(() =>
   previewed.value ? pickChanges(sheet.groups, previewed.value.groups) : [],
 )

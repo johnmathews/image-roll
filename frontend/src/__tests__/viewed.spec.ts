@@ -373,6 +373,30 @@ describe('how the marks reach the server', () => {
     await settle()
     expect(server.log).toEqual(['viewed 3 true'])
   })
+  it('lets a decision that waits for marks go when the page hides', async () => {
+    await open()
+    server.gate = (what) =>
+      what.startsWith('viewed') ? new Promise(() => undefined) : Promise.resolve()
+    sheet.move(1) // off 3
+    sheet.decideAndMove('keep') // 4, behind the mark of 3
+    await flushPromises()
+    expect(server.log).toEqual(['viewed 3 true'])
+    sheet.sendMarksNow()
+    await flushPromises()
+    expect(server.log).toContain('keep 4')
+    expect(server.decision(4)).toBe('keep')
+  })
+  it('lets a decision go past marks that were on their way before it', async () => {
+    await open()
+    server.gate = (what) =>
+      what.startsWith('viewed') ? new Promise(() => undefined) : Promise.resolve()
+    sheet.move(1)
+    await settle() // the second is over: the marks are away and get no answer
+    sheet.decideAndMove('keep')
+    sheet.sendMarksNow()
+    await flushPromises()
+    expect(server.decision(4)).toBe('keep')
+  })
   it('waits for what went out as the page hid, before the next request', async () => {
     await open()
     const holds: (() => void)[] = []
@@ -608,6 +632,23 @@ describe('Kept only', () => {
     expect(sheet.keptOnly).toBe(false)
     sheet.toggleKeptOnly()
     expect(sheet.keptOnly).toBe(false)
+  })
+  it('gives the keys no shot that it hides, after a keep that was not saved', async () => {
+    await kept()
+    sheet.focus(10)
+    server.refuse = (what) =>
+      what === 'keep 10' || what === 'read' ? new ApiError(500, 'operation_failed', 'no') : null
+    void sheet.decide('keep', [10])
+    sheet.toggleKeptOnly()
+    expect(sheet.focusedId).toBe(10)
+    await settle()
+    expect(order()).toEqual([4, 7, 11])
+    server.refuse = null
+    server.log.length = 0
+    sheet.decideAndMove('undecided')
+    await settle()
+    expect(server.log.filter((what) => what !== 'read')).not.toContain('viewed 10 true')
+    expect(order()).toContain(sheet.focusedId)
   })
   it('is not remembered for another roll', async () => {
     await kept()

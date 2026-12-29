@@ -132,6 +132,22 @@ export const analysisById = (
   )
 
 /**
+ * The photos "Keep suggested photos" keeps: those suggested on screen that are not kept yet, a photo
+ * alone in its group included. While sliders are tried that is the preview's word, as the blue
+ * borders are.
+ */
+export function suggestedToKeep(
+  shots: readonly Shot[],
+  previewed: Pick<RollDetail, 'groups' | 'not_scored'> | null,
+): number[] {
+  const now = previewed ? analysisById(previewed) : null
+  return shots
+    .filter((shot) => (now?.get(shot.id) ?? shot.analysis)?.suggestion === 'pick')
+    .filter((shot) => shot.decision !== 'keep')
+    .map((shot) => shot.id)
+}
+
+/**
  * The sheet's sections with the preview's rank, score, reasons and suggestion on each shot, and
  * a group's moved suggestion in its header. The shots keep their places, so the tags move and no
  * tile jumps while a slider moves. The shots are copies: a decision drawn on the sheet's own

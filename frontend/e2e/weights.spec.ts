@@ -144,6 +144,33 @@ test('moving sharpness moves the suggestions with no save; Save keeps them after
   expect(await picksOnSheet(page)).toEqual(tagged(expected, roll))
 })
 
+test('Keep suggested photos keeps the photos with the blue border, also before a save', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  const before = await apiRoll(demo)
+  const kept = (roll: ApiRoll): number[] =>
+    roll.groups
+      .flatMap((group) => group.shots)
+      .filter((shot) => shot.decision === 'keep')
+      .map((shot) => shot.id)
+  const already = new Set(kept(before))
+  const expected = [...(await previewPicks(demo, { sharpness: 0 })).values()].filter(
+    (id): id is number => id !== null,
+  )
+  await openPanel(page, demo)
+  await page.locator('#weight-sharpness').focus()
+  await page.keyboard.press('Home')
+  await expect(message(page)).toHaveText(/^Suggestions change in/)
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Keep suggested')
+  await expect(page.getByRole('dialog').getByRole('option')).toHaveText(['Keep suggested photos'])
+  await page.keyboard.press('Enter')
+  await expect
+    .poll(async () => new Set(kept(await apiRoll(demo))))
+    .toEqual(new Set([...already, ...expected]))
+})
+
 test('Reset to defaults sets the sliders and saves nothing', async ({ page, freshDemo: demo }) => {
   await openPanel(page, demo)
   const reset = page.locator('#weights-reset')

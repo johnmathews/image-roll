@@ -39,6 +39,7 @@ import * as copy from '@/lib/copy'
 import { type ShortcutId, goPlaces, shortcutGroups } from '@/lib/keymap'
 import { serverSays } from '@/lib/failures'
 import { starsOf } from '@/lib/shot'
+import { suggestedToKeep as photosToKeep } from '@/lib/tuning'
 import { lastRoll, logOut as endSession, typingKept } from '@/router'
 import { backToSheet } from '@/router/backToSheet'
 import { usePreferencesStore } from '@/stores/preferences'
@@ -94,11 +95,7 @@ const onRoll = computed(
 
 /** The photos the app suggests that are not kept yet, whatever the sheet shows. A suggested skip needs no command. */
 const suggestedToKeep = computed(() =>
-  onRoll.value
-    ? sheet.all
-        .filter((shot) => shot.analysis?.suggestion === 'pick' && shot.decision !== 'keep')
-        .map((shot) => shot.id)
-    : [],
+  onRoll.value ? photosToKeep(sheet.all, tuning.roll === sheet.name ? tuning.previewed : null) : [],
 )
 
 /** How the sheet shows, for the palette (docs/frontend.md §5.2): only on the sheet itself. */

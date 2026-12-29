@@ -372,9 +372,9 @@ export const useSheetStore = defineStore('sheet', () => {
   const canRedo = computed(
     () => reviewable.value && (serverRedoes.value > 0 || nextOf(movedBack.value) !== null),
   )
-  /** The shot the keys act on. None once Kept only has no photo left to show. */
+  /** The shot the keys act on. None while Kept only hides it, or has no photo left to show. */
   const focused = computed<Shot | null>(() =>
-    focusedId.value === null || (keptOnly.value && order.value.length === 0)
+    focusedId.value === null || (keptOnly.value && !shows(focusedId.value))
       ? null
       : (byId.value.get(focusedId.value) ?? null),
   )
@@ -945,6 +945,10 @@ export const useSheetStore = defineStore('sheet', () => {
     const before = all.value.slice(0, at + 1).filter((each) => shows(each.id))
     focusedId.value = (before.at(-1) ?? order.value[0])?.id ?? focusedId.value
   }
+  // A keep that was not saved, or another window, can take the shot in focus out of Kept only.
+  watch(order, () => {
+    if (keptOnly.value) focusShown()
+  })
   /** F: the kept shots alone, and all of them again. Off for use in the confirm step. */
   function toggleKeptOnly(): void {
     if (status.value !== 'ready' || approval.step !== 'idle') return
@@ -1032,10 +1036,12 @@ export const useSheetStore = defineStore('sheet', () => {
     if (rollName === null) return
     const targetIds = sets.ids
     const shown = show(text, true)
+    // Of the moment of the press: the page may hide while this waits for the writes before it.
+    const hiding = marks.hiding()
 
     await inTurn({ ...writeOf(rollName), sets }, async (_clean, made) => {
       try {
-        const missed = await sendMarksFirst(rollName, targetIds)
+        const missed = await sendMarksFirst(rollName, targetIds, hiding)
         const result =
           sets.rating !== undefined
             ? await api.setDecision(rollName, targetIds, sets.decision, { rating: sets.rating })
@@ -1500,12 +1506,16 @@ export const useSheetStore = defineStore('sheet', () => {
     } else moveAfter?.()
   }
 
-  /** Sends the marks that wait. Answers those of the shots that could not be sent. */
+  /**
+   * Sends the marks that wait, but holds nothing back once the page hides. Answers those of the
+   * shots that are not known to be saved.
+   */
   async function sendMarksFirst(
     rollName: string,
     ids: readonly number[],
+    hiding: Promise<void>,
   ): Promise<ReadonlyMap<number, boolean>> {
-    await marks.send(rollName)
+    await Promise.race([marks.send(rollName), hiding])
     return new Map(
       ids.flatMap((id) => {
         const viewed = marks.waiting(rollName, id)

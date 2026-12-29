@@ -150,6 +150,13 @@ export const useTuningStore = defineStore('tuning', () => {
     }
   }
 
+  /** The roll as the sliders on screen rank it, while the panel shows it. The sheet draws this. */
+  const previewed = computed(() => {
+    if (preview.value === null || preview.value.roll !== roll.value) return null
+    const { groups, not_scored: notScored } = preview.value.result
+    return groups ? { groups, not_scored: notScored ?? [] } : null
+  })
+
   /** The roll on screen while the panel shows, or null when it does not: no preview then. */
   function setRoll(name: string | null): void {
     if (name === roll.value) return
@@ -268,6 +275,7 @@ export const useTuningStore = defineStore('tuning', () => {
     draft,
     roll,
     preview,
+    previewed,
     previewing,
     previewError,
     saving,
