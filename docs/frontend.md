@@ -1,6 +1,6 @@
 # Front end
 
-**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §5 to §6, §18.2, §18.5 and §18.6 ([undo](../frontend/e2e/undo-redo.spec.ts), [large view](../frontend/e2e/large-view.spec.ts), [quick edits](../frontend/e2e/quick-edits.spec.ts)), 2026-12-26 for §17 and the rest of §18 ([drawing](../frontend/e2e/drawing.spec.ts), [Edit view](../frontend/e2e/edit.spec.ts)), §12.1, §12.2 and §11 ([finished photos](../frontend/e2e/finished-photos.spec.ts), [ready to edit](../frontend/e2e/ready-to-edit.spec.ts), [card band](../frontend/e2e/card-progress.spec.ts)), 2026-12-25 for the rest ([end-to-end tests](../frontend/e2e/)). **Supersedes:** none. **Covers:** `frontend/`.
+**Status:** active. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for §5, §6.4, §8 and §14 ([rows and marks](../frontend/e2e/how-it-shows.spec.ts)), 2026-12-28 for the rest of §6, §18.2, §18.5 and §18.6 ([undo](../frontend/e2e/undo-redo.spec.ts), [large view](../frontend/e2e/large-view.spec.ts)), 2026-12-26 for §11, §12.1, §12.2, §17 and the rest of §18 ([Edit view](../frontend/e2e/edit.spec.ts), [finished photos](../frontend/e2e/finished-photos.spec.ts)), 2026-12-25 for the rest ([end-to-end tests](../frontend/e2e/)). **Supersedes:** none. **Covers:** `frontend/`.
 
 > Purpose
 >

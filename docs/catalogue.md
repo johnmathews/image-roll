@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §8 and §16, 2026-12-27 for the rest ([tests](../tests/catalogue/), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for §2.2, §4, §5, §8 and §11.7, 2026-12-28 for §16, 2026-12-27 for the rest ([tests](../tests/catalogue/), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >

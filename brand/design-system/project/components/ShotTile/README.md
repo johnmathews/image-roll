@@ -25,7 +25,7 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 | Suggested, kept or rejected | The border goes, the photo's corners are `radius-xs` again, and the small `ink` tag stays, in full colour over the mark | Unchanged |
 | Alone in its group | No Suggested tag and no border, also when the server suggests it: with one photo there is nothing to choose. Suggested skip still shows | "1 of 1" |
 | Suggested skip | The Suggested skip tag | Unchanged: a suggestion is no state. The reasons say why |
-| Focused | A 4px `focus` ring at a 2px offset round the whole tile, `radius-md`: the keep ring's weight, so the current shot is the heaviest line on the sheet. Full colour on a rejected shot too | Unchanged |
+| Focused | A 4px `focus` ring at a 2px offset round the whole tile, `radius-md`: the keep ring's weight. It goes round the whole tile, words included, and the 5px `suggested` border stays inside the photo, so the current shot stands out. Full colour on a rejected shot too | Unchanged |
 | Not scored yet | Clean | No score and no rank. The third line says "Not scored yet" in `ink-secondary` |
 | No preview | An empty `canvas` box that says "No preview" in `caption` and `ink-secondary`, on a patch of `canvas`. Tags and marks as usual | No score and no rank. The third line says "Not scored" in `ink-secondary` |
 | Decision not saved | As the server has it: the mark of the state it still holds | The state the server holds, then the fourth line. It goes when the InlineError above the sheet is retried or dismissed |

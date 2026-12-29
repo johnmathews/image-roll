@@ -25,7 +25,7 @@ The direction is called Safelight: a darkroom under its amber lamp, with a conta
 - **Two reds, told apart by more than hue.** `reject` is a pinkish red and stands on a shot: a cross through its photo, the ✗ glyph and the word Rejected. `error-ink` is an orange red and stands on a message: the circled exclamation mark and a sentence that says what failed. A tile can hold both, in two lines: "Rejected", and under it "Keep wasn’t saved". Nobody has to know one red from the other to read it.
 - **Groups are bands of film.** Each group of shots sits on a `tile` band with a row of sprocket holes along both edges. Each shot carries the number of its place on the roll.
 - **Two typefaces.** IBM Plex Mono for what the camera or the pipeline named or counted. IBM Plex Sans for everything else.
-- **Square corners.** A photo has 1px corners and a control has 2px. Only the play disc on a video is round.
+- **Square corners.** A photo has 1px corners and a control has 2px. A suggested photo not viewed yet has 8px, as its border does. Only the play disc on a video is round.
 
 ## The layers
 

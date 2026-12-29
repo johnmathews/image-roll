@@ -19,7 +19,7 @@ All are secondary Buttons, 28px tall and `space-2` apart (mockup `261229-rows-an
 | Control | Does | Off for use |
 | --- | --- | --- |
 | "Photo size" in `caption`, then − and +, each 28px square | One step smaller or larger. Each is off at its last step. Named "Smaller photos" and "Larger photos" for a screen reader | Never. Absent on a phone, which keeps two columns |
-| "Kept only" with F | A toggle: the kept photos alone | Between the two presses of ApproveRoll |
+| "Kept only" with F | A toggle: the kept photos alone. The first press of ApproveRoll turns it off, so the whole roll shows before the second | Between the two presses of ApproveRoll |
 | "One group per row" with V | A toggle, on at the start: each group on a row of its own, or groups that share a row | While Kept only is on. Absent on a phone, where every group has a row of its own anyway |
 | "Suggestions" | Shows and hides the panel of sliders (WeightSlider), with `aria-expanded`. A Tooltip says what the sliders do and don't do | Absent on a roll that isn't analysed or is past review |
 

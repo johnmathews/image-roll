@@ -1,6 +1,6 @@
 # Review API
 
-**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §4.5.1, §4.7, §4.20, §4.24 to §4.26 and §5, 2026-12-26 for §4.11 and §4.21 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
+**Status:** active. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for §2, §4.2, §4.3, §4.6, §4.7, §4.14, §4.27 and §5, 2026-12-28 for §4.5.1, §4.20 and §4.24 to §4.26, 2026-12-26 for §4.11 and §4.21 to §4.23, 2026-12-19 for the rest ([tests](../tests/web/), against a demo roll and a fake documentation server). **Supersedes:** none. **Covers:** `src/image_roll/web/`, `src/image_roll/search/`, `src/image_roll/demo/`, `Dockerfile`.
 
 > Purpose
 >

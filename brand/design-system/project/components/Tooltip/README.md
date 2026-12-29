@@ -21,7 +21,7 @@ One or two sentences about a control, shown on hover and on keyboard focus.
 
 ## On a touch screen
 
-A touch screen has no hover, so the tooltip does not show: a tap does what the control does. **So a tooltip never holds something a person must know before the press.** On a phone "Suggestions" opens a panel whose sliders each say what they measure, and whose first message says "Your keeps stay as they are." A screen reader on a phone still reads the words, as the control's description.
+A touch screen has no hover, so the tooltip does not show: a tap does what the control does. **So a tooltip never holds something a person must know before the press.** On a phone "Suggestions" opens a panel whose sliders each say what they measure, and once one moves, the panel's message says "Your keeps stay as they are." A screen reader on a phone still reads the words, as the control's description.
 
 ## Never
 
