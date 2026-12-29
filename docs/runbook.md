@@ -1,6 +1,6 @@
 # Runbook
 
-**Status:** draft. **Last updated:** 2026-12-28. **Last verified:** 2026-12-13, §3 to §5 on a VM guest with an NFS dataset and a real card. §3.1 items 12 to 27 are installed there (2026-12-26), and the render queue and kept photos ahead of time ran. Item 27 has not run with a card yet, and item 28 is installed. Finished photos ran only as a trial against a test Immich. Not run there: the password in the catalogue (§3.1 item 6). `bring-back` (§7.4) ran there on 2026-12-27. §8 gives each check and its date. **Supersedes:** none. **Covers:** `deploy/`, but for the upgrade script and its units ([self-upgrade.md](self-upgrade.md)).
+**Status:** draft. **Last updated:** 2026-12-29. **Last verified:** 2026-12-13, §3 to §5 on a VM guest with an NFS dataset and a real card. §3.1 items 12 to 27 are installed there (2026-12-26), and the render queue and kept photos ahead of time ran. Item 27 has not run with a card yet, and item 28 is installed. Finished photos ran only as a trial against a test Immich. Not run there: the password in the catalogue (§3.1 item 6). `bring-back` (§7.4) ran there on 2026-12-27. §8 gives each check and its date. **Supersedes:** none. **Covers:** `deploy/`, but for the upgrade script and its units ([self-upgrade.md](self-upgrade.md)).
 
 > Purpose
 >
@@ -178,6 +178,7 @@ sudo uv pip install --python /opt/image-roll/bin/python /opt/image-roll-src
     2. Files retired before the upgrade stay as they are: whether Immich held them is not known. There is no new package or unit.
     3. To back out, stop the units, copy `catalogue-before-<release>.db` over the catalogue and install the previous release. The daily backup is no way back: a day later it has schema 14 too. What was recorded since the upgrade goes with it. If the sweep has deleted files since, the restored catalogue still lists them as set aside: [promote-upload.md](promote-upload.md) §15.3 says what the next sweep does then.
 29. **The release in which a photo can be turned** ([ADR-0053](adr/0053-a-turn-comes-before-the-rest-of-the-shape.md)) brings catalogue schema 15, and the server upgrades itself to it. The migration changes no table and no row, and is one-way: the previous release refuses schema 15. To back out, do as in item 28.3. The edits made since then are lost with it.
+30. **The release that marks which photos were viewed** ([ADR-0056](adr/0056-a-shot-is-viewed-or-not.md)) brings catalogue schema 16, and the server upgrades itself to it. The migration adds one column to `shots`, in which each kept shot counts as viewed. No decision changes. It is one-way: the previous release refuses schema 16. To back out, do as in item 28.3. The marks, decisions and edits made since then are lost with it.
 
 ### 3.2 Install darktable
 
