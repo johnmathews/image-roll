@@ -6,8 +6,9 @@
  * The sheet is one tab stop. The focused shot is the only one that takes Tab, and one watcher
  * here moves the browser's focus when the store's focus moves, so no tile watches anything.
  */
-import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 
+import { isLow } from '@/composables/sheetLayout'
 import { type Box, rowStep } from '@/lib/navigation'
 import type { Section } from '@/lib/sections'
 import type { ShotNote } from '@/stores/sheet'
@@ -112,6 +113,43 @@ onMounted(
       focusCurrent(first && Number(first.dataset.shotId) === props.focusedId ? 'stay' : 'center')
     }),
 )
+
+/**
+ * The focused shot also stays in view when the window changes, as at each step of the browser's zoom:
+ * the photos take other rows then, and in a low window another box scrolls. Not for a reader who had
+ * scrolled away from it, nor for a height alone, which a touch screen changes during a scroll. The
+ * browser's focus stays where it is.
+ */
+let inView = false
+let shape = ''
+const shapeNow = (): string => `${window.innerWidth} ${isLow()}`
+// It reports after a resize has been handled, so `inView` still says how it was before. jsdom has none.
+const eye =
+  typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((seen) => (inView = seen.at(-1)?.isIntersecting ?? false))
+    : null
+function onResize(): void {
+  const before = shape
+  shape = shapeNow()
+  if (shape !== before && inView) {
+    tile(props.focusedId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+}
+function watchCurrent(): void {
+  eye?.disconnect()
+  const current = tile(props.focusedId)
+  if (current) eye?.observe(current)
+}
+watch([() => props.focusedId, () => props.sections], watchCurrent, { flush: 'post' })
+onMounted(() => {
+  shape = shapeNow()
+  watchCurrent()
+  window.addEventListener('resize', onResize)
+})
+onBeforeUnmount(() => {
+  eye?.disconnect()
+  window.removeEventListener('resize', onResize)
+})
 
 defineExpose({ focusCurrent, moveRow })
 </script>

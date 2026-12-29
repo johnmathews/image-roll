@@ -316,6 +316,51 @@ for (const { width: across, height, called } of [
   })
 }
 
+/** How much of the focused photo is out of the window, above or below, in pixels. */
+async function outOfView(page: Page, height: number): Promise<number> {
+  const box = (await focusedShot(page).boundingBox())!
+  return Math.round(Math.max(0, -box.y, box.y + box.height - height))
+}
+
+test('the focused photo stays in view as the window gets low, step by step, and back', async ({
+  page,
+  demo,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openSheet(page, demo)
+  for (let row = 0; row < 6; row += 1) await page.keyboard.press('j', { delay: 20 })
+  const id = await focusedShot(page).getAttribute('data-shot-id')
+  // A browser's zoom steps: 125%, 150%, 200%, 100%.
+  for (const [width, height] of [
+    [1024, 640],
+    [853, 533],
+    [640, 400],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => outOfView(page, height), `${width} by ${height}`).toBeLessThan(2)
+    await expect(focusedShot(page)).toHaveAttribute('data-shot-id', id!)
+  }
+  // A reader who scrolled away from it stays where they are.
+  await page.mouse.move(800, 500)
+  await page.mouse.wheel(0, -20000)
+  await expect.poll(() => outOfView(page, 800)).toBeGreaterThan(300)
+  await page.setViewportSize({ width: 853, height: 533 })
+  await page.waitForTimeout(300)
+  expect(await outOfView(page, 533)).toBeGreaterThan(300)
+})
+
+test('in a low window Cancel goes back to the focused photo', async ({ page, demo }) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await openSheet(page, demo)
+  for (let row = 0; row < 4; row += 1) await page.keyboard.press('j', { delay: 20 })
+  await page.keyboard.press('Shift+A')
+  await expect(page.locator('.sheet-act button').first()).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect.poll(() => outOfView(page, 500)).toBeLessThan(2)
+  await expect(focusedShot(page)).toBeFocused()
+})
+
 test('in a low, wide window the suggestions stay beside the photos', async ({ page, demo }) => {
   await page.setViewportSize({ width: 1280, height: 500 })
   await openSheet(page, demo)

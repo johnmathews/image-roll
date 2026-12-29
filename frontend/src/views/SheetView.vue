@@ -37,7 +37,7 @@ import { useFinishedPhotos } from '@/composables/finishedPhotos'
 import { useEditShortcut } from '@/composables/openEdit'
 import { useQuickPictures } from '@/composables/quickPictures'
 import { useReadyToEdit } from '@/composables/readyToEdit'
-import { useSheetLayout } from '@/composables/sheetLayout'
+import { isLow, useSheetLayout } from '@/composables/sheetLayout'
 import {
   approveByKey,
   onControl,
@@ -330,6 +330,19 @@ watch(
       void nextTick(() => grid.value?.focusCurrent())
     }
   },
+)
+
+// In a low window Approve roll scrolls with the photos. Its button takes the focus after Cancel, and
+// that would leave the reader at the top, away from the photo that the keys act on. After ApproveRoll's
+// own watcher, hence `post`.
+watch(
+  () => sheet.approval.step,
+  (step, before) => {
+    if (step === 'idle' && before !== 'approving' && isLow()) {
+      void nextTick(() => grid.value?.focusCurrent())
+    }
+  },
+  { flush: 'post' },
 )
 
 // When the approval ends, its buttons are gone. Focus goes back to the shot.

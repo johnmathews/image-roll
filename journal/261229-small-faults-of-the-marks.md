@@ -10,3 +10,4 @@ Step S18 of issue 116: small faults that the review of [the rows and marks](2612
 6. **An argument that did nothing had no test.** The shot view told its tag that the photo had failed to load, in a branch that is not drawn then. It is gone.
 7. **A low window.** At 200% zoom the header and the key bar left 53px for the photos. John picked B of the mockup `261229-low-window`: the header scrolls away with the photos and the key bar goes, under 560px of height.
 8. **L on the last photo.** It stayed Not viewed after a walk through the whole roll. John said yes to a cross there. A key that is held down still gives none.
+9. **The sheet lost its place when the browser zoomed.** Each zoom step gives the photos other rows, and under 560px another box scrolls. The second review found the focused photo 2,900px down, where P still kept it. The sheet now brings it back into view, unless the reader had scrolled away from it.

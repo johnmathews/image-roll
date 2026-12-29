@@ -42,7 +42,7 @@ The header goes by the room it has, not by the window: with the roll list beside
 
 ## In a low window
 
-In a window lower than 560px the header scrolls away with the photos, as it does on a phone, and the ShortcutBar is absent (mockup `261229-low-window`, B). At 200% zoom a window of 1280 by 800px is 400px high. The header and the bar left 53px for the photos there, and one photo takes 236px. The first press of ApproveRoll by its key brings its buttons back into view.
+In a window lower than 560px the header scrolls away with the photos, as it does on a phone, and the ShortcutBar is absent (mockup `261229-low-window`, B). At 200% zoom a window of 1280 by 800px is 400px high. The header and the bar left 53px for the photos there, and one photo takes 236px. The first press of ApproveRoll by its key brings its buttons back into view, and Cancel goes back to the focused photo.
 
 ## Ready to edit
 
