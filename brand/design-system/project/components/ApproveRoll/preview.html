@@ -1,4 +1,4 @@
-<!-- @dsCard group="Sheet" height=4000 subtitle="Two presses, no dialog: what it will do, then what it did" -->
+<!-- @dsCard group="Sheet" height=4720 subtitle="Two presses, and what each one does" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,38 +20,8 @@
   .btn-secondary { border-color: var(--control-border); }
   .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
-  .head-title { display: grid; min-width: 0; margin-right: auto; }
-  .crumb { color: var(--ink-secondary); }
-  .head-name { overflow-wrap: anywhere; }
-  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
-  .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
-  .counts b { color: var(--ink); }
-  .counts .is-kept .glyph { color: var(--keep); }
-  .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
-  .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
-  /* The second step of Approve roll: two buttons in the button's place, and the line in ink. */
-  .head-confirm { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .head-note.is-confirm { color: var(--ink); }
-  .head-result code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
-  .btn[aria-pressed="true"] { background: var(--tile); }
-  /* Two or more facts (foundations.md, Lists): a heading, one fact per item, then what to do.
-     Under the button the block sits at the right on a desktop, and its text starts at the left. */
-  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
-  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
-  .m-items li { position: relative; padding-left: var(--space-4); }
-  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
-  .m-todo { margin-top: var(--space-0-5); }
-  .head-note { display: flex; justify-content: flex-end; }
-  .head-result { display: block; }
   /* Above the grid while the discarded shots show alone. */
   .showing { padding: var(--space-3) var(--space-5) var(--space-4); color: var(--ink-secondary); border-top: 1px solid var(--line); }
-  @media (max-width: 639px) {
-    .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
-    .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
-    .head-note { order: 4; text-align: left; justify-content: flex-start; }
-    .head-result { order: 4; }
-  }
   .msg { display: grid; gap: var(--space-2); align-content: start; justify-items: start; padding: var(--space-3) var(--space-4) var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); }
   .msg p { max-width: 60ch; }
   .msg-error { display: flex; align-items: flex-start; gap: var(--space-1-5); color: var(--error-ink); }
@@ -65,6 +35,59 @@
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
   .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
   .boxed { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  /* The sheet's header, laid out by the room it has: the roll's own width, not the window's. */
+  .main, .boxed { container-type: inline-size; }
+  .head { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { grid-column: 1; display: grid; min-width: 0; }
+  .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .counts-room { grid-column: 2 / -1; min-width: 0; }
+  .counts { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); color: var(--ink-secondary); }
+  .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .counts b { color: var(--ink); }
+  .counts .is-ready { align-items: baseline; white-space: normal; }
+  .counts .is-kept .glyph { color: var(--keep); }
+  .counts .is-rejected .glyph { color: var(--reject); }
+  .free-line { display: none; }
+  .head-tools { grid-column: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; align-self: start; gap: var(--space-2); min-width: 0; }
+  .size { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-2); }
+  .size .caption { margin-right: var(--space-0-5); color: var(--ink-secondary); }
+  .size .btn { width: 28px; padding: 0; }
+  .head-tools .btn[aria-pressed="true"] { background: var(--tile); border-color: var(--ink); }
+  .head-act { grid-column: 3; justify-self: end; align-self: start; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+  .head-note { grid-column: 1 / -1; justify-self: end; color: var(--ink-secondary); }
+  .head-note.is-confirm { color: var(--ink); }
+  .head-result { grid-column: 1 / -1; }
+  .head-result code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  /* Two or more facts (foundations.md, Lists): a heading, one fact per item, then what to do. */
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .m-todo { margin-top: var(--space-0-5); }
+  @container (min-width: 960px) {
+    .head { grid-template-columns: minmax(0, auto) minmax(0, 1fr) fit-content(400px); }
+    .counts-room { grid-column: 2; }
+    .head-act { grid-row: 1; }
+    .head-tools { grid-row: 2; }
+    .head-note { grid-column: 3; grid-row: 2; }
+  }
+  @media (max-width: 639px) {
+    .head { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); padding: var(--space-3); }
+    .counts-room, .head-tools { grid-column: 1 / -1; }
+    /* Buttons take presses over 44px here, so their rows keep apart. */
+    .head-tools, .head-act { row-gap: var(--space-4); }
+    .counts { gap: var(--space-0-5) var(--space-3); }
+    /* While the roll is in review the ready count has the last line. With no count an unseen line of the same type keeps its room. */
+    .counts .is-ready { order: 1; width: 100%; }
+    .free-line { display: block; visibility: hidden; margin-top: var(--space-0-5); }
+    .head-act { grid-column: 2; grid-row: 1; }
+    .head-act.is-asking { grid-column: 1 / -1; grid-row: auto; justify-self: start; justify-content: flex-start; margin-top: var(--space-2); }
+    .head-note { justify-self: start; }
+    /* Two columns are all a phone has room for, and every group has its own row there. */
+    .size, .head .for-wide, .head kbd { display: none; }
+  }
   .boxed .head { border-bottom: 0; }
 </style>
 </head>
@@ -73,201 +96,251 @@
 <div class="eg-block"><p class="eg caption">1. Before: the line under the button says what the press does, and what is deleted</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<button class="btn btn-primary label" type="button">Approve roll</button>
-<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button><button class="btn btn-secondary label" type="button" aria-expanded="false">Suggestions</button></div>
+<div class="head-act"><button class="btn btn-primary label" type="button">Approve roll</button></div>
+<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept photos go to Immich and the library.</li><li>31 other photos are deleted 14 days after the upload finishes.</li><li>9 of those you haven’t viewed.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">2. First press: nothing is sent. The second step takes the button’s place, with focus on Cancel</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 17 shots</button><button class="btn btn-secondary label" type="button">Show discarded</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
-<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
+<div class="head-act is-asking"><button class="btn btn-primary label" type="button">Approve 17 shots</button><button class="btn btn-secondary label" type="button">Show discarded</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept photos go to Immich and the library.</li><li>31 other photos are deleted 14 days after the upload finishes.</li><li>9 of those you haven’t viewed.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">3. Show discarded: the sheet shows the discarded shots alone, and a line above the grid says so</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 17 shots</button><button class="btn btn-secondary label" type="button" aria-pressed="true">Show all shots</button><button class="btn btn-secondary label" type="button">Cancel</button></div>
-<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
+<div class="head-act is-asking"><button class="btn btn-primary label" type="button">Approve 17 shots</button><button class="btn btn-secondary label" type="button" aria-pressed="true">Show all shots</button><button class="btn btn-secondary label" type="button">Cancel</button></div>
+<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept photos go to Immich and the library.</li><li>31 other photos are deleted 14 days after the upload finishes.</li><li>9 of those you haven’t viewed.</li></ul></div></div>
 </header><p class="showing caption" role="status">Showing the 31 discarded shots. To change a decision, cancel first.</p></div>
 </div>
 <div class="eg-block"><p class="eg caption">4. Second press: the label says what is happening</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<button class="btn btn-primary label" type="button" aria-busy="true">Approving…</button>
-<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
+<div class="head-act"><button class="btn btn-primary label" type="button" aria-busy="true">Approving…</button></div>
+<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept photos go to Immich and the library.</li><li>31 other photos are deleted 14 days after the upload finishes.</li><li>9 of those you haven’t viewed.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">5. Approved: the result takes the button’s place</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>rejected</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">31</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
 <div class="head-result" role="status"><div class="m body"><p class="label">Approved.</p><ul class="m-items"><li>17 shots are queued for upload to Immich.</li><li>31 shots are rejected.</li><li>Rejected shots are deleted 14 days after the upload finishes.</li><li>Decisions on this roll can no longer change.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">6. Uploaded, not closed yet</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>rejected</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">31</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
 <div class="head-result"><div class="m body"><p class="label">Uploaded.</p><ul class="m-items"><li>17 shots are in Immich.</li><li>The roll isn’t closed yet.</li><li>31 shots are rejected.</li><li>Rejected shots are deleted 14 days after the roll is closed.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">7. Closed: the folder, the files, the day, and how to rescue one</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>rejected</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">31</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
 <div class="head-result"><div class="m body"><p class="label">Closed.</p><ul class="m-items"><li>17 shots are in Immich.</li><li>31 shots are rejected.</li><li>Their 52 files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 26 Dec.</li></ul><p class="m-todo">To rescue one, copy it out of that folder before then.</p></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">Off: a change wasn’t saved. The line says why, in full colour</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<button class="btn btn-primary label" type="button" disabled>Approve roll</button>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button><button class="btn btn-secondary label" type="button" aria-expanded="false">Suggestions</button></div>
+<div class="head-act"><button class="btn btn-primary label" type="button" disabled>Approve roll</button></div>
 <p class="head-note is-confirm caption">Approve roll is off: 1 change wasn’t saved. Retry it, or dismiss its message, first.</p>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">No shot kept: the first press</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">0</b>kept</li>
-<li><b class="title-3">48</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">39</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve and upload nothing</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
-<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>Nothing goes to Immich.</li><li>All 48 shots are discarded.</li><li>They are deleted 14 days after the roll is closed.</li></ul></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
+<div class="head-act is-asking"><button class="btn btn-primary label" type="button">Approve and upload nothing</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>Nothing goes to Immich.</li><li>All 48 photos are deleted 14 days after the roll is closed.</li><li>9 of those you haven’t viewed.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">No shot kept: the server asks once more</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">0</b>kept</li>
-<li><b class="title-3">48</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">39</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve and keep nothing</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
-<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">No shot on this roll is kept.</p><ul class="m-items"><li>Nothing goes to Immich.</li><li>All 48 shots are deleted 14 days after the roll is closed.</li></ul><p class="m-todo">Press again to approve.</p></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
+<div class="head-act is-asking"><button class="btn btn-primary label" type="button">Approve and keep nothing</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">No photo on this roll is kept.</p><ul class="m-items"><li>Nothing goes to Immich.</li><li>All 48 photos are deleted 14 days after the roll is closed.</li><li>9 of those you haven’t viewed.</li></ul><p class="m-todo">Press again to approve.</p></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">No shot kept: approved</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">0</b>kept</li>
-<li><b class="title-3">48</b>rejected</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">48</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
 <div class="head-result" role="status"><div class="m body"><p class="label">Approved.</p><ul class="m-items"><li>Nothing goes to Immich.</li><li>All 48 shots are rejected.</li><li>Rejected shots are deleted 14 days after the roll is closed.</li><li>Decisions on this roll can no longer change.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">No shot kept: closed</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">0</b>kept</li>
-<li><b class="title-3">48</b>rejected</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">48</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
 <div class="head-result"><div class="m body"><p class="label">Closed.</p><ul class="m-items"><li>Nothing was uploaded.</li><li>All 48 shots are rejected.</li><li>Their 80 files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 26 Dec.</li></ul><p class="m-todo">To rescue one, copy it out of that folder before then.</p></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">Kept shots with edits: what becomes of them</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<button class="btn btn-primary label" type="button">Approve roll</button>
-<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>4 of them are edited. Each gets a finished photo on top of its originals.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button><button class="btn btn-secondary label" type="button" aria-expanded="false">Suggestions</button></div>
+<div class="head-act"><button class="btn btn-primary label" type="button">Approve roll</button></div>
+<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept photos go to Immich and the library.</li><li>4 of them are edited. Each gets a finished photo on top of its originals.</li><li>31 other photos are deleted 14 days after the upload finishes.</li><li>9 of those you haven’t viewed.</li></ul></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">One of them can’t be finished: Approve stays on, and the line says what to do</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<div class="head-confirm"><button class="btn btn-primary label" type="button">Approve 17 shots</button><button class="btn btn-secondary label" type="button">Show discarded</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
-<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>3 of them are edited. Each gets a finished photo on top of its originals.</li><li>DSCF4127 goes without its edits: its preset, Warm evening, is gone.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul><p class="m-todo">To give DSCF4127 another preset, cancel and open Edit.</p></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false" disabled>Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
+<div class="head-act is-asking"><button class="btn btn-primary label" type="button">Approve 17 shots</button><button class="btn btn-secondary label" type="button">Show discarded</button><button class="btn btn-secondary label is-focus" type="button">Cancel</button></div>
+<div class="head-note is-confirm caption"><div class="m"><p class="caption-strong">This can’t be undone.</p><ul class="m-items"><li>17 kept photos go to Immich and the library.</li><li>3 of them are edited. Each gets a finished photo on top of its originals.</li><li>DSCF4127 goes without its edits: its preset, Warm evening, is gone.</li><li>31 other photos are deleted 14 days after the upload finishes.</li><li>9 of those you haven’t viewed.</li></ul><p class="m-todo">To give DSCF4127 another preset, cancel and open Edit.</p></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">Finished photos being made: one more item, which changes in place</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>rejected</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">31</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
 <div class="head-result"><div class="m body"><p class="label">Closed.</p><ul class="m-items"><li>17 shots are in Immich.</li><li>3 of 4 finished photos are in Immich. The last one is being made.</li><li>31 shots are rejected.</li><li>Their 52 files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 26 Dec.</li></ul><p class="m-todo">To rescue one, copy it out of that folder before then.</p></div></div>
 </header></div>
 </div>
 <div class="eg-block"><p class="eg caption">Finished photos in the quiet hours</p>
 <div class="boxed"><header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>rejected</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">31</b>rejected</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button></div>
 <div class="head-result"><div class="m body"><p class="label">Closed.</p><ul class="m-items"><li>17 shots are in Immich.</li><li>1 of 4 finished photos is in Immich. The other 3 wait until 09:00, while the server’s disks sleep.</li><li>31 shots are rejected.</li><li>Their 52 files are in <code>_rejected/2026-12-11_x100vi_01/</code> on the server.</li><li>They are deleted on 26 Dec.</li></ul><p class="m-todo">To rescue one, copy it out of that folder before then.</p></div></div>
 </header></div>
 </div>

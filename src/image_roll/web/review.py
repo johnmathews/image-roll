@@ -6,10 +6,10 @@ back a whole action. This module provides them without any SQL of its own:
 * An action is one call to ``Catalogue.set_decisions``, which changes the shots
   and records one ``decision_action`` event for the roll in one transaction.
   The event's detail holds an id and each change as ``shot_id``, ``old``,
-  ``new``, ``old_rating`` and ``new_rating``.
+  ``new``, ``old_rating``, ``new_rating``, ``old_viewed`` and ``new_viewed``.
 * An undo finds the newest ``decision_action`` that no ``decision_undone``
   event names and, again in one transaction, sets each shot back to ``old``
-  with its ``old_rating`` and records ``decision_undone``.
+  with its ``old_rating`` and ``old_viewed`` and records ``decision_undone``.
 
 A save or a removal of a photo's edit is an action too, recorded as ``edit_action`` with
 the shot and the two documents, ``old`` and ``new``, and taken back as ``edit_undone``.
@@ -18,6 +18,9 @@ Decisions and edits are one series, so an undo takes back the newest of either.
 A redo makes the action it brings back again, as a new action whose event names the undone one
 in ``redoes`` (ADR-0055). So an undo of it needs nothing of its own. A new action that is no
 redo ends what a redo can bring back.
+
+That a shot was viewed because the reviewer only moved on from it (ADR-0056) is no action:
+``Catalogue.set_viewed`` logs it, and nothing here reads that event.
 
 A decision or an edit is therefore never saved without the record that undo reads. The
 store logs its own ``decision_changed`` event for every real change, so the
@@ -57,17 +60,27 @@ EDIT_UNDONE = "edit_undone"
 
 @dataclass(frozen=True, slots=True)
 class Change:
-    """One shot's decision and stars before and after."""
+    """One shot's decision, stars and whether it was viewed, before and after."""
 
     shot_id: int
     old: Decision
     new: Decision
-    old_rating: int | None = None
-    new_rating: int | None = None
+    old_rating: int | None
+    new_rating: int | None
+    old_viewed: bool
+    new_viewed: bool
 
     @classmethod
     def made(cls, change: DecisionChange) -> Change:
-        return cls(change.shot_id, change.old, change.new, change.old_rating, change.new_rating)
+        return cls(
+            change.shot_id,
+            change.old,
+            change.new,
+            change.old_rating,
+            change.new_rating,
+            change.old_viewed,
+            change.new_viewed,
+        )
 
     def as_json(self) -> dict[str, Any]:
         # A ``reject`` an earlier release stored reads as undecided (ADR-0013).
@@ -77,6 +90,8 @@ class Change:
             "to": self.new.shown.value,
             "from_rating": self.old_rating,
             "to_rating": self.new_rating,
+            "from_viewed": self.old_viewed,
+            "to_viewed": self.new_viewed,
         }
 
 
@@ -177,12 +192,13 @@ class Stepped:
 def undo(catalogue: Catalogue, roll: Roll) -> Stepped:
     """Take back the roll's newest action that has not been undone, a decision or an edit.
 
-    A decision action goes back from each shot's decision and stars now to the
-    ones it had before the action. An action recorded by a
+    A decision action goes back from each shot's decision, stars and mark as viewed
+    now to the ones it had before the action. An action recorded by a
     release before ADR-0013 can name ``reject`` as the decision to go back to: the
     shot goes back to undecided, which is what that value now reads as. An action
     recorded before stars (ADR-0022) has no ``old_rating``: a shot it sets back to
-    keep gets none, which is what every shot had then. Raises :class:`ApiError`
+    keep gets none, which is what every shot had then. One recorded before ADR-0056 has no
+    ``old_viewed``, and the undo leaves the mark as it is. Raises :class:`ApiError`
     when the roll is past review or has nothing left to undo.
     """
     _require_review(roll, "undo")
@@ -214,7 +230,8 @@ def undo(catalogue: Catalogue, roll: Roll) -> Stepped:
 def redo(catalogue: Catalogue, roll: Roll) -> Stepped:
     """Bring back the action that was undone last, as a new action.
 
-    Each shot gets the decision and stars, or the edit, that the undone action had given it.
+    Each shot gets the decision and stars, or the edit, that the undone action had given it. A
+    decision marks it viewed again, and the new action records what it was just before.
     Raises :class:`ApiError` when the roll is past review, or has nothing to bring back: nothing
     was undone, or something else was done since.
     """
@@ -278,6 +295,10 @@ def _put_decisions(
             change["shot_id"]: change.get(f"{side}_rating")
             for change in changes
             if Decision(change[side]).shown is Decision.KEEP
+        },
+        viewed={
+            change["shot_id"]: change.get("old_viewed") if side == "old" else True
+            for change in changes
         },
     )
     return tuple(Change.made(change) for change in made)

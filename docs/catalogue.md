@@ -1,6 +1,6 @@
 # Catalogue
 
-**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 for §8 and §16, 2026-12-27 for the rest ([tests](../tests/catalogue/), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
+**Status:** active. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for §2.2, §4, §5, §8 and §11.7, 2026-12-28 for §16, 2026-12-27 for the rest ([tests](../tests/catalogue/), [removal tests](../tests/catalogue/test_remove_roll.py), [bring-back tests](../tests/retention/test_bring_back.py), [upload record tests](../tests/catalogue/test_not_in_immich.py), [password tests](../tests/catalogue/test_account.py), [rating tests](../tests/catalogue/test_ratings.py), [edit tests](../tests/catalogue/test_edit.py), [finished photo tests](../tests/catalogue/test_finished.py)). **Supersedes:** none. **Covers:** `src/image_roll/catalogue/`.
 
 > Purpose
 >
@@ -51,6 +51,7 @@ One row per capture. A decision applies to the whole shot.
 | `decision` | `undecided` or `keep`. The column also allows `reject`, which only a release before [ADR-0013](adr/0013-keep-or-nothing.md) wrote (§4, item 8) |
 | `capture_time`, `make`, `model` | taken from the shot's primary file, each may be null |
 | `rating` | 1 to 5 stars, or null. Only a shot whose `decision` is `keep` may hold one: a `CHECK` refuses any other row (§4, item 9, [ADR-0022](adr/0022-star-ratings-ride-on-keep.md)) |
+| `viewed` | 1 when the reviewer moved on from the shot or decided on it, else 0, the default (§4, item 10, [ADR-0056](adr/0056-a-shot-is-viewed-or-not.md)) |
 
 ### 2.3 `files`
 
@@ -127,13 +128,14 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 
 ## 4. Decisions and roll states
 
-1. `Catalogue.set_decision` changes a shot's decision while its roll is `ingested` or `analysed` (`REVIEWABLE_ROLL_STATES`). On any other roll it raises `RollNotReviewableError`, whatever the value. Clearing a keep clears the shot's stars too (item 9).
-2. `Catalogue.set_decisions(roll_id, decisions, actor=..., action=..., ratings=...)` sets the decisions and stars of several shots of one roll and logs one event named `action` for the roll, all in one transaction. `decisions` is a sequence of `(shot_id, decision)` pairs. `ratings` maps a shot id to its new stars, 1 to 5, or to `None` to clear them. A shot it leaves out keeps its stars while it stays kept. The review API uses it for a batch, for one shot's keep and stars, and for an undo, so a decision and the record that undo reads exist together or not at all.
-   1. Each real change writes its own events: `decision_changed` when the decision moves, as `set_decision` does, and `rating_changed` when the stars do. The `action` event follows them. Its detail is the caller's `detail` plus `changes`: one `{"shot_id", "old", "new", "old_rating", "new_rating"}` entry per real change, in the order given. An entry an earlier release wrote has no rating keys: no shot had stars then.
-   2. It returns the real changes as `DecisionChange` values, which carry the old and new rating. A shot that already has the decision and the stars is not a change. A change of stars alone is one.
+1. `Catalogue.set_decision` changes a shot's decision while its roll is `ingested` or `analysed` (`REVIEWABLE_ROLL_STATES`). On any other roll it raises `RollNotReviewableError`, whatever the value. Clearing a keep clears the shot's stars too (item 9), and a change of the decision marks the shot viewed (item 10).
+2. `Catalogue.set_decisions(roll_id, decisions, actor=..., action=..., ratings=..., viewed=...)` sets the decisions and stars of several shots of one roll and logs one event named `action` for the roll, all in one transaction. `decisions` is a sequence of `(shot_id, decision)` pairs. `ratings` maps a shot id to its new stars, 1 to 5, or to `None` to clear them. A shot it leaves out keeps its stars while it stays kept. The review API uses it for a batch, for one shot's keep and stars, and for an undo, so a decision and the record that undo reads exist together or not at all.
+   1. Each real change writes its own events: `decision_changed` when the decision moves, as `set_decision` does, and `rating_changed` when the stars do. The `action` event follows them. Its detail is the caller's `detail` plus `changes`: one `{"shot_id", "old", "new", "old_rating", "new_rating", "old_viewed", "new_viewed"}` entry per real change, in the order given. The last two are true or false. An entry from before stars has no rating keys, and one from before migration 0016 has no viewed keys.
+   2. It returns the real changes as `DecisionChange` values, which carry the old and new rating and whether the shot was and is viewed. A shot that already has the decision and the stars is not a change, and is not marked viewed. A change of stars alone is one.
    3. When no decision changes, it logs nothing. `always_record=True` logs the `action` event even then, with an empty `changes` list: an undo uses it to close an action whose shots are already back.
    4. Any failure rolls the whole call back: no decision changes and no event is written. A roll past review raises `RollNotReviewableError`, and an unknown shot raises `UnknownShotError`.
-   5. A shot of another roll, the decision `reject`, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`. So are stars for a shot that is not set to `keep` in the same call, stars outside 1 to 5 or not a whole number, and stars for a shot the call does not name.
+   5. A shot of another roll, the decision `reject`, an empty action name and a name in `STATE_CHANGE_ACTIONS` are faults in the caller and raise `ValueError`. So are stars for a shot that is not set to `keep` in the same call, stars outside 1 to 5 or not a whole number, and stars or a `viewed` value for a shot the call does not name.
+   6. Each shot that changes is marked viewed. `viewed` says otherwise for the shots it names: `True` or `False` sets it, and `None` leaves it as it is. A kept shot is viewed whatever `viewed` says. For a shot named there, a change of `viewed` alone is a real change. An undo passes what each shot had, and a redo passes `True`.
 3. A roll is in one state. `LEGAL_ROLL_MOVES` holds the moves:
 
 | State | Meaning | Moves on to |
@@ -153,6 +155,11 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 7. Setting a decision or a roll state to the value it already has changes nothing and writes no event. This holds for `analysed` to `analysed` too. A unit that wants a record of a repeated analysis calls `record_event`.
 8. **Two decisions, and the names that stay** ([ADR-0013](adr/0013-keep-or-nothing.md)). A shot is `undecided` or `keep`. `set_decision` and `set_decisions` refuse `Decision.REJECT` with `ValueError`. A row that holds `reject` from an earlier release is not rewritten, and no migration runs: `Decision.shown` gives `undecided` for it, which is what the review API sends, and promote does not keep it. Setting such a shot to `undecided` or `keep` is a real change and is logged. The internal names keep their old word, because renaming them would rewrite rows, events and a folder on disk for no change in behaviour: the stage `rejected` (`Stage.REJECTED`), the stage `set_aside`, the folder `_rejected/`, the stored suggestion `reject` (`Suggestion.REJECT`) and `REJECT_RETENTION`.
 9. **Stars ride on keep** ([ADR-0022](adr/0022-star-ratings-ride-on-keep.md)). `Shot.rating` is 1 to 5 or `None`, and only a kept shot holds stars. Setting a shot to `undecided` clears its stars in the same statement, so a row never holds stars without its keep, and the schema's `CHECK` refuses one that would. Stars change only while the roll is under review, through `set_decisions`. Promote reads them once the roll is approved and writes them into the outbox as XMP sidecars ([promote-upload.md](promote-upload.md) §2.3).
+10. **Viewed or not** ([ADR-0056](adr/0056-a-shot-is-viewed-or-not.md)). `Shot.viewed` is true once the reviewer moved on from the shot or decided on it. It is for the review screen alone: promote, upload, the close, the sweep and `deletable_files` never read it.
+    1. `Catalogue.set_viewed(roll_id, shot_ids, viewed, actor=...)` marks shots of one roll, or takes the mark away, in one transaction. It returns the ids that changed, in the order given.
+    2. It writes one `shots_viewed` event for the call, and none when nothing changed. A kept shot stays viewed: `False` for it changes nothing.
+    3. It changes no decision. A roll past review raises `RollNotReviewableError`, an unknown shot `UnknownShotError`, and a shot of another roll `ValueError`. Nothing is changed then.
+    4. `create_roll` and `bring_back_roll` make shots that are not viewed.
 
 ## 5. The event log
 
@@ -164,6 +171,7 @@ inbox ──▶ promoted ──▶ uploaded ──▶ archived
 | `roll_created` | `create_roll` | the roll | null. `detail` holds the source and the shot and file counts |
 | `decision_changed` | `set_decision`, `set_decisions` | the roll and the shot | the decision before and after |
 | `rating_changed` | `set_decision`, `set_decisions` | the roll and the shot | the stars before and after, `1` to `5`, or null for none |
+| `shots_viewed` | `set_viewed` | the roll | null. `detail` holds `viewed`, true or false, and `shot_ids`, the shots that changed. A decision writes none: the caller's `action` event holds `old_viewed` and `new_viewed` (§4, item 2) |
 | `stage_changed` | `move_shot_files`, `move_roll_files`, `mark_archived`, `close_roll`, `mark_deleted`, `bring_back_roll` | the roll, the shot and the file, one event per file | the stage before and after. `detail` holds `library_path` for an archived file |
 | `roll_state_changed` | `set_roll_state`, `close_roll`, `record_upload` | the roll | the state before and after |
 | `roll_retired` | `retire_roll` | nothing: the roll's rows are gone | null. `detail` holds the roll's name and its counts |
@@ -235,6 +243,7 @@ with Catalogue.open(settings.catalogue_db) as catalogue:
 | `0013_finished_photos` | adds the tables `finished_luts` and `finished_photos`, empty, for the photos made of edits (§17). No other table changes, and a roll approved before it gets none. One-way: older code refuses a catalogue at version 13 |
 | `0014_retired_not_in_immich` | adds the columns `immich_recorded` and `not_in_immich` to `retired_files`, null in every row it keeps, and creates the trigger `retired_files_match` again so that it compares them (§11.5). A file retired before it reads as not known. One-way: older code refuses a catalogue at version 14 |
 | `0015_turn` | changes no table and no row: the document of an edit has a new field, `turn` (§16.2), and an edit from before reads as not turned. One-way: older code would take an edit with the field for a damaged one, and refuses a catalogue at version 15 |
+| `0016_viewed` | adds the column `viewed` to `shots`, 0 or 1: 1 in each row whose decision is `keep`, 0 in every other (§4, item 10). It changes no decision and no event, so an action from before it does not say whether its shots were viewed. One-way: older code refuses a catalogue at version 16 |
 
 ## 9. Errors
 
@@ -426,7 +435,7 @@ One row per signal per analysed shot, so a re-rank needs no image.
 ### 11.7 Bringing a closed roll back
 
 1. `bring_back_roll(roll_id, name, actor=...)` puts the set-aside shots of a closed roll under review again ([ADR-0051](adr/0051-a-closed-roll-comes-back-as-a-new-roll.md)). `image-roll bring-back` calls it ([promote-upload.md](promote-upload.md) §18). It returns the new `Roll`.
-2. One transaction makes the roll `name` in state `ingested`, with the old roll's `source`. It gives it the set-aside shots, undecided and without stars, with their files at `inbox` and no `set_aside_at`, and logs one `roll_brought_back` event and one `stage_changed` event per file. Then it retires the old roll as §11.4 says: only its archived files are left, or none.
+2. One transaction makes the roll `name` in state `ingested`, with the old roll's `source`. It gives it the set-aside shots, undecided, without stars and not viewed, with their files at `inbox` and no `set_aside_at`, and logs one `roll_brought_back` event and one `stage_changed` event per file. Then it retires the old roll as §11.4 says: only its archived files are left, or none.
 3. The old roll retires in the same transaction because its events name the shots that moved. While they exist, the new roll could be neither retired nor removed.
 4. The shots and files keep their ids. The analysis results go, because a group can hold kept shots too.
 5. It refuses, with `RollNotReturnableError` and nothing changed, a roll that is not `closed`, one with nothing at `set_aside` and one with a file at `deleted`. `check_returnable(roll_id)` raises the same and changes nothing. A name that a roll has or had raises `DuplicateRollError`.

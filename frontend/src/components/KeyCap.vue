@@ -1,10 +1,15 @@
 <script setup lang="ts">
 /**
  * A key to press, drawn as a key (components/Keycap/README.md). It is a picture, never a button.
- * A symbol key carries its name for screen readers: ⏎ reads "Enter". In the shortcut sheet a
- * keycap one typed character found takes an `ink` border.
+ * A symbol key carries its name for screen readers: ⏎ reads "Enter". Off a Mac ⏎ and ⇧ are drawn as
+ * the words "Enter" and "Shift" too (`printed`). In the shortcut sheet a keycap one typed character
+ * found takes an `ink` border.
  */
-defineProps<{
+import { computed } from 'vue'
+
+import { printed } from '@/lib/keymap'
+
+const props = defineProps<{
   /** What the keyboard prints: "L", "Esc", "⏎", "⌘K". */
   k: string
   /** The key's name, for a symbol a screen reader cannot say. */
@@ -12,6 +17,7 @@ defineProps<{
   /** True when the shortcut sheet's one typed character found this key. */
   found?: boolean
 }>()
+const drawn = computed(() => printed(props.k))
 </script>
 
 <template>
@@ -21,9 +27,9 @@ defineProps<{
     :data-found="found ? '' : undefined"
   >
     <template v-if="name">
-      <span aria-hidden="true">{{ k }}</span>
+      <span aria-hidden="true">{{ drawn }}</span>
       <span class="sr-only">{{ name }}</span>
     </template>
-    <template v-else>{{ k }}</template>
+    <template v-else>{{ drawn }}</template>
   </kbd>
 </template>

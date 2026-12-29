@@ -20,12 +20,12 @@ import { isVideo } from '@/lib/navigation'
 import {
   editTagOf,
   formatTagOf,
-  isKept,
   lengthOf,
   rankOf,
   reasonsOf,
   scoreOf,
   starsOf,
+  stateIs,
   stateOf,
   suggestionOf,
   unscoredOf,
@@ -44,6 +44,8 @@ const props = defineProps<{
   shot: Shot
   /** How many shots of its group have a rank: the "5" in "2 of 5". */
   ranked: number
+  /** True when it is the one shot of its group: it is not "Suggested" then. */
+  alone?: boolean
   focused: boolean
   /** The change the server refused for this shot. The caption says so until it is dealt with. */
   refused?: RefusedKind
@@ -90,9 +92,15 @@ function retryPreview(): void {
 
 const video = computed(() => isVideo(props.shot))
 const state = computed(() => stateOf(props.shot))
-const kept = computed(() => isKept(props.shot))
+/** The mark over the photo: the loop, the cross or none. Kept only goes by it too. */
+const MARKS = { kept: 'keep', rejected: 'reject', not_viewed: 'none' } as const
+const mark = computed(() => MARKS[stateIs(props.shot)])
 const stars = computed(() => starsOf(props.shot))
-const suggestion = computed(() => suggestionOf(props.shot))
+const suggestion = computed(() => suggestionOf(props.shot, props.alone))
+/** The suggested photo stands out until it is kept or rejected. Then its small tag stays. */
+const bordered = computed(
+  () => suggestion.value?.pick === true && stateIs(props.shot) === 'not_viewed',
+)
 const score = computed(() => scoreOf(props.shot))
 const editTag = computed(() => editTagOf(props.shot, { missing: failed.value, small: true }))
 const rank = computed(() => rankOf(props.shot, props.ranked))
@@ -108,7 +116,7 @@ const label = computed(() =>
   copy.shotLabel({
     number: props.shot.frame,
     name: props.shot.name,
-    state: state.value.word === copy.tile.video ? copy.STATE_WORDS.undecided : state.value.word,
+    state: state.value.word,
     stars: stars.value,
     edited: props.shot.edited === true,
     editProblem: props.shot.edited_pictures?.problem?.message ?? null,
@@ -135,13 +143,18 @@ const label = computed(() =>
     :class="focused ? 'outline-focus outline-4' : 'outline-none'"
     :data-shot-id="shot.id"
     :data-state="shot.decision"
+    :data-mark="mark"
     :aria-label="label"
     :aria-current="focused ? 'true' : undefined"
     :tabindex="focused ? 0 : -1"
     @click="press"
   >
     <div class="relative aspect-3/2">
-      <div class="bg-canvas absolute inset-0 overflow-hidden rounded-xs">
+      <!-- Under the border the photo is as round as the border, or its corners would stick out. -->
+      <div
+        class="bg-canvas absolute inset-0 overflow-hidden"
+        :class="bordered ? 'rounded-lg' : 'rounded-xs'"
+      >
         <ShotImage
           v-if="shot.thumb_url && !failed"
           :key="attempt"
@@ -149,6 +162,7 @@ const label = computed(() =>
           alt=""
           lazy
           class="block size-full object-contain"
+          :class="{ 'opacity-36 grayscale-75': mark === 'reject' }"
           @missed="pictureMissed"
         />
         <div
@@ -187,8 +201,26 @@ const label = computed(() =>
           </span>
         </div>
       </div>
-      <PencilMark v-if="kept" :number="shot.frame" />
-      <PhotoTag v-if="suggestion" :pick="suggestion.pick" class="absolute top-2 left-2">
+      <!-- There is nothing to cross out where the photo has gone. -->
+      <PencilMark
+        v-if="mark === 'keep' || (mark === 'reject' && gone === null)"
+        :state="mark"
+        :number="shot.frame"
+      />
+      <!-- Inside the photo's edge, so that it moves nothing and stays apart from the focus ring. -->
+      <span
+        v-if="bordered"
+        class="border-suggested pointer-events-none absolute inset-0 rounded-lg border-5"
+        data-part="suggested-border"
+        aria-hidden="true"
+      ></span>
+      <PhotoTag
+        v-if="suggestion"
+        :pick="suggestion.pick"
+        :corner="bordered"
+        class="absolute"
+        :class="bordered ? 'top-0 left-0' : 'top-2 left-2'"
+      >
         {{ suggestion.text }}
       </PhotoTag>
       <!-- Where a narrow tile has no room for both, the edit's tag goes above the formats. -->
@@ -224,13 +256,10 @@ const label = computed(() =>
       <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
         <span
           class="inline-flex items-center gap-1 whitespace-nowrap"
-          :class="{
-            'caption-strong text-keep': kept,
-            'caption text-ink-secondary': !kept,
-          }"
+          :class="state.tone"
           data-part="state"
         >
-          <StateGlyph v-if="state.glyph" :name="state.glyph" class="self-center" />{{ state.word
+          <StateGlyph :name="state.glyph" class="self-center" />{{ state.word
           }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
         </span>
         <span v-if="rank" class="caption text-ink-secondary ml-auto whitespace-nowrap">{{

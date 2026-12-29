@@ -41,6 +41,7 @@ def shot_id(db_path: Path) -> int:
         plain.execute(
             "INSERT INTO edits VALUES (?, ?, ?, 'web')", (owner.sha256, json.dumps(document), AT)
         )
+        plain.execute("ALTER TABLE shots DROP COLUMN viewed")  # of 0016
         plain.execute("PRAGMA user_version = 14")
     return shot.id
 

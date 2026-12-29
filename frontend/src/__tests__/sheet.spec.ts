@@ -42,7 +42,7 @@ function decided(overrides: Partial<DecisionResult> = {}): DecisionResult {
     decision: 'keep',
     changed: [],
     unchanged: [],
-    counts: { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 },
+    counts: { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 },
     undoable: 1,
     ...overrides,
   }
@@ -52,8 +52,8 @@ function undone(overrides: Partial<UndoResult> = {}): UndoResult {
   return {
     roll: ROLL,
     action: '3f9c1a2b4d5e',
-    restored: [{ shot_id: 4, from: 'keep', to: 'undecided' }],
-    counts: { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 },
+    restored: [{ shot_id: 4, from: 'keep', to: 'undecided', from_viewed: true, to_viewed: false }],
+    counts: { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 },
     undoable: 0,
     ...overrides,
   }
@@ -82,7 +82,14 @@ function kept(...ids: number[]): RollDetail {
   for (const each of [...roll.groups.flatMap((group) => group.shots), ...roll.not_scored]) {
     if (ids.includes(each.id)) each.decision = 'keep'
   }
-  roll.roll.counts = { shots: 8, kept: ids.length, not_kept: 8 - ids.length, deleted: 0, videos: 2 }
+  roll.roll.counts = {
+    shots: 8,
+    kept: ids.length,
+    not_kept: 8 - ids.length,
+    not_viewed: 8 - ids.length,
+    deleted: 0,
+    videos: 2,
+  }
   return roll
 }
 
@@ -109,7 +116,7 @@ interface Sent {
  * the test answers it. A read is answered at once with what the server holds then.
  */
 function server(detail: RollDetail = demoRoll()) {
-  const actions: { id: number; was: Decision }[][] = []
+  const actions: { id: number; was: Decision; viewed: boolean }[][] = []
   const sent: Sent[] = []
   let approvedWith: Record<number, Decision> | null = null
   const shots = (): Shot[] => [...detail.groups.flatMap((each) => each.shots), ...detail.not_scored]
@@ -122,6 +129,7 @@ function server(detail: RollDetail = demoRoll()) {
       shots: all.length,
       kept,
       not_kept: all.length - kept,
+      not_viewed: all.filter((each) => each.decision !== 'keep' && !each.viewed).length,
       deleted: 0,
       videos: all.filter((each) => each.shape === 'video').length,
     }
@@ -134,8 +142,12 @@ function server(detail: RollDetail = demoRoll()) {
   const set = (ids: readonly number[], decision: Decision): void => {
     const action = shots()
       .filter((each) => ids.includes(each.id) && each.decision !== decision)
-      .map((each) => ({ id: each.id, was: each.decision }))
-    for (const each of shots()) if (ids.includes(each.id)) each.decision = decision
+      .map((each) => ({ id: each.id, was: each.decision, viewed: each.viewed }))
+    for (const each of shots()) {
+      if (!ids.includes(each.id)) continue
+      each.decision = decision
+      each.viewed = true
+    }
     if (action.length > 0) actions.push(action)
   }
   const answer = (what: string): Promise<{ done: boolean; error?: ApiError }> =>
@@ -163,10 +175,17 @@ function server(detail: RollDetail = demoRoll()) {
     if (done) {
       const action = actions.pop()
       if (!action) throw new ApiError(409, 'nothing_to_undo', 'Nothing to undo.')
-      for (const { id, was } of action) {
+      for (const { id, was, viewed } of action) {
         const restoredShot = shots().find((each) => each.id === id)!
-        restored.push({ shot_id: id, from: restoredShot.decision, to: was })
+        restored.push({
+          shot_id: id,
+          from: restoredShot.decision,
+          to: was,
+          from_viewed: restoredShot.viewed,
+          to_viewed: viewed,
+        })
         restoredShot.decision = was
+        restoredShot.viewed = viewed
       }
     }
     if (error) throw error
@@ -267,7 +286,9 @@ describe('loading a roll', () => {
 
   it('heads each group and puts the videos last', async () => {
     const sheet = await loaded()
-    expect(sheet.sections.map((section) => [section.title, section.meta, section.span])).toEqual([
+    expect(
+      sheet.sections.map((section) => [section.title, section.meta, section.shots.length]),
+    ).toEqual([
       ['Group 1', 'Burst · 3 shots · 14:02', 3],
       ['Group 2', 'Single · 14:02', 1],
       ['Group 3', 'Similar · 2 shots · 14:02', 2],
@@ -302,7 +323,14 @@ describe('keep and clear', () => {
     const done = sheet.decide('keep')
 
     expect(sheet.focused?.decision).toBe('keep')
-    expect(sheet.counts).toEqual({ shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 })
+    expect(sheet.counts).toEqual({
+      shots: 8,
+      kept: 1,
+      not_kept: 7,
+      not_viewed: 7,
+      deleted: 0,
+      videos: 2,
+    })
     expect(sheet.toast).toMatchObject({ text: 'Kept DEMO0003.', undo: true })
     await vi.waitFor(() => expect(fake.setDecision).toHaveBeenCalledWith(ROLL, [3], 'keep'))
     expect(sheet.roll?.undoable).toBe(0)
@@ -318,7 +346,7 @@ describe('keep and clear', () => {
     fake.setDecision.mockResolvedValue(
       decided({
         decision: 'undecided',
-        counts: { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 },
+        counts: { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 },
       }),
     )
     sheet.focus(4)
@@ -345,7 +373,14 @@ describe('keep and clear', () => {
     await sheet.decide('undecided')
 
     expect(sheet.focused?.decision).toBe('keep')
-    expect(sheet.counts).toEqual({ shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 })
+    expect(sheet.counts).toEqual({
+      shots: 8,
+      kept: 1,
+      not_kept: 7,
+      not_viewed: 7,
+      deleted: 0,
+      videos: 2,
+    })
     expect(sheet.toast).toBeNull()
     expect(sheet.refusals).toHaveLength(1)
     expect(sheet.refusals[0]!.copy).toEqual({
@@ -394,7 +429,7 @@ describe('keep and clear', () => {
   it('sets several shots in one action and counts only the ones that change', async () => {
     const sheet = await loaded(kept(4))
     fake.setDecision.mockResolvedValue(
-      decided({ counts: { shots: 8, kept: 3, not_kept: 5, deleted: 0, videos: 2 } }),
+      decided({ counts: { shots: 8, kept: 3, not_kept: 5, not_viewed: 5, deleted: 0, videos: 2 } }),
     )
 
     await sheet.decide('keep', [3, 4, 2])
@@ -608,7 +643,7 @@ describe('undo', () => {
 
     expect(sheet.shot(4)?.decision).toBe('undecided')
     expect(sheet.counts.kept).toBe(0)
-    expect(sheet.toast).toMatchObject({ text: 'Undone. DEMO0004 is undecided again.', undo: false })
+    expect(sheet.toast).toMatchObject({ text: 'Undone. DEMO0004 has no mark again.', undo: false })
     expect(sheet.focusedId).toBe(4)
     expect(sheet.roll?.undoable).toBe(0)
   })
@@ -617,8 +652,10 @@ describe('undo', () => {
     const sheet = await loaded(demoRoll({ undoable: 1 }))
     fake.undo.mockResolvedValue(
       undone({
-        restored: [{ shot_id: 4, from: 'undecided', to: 'keep' }],
-        counts: { shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 },
+        restored: [
+          { shot_id: 4, from: 'undecided', to: 'keep', from_viewed: false, to_viewed: true },
+        ],
+        counts: { shots: 8, kept: 1, not_kept: 7, not_viewed: 7, deleted: 0, videos: 2 },
       }),
     )
 
@@ -635,15 +672,15 @@ describe('undo', () => {
     fake.undo.mockResolvedValue(
       undone({
         restored: [
-          { shot_id: 3, from: 'keep', to: 'undecided' },
-          { shot_id: 4, from: 'keep', to: 'undecided' },
+          { shot_id: 3, from: 'keep', to: 'undecided', from_viewed: true, to_viewed: false },
+          { shot_id: 4, from: 'keep', to: 'undecided', from_viewed: true, to_viewed: false },
         ],
       }),
     )
 
     await sheet.undo()
 
-    expect(sheet.toast?.text).toBe('Undone. 2 shots are undecided again.')
+    expect(sheet.toast?.text).toBe('Undone. 2 shots have no mark again.')
   })
 
   it('asks nothing of the server when there is nothing to undo', async () => {
@@ -665,7 +702,11 @@ describe('undo', () => {
     })
     fake.undo.mockImplementation(async () => {
       sent.push('undo')
-      return undone({ restored: [{ shot_id: 3, from: 'keep', to: 'undecided' }] })
+      return undone({
+        restored: [
+          { shot_id: 3, from: 'keep', to: 'undecided', from_viewed: true, to_viewed: false },
+        ],
+      })
     })
 
     const keeping = sheet.decide('keep')
@@ -819,7 +860,7 @@ describe('approve', () => {
   it('gives the figures the approve line states', async () => {
     const sheet = await loaded(kept(3))
     // Every shot that is not marked keep is deleted: the seven undecided ones.
-    expect(sheet.figures).toEqual({ total: 8, kept: 1, notKept: 7, days: 14 })
+    expect(sheet.figures).toEqual({ total: 8, kept: 1, notKept: 7, notViewed: 7, days: 14 })
   })
 })
 
@@ -1379,7 +1420,7 @@ describe('the edits of the kept shots', () => {
 
   it('says nothing of edits when no kept shot has one', async () => {
     const sheet = await loaded(edited([3], [4]))
-    expect(sheet.figures).toEqual({ total: 8, kept: 1, notKept: 7, days: 14 })
+    expect(sheet.figures).toEqual({ total: 8, kept: 1, notKept: 7, notViewed: 7, days: 14 })
   })
 
   it('does without the preset’s name when the server does not give it', async () => {
@@ -1395,8 +1436,10 @@ describe('the edits of the kept shots', () => {
     const sheet = await loaded(edited([], [4]))
     fake.setDecision.mockResolvedValue(
       decided({
-        changed: [{ shot_id: 4, from: 'undecided', to: 'keep' }],
-        counts: { shots: 8, kept: 1, not_kept: 7, deleted: 0, videos: 2 },
+        changed: [
+          { shot_id: 4, from: 'undecided', to: 'keep', from_viewed: false, to_viewed: true },
+        ],
+        counts: { shots: 8, kept: 1, not_kept: 7, not_viewed: 7, deleted: 0, videos: 2 },
       }),
     )
     fake.getRoll.mockClear()
@@ -1411,7 +1454,11 @@ describe('the edits of the kept shots', () => {
   it('reads nothing again when a shot without edits is kept', async () => {
     const sheet = await loaded(edited([], [4]))
     fake.setDecision.mockResolvedValue(
-      decided({ changed: [{ shot_id: 3, from: 'undecided', to: 'keep' }] }),
+      decided({
+        changed: [
+          { shot_id: 3, from: 'undecided', to: 'keep', from_viewed: false, to_viewed: true },
+        ],
+      }),
     )
     fake.getRoll.mockClear()
     await sheet.decide('keep', [3])
@@ -1481,7 +1528,11 @@ describe('the edits of the kept shots', () => {
   it.each<[string, Partial<UndoResult>]>([
     [
       'brings back the keep of an edited shot',
-      { restored: [{ shot_id: 4, from: 'undecided', to: 'keep' }] },
+      {
+        restored: [
+          { shot_id: 4, from: 'undecided', to: 'keep', from_viewed: false, to_viewed: true },
+        ],
+      },
     ],
     ['puts a kept shot’s edit back', { restored: [], edit: { shot_id: 7, edited: true } }],
   ])('reads the roll again when Undo %s', async (_, its) => {
@@ -1533,7 +1584,7 @@ describe('a refused decision', () => {
     const [refusal] = sheet.refusals
     expect(refusal!.copy).toEqual({
       failed: 'The keep for DEMO0003 wasn’t saved.',
-      items: ['DEMO0003 is still undecided.'],
+      items: ['DEMO0003 isn’t kept.'],
       reason: 'The catalogue is busy.',
     })
     expect(refusal!.retryLabel).toBe('Retry keep')
@@ -1613,7 +1664,7 @@ describe('a refused decision', () => {
 
     expect(sheet.refusals).toHaveLength(1)
     expect(sheet.refusals[0]!.copy).toMatchObject({
-      items: ['DEMO0003 is still undecided.', 'The server didn’t answer.'],
+      items: ['DEMO0003 isn’t kept.', 'The server didn’t answer.'],
       closing: 'Check that it is running, then retry.',
     })
   })
@@ -1705,7 +1756,7 @@ describe('the approve line', () => {
     roll.roll.retention_days = 21
     const sheet = await loaded(roll)
 
-    expect(sheet.figures).toEqual({ total: 8, kept: 2, notKept: 6, days: 21 })
+    expect(sheet.figures).toEqual({ total: 8, kept: 2, notKept: 6, notViewed: 6, days: 21 })
   })
 
   it('follows a decision at once, and then the counts in the server’s answer', async () => {
@@ -1730,7 +1781,14 @@ describe('the approve line', () => {
     const notKept = sheet.order.filter((shot) => shot.decision !== 'keep').map((shot) => shot.id)
     expect(notKept).toEqual([4, 2, 7, 10, 11, 38])
     expect(sheet.figures.notKept).toBe(notKept.length)
-    expect(sheet.counts).toEqual({ shots: 8, kept: 2, not_kept: 6, deleted: 0, videos: 2 })
+    expect(sheet.counts).toEqual({
+      shots: 8,
+      kept: 2,
+      not_kept: 6,
+      not_viewed: 6,
+      deleted: 0,
+      videos: 2,
+    })
   })
 })
 
@@ -1962,7 +2020,7 @@ describe('after the approval', () => {
       {
         state: 'closed',
         closed: true,
-        counts: { shots: 8, kept: 7, not_kept: 1, deleted: 0, videos: 2 },
+        counts: { shots: 8, kept: 7, not_kept: 1, not_viewed: 1, deleted: 0, videos: 2 },
         set_aside: setAside,
       },
       { 4: 'set_aside' },
@@ -1979,7 +2037,7 @@ describe('after the approval', () => {
       {
         state: 'closed',
         closed: true,
-        counts: { shots: 8, kept: 6, not_kept: 2, deleted: 2, videos: 2 },
+        counts: { shots: 8, kept: 6, not_kept: 2, not_viewed: 2, deleted: 2, videos: 2 },
       },
       { 4: 'deleted', 38: 'deleted' },
     )
@@ -1996,7 +2054,7 @@ describe('after the approval', () => {
       {
         state: 'closed',
         closed: true,
-        counts: { shots: 8, kept: 7, not_kept: 1, deleted: 0, videos: 2 },
+        counts: { shots: 8, kept: 7, not_kept: 1, not_viewed: 1, deleted: 0, videos: 2 },
         set_aside: setAside,
       },
       { 4: 'set_aside' },
@@ -2010,7 +2068,10 @@ describe('after the approval', () => {
 
   it('marks nothing on a roll that is approved and not yet closed', async () => {
     const roll = past(
-      { state: 'approved', counts: { shots: 8, kept: 7, not_kept: 1, deleted: 0, videos: 2 } },
+      {
+        state: 'approved',
+        counts: { shots: 8, kept: 7, not_kept: 1, not_viewed: 1, deleted: 0, videos: 2 },
+      },
       { 4: 'not_kept' },
     )
     const sheet = await loaded(roll)
@@ -2023,7 +2084,7 @@ describe('after the approval', () => {
     const roll = past(
       {
         state: 'uploaded',
-        counts: { shots: 8, kept: 7, not_kept: 1, deleted: 0, videos: 2 },
+        counts: { shots: 8, kept: 7, not_kept: 1, not_viewed: 1, deleted: 0, videos: 2 },
       },
       { 4: 'not_kept' },
     )
@@ -2031,13 +2092,20 @@ describe('after the approval', () => {
     const sheet = await loaded(roll)
 
     expect(sheet.order.filter((shot) => shot.decision === 'keep')).toHaveLength(1)
-    expect(sheet.counts).toEqual({ shots: 8, kept: 7, not_kept: 1, deleted: 0, videos: 2 })
+    expect(sheet.counts).toEqual({
+      shots: 8,
+      kept: 7,
+      not_kept: 1,
+      not_viewed: 1,
+      deleted: 0,
+      videos: 2,
+    })
     expect(sheet.figures).toMatchObject({ total: 8, kept: 7, notKept: 1 })
   })
 
   it('counts from the decisions again only while the roll is in review', async () => {
     const roll = kept(3)
-    roll.roll.counts = { shots: 8, kept: 7, not_kept: 1, deleted: 0, videos: 2 } // a stale answer
+    roll.roll.counts = { shots: 8, kept: 7, not_kept: 1, not_viewed: 1, deleted: 0, videos: 2 } // a stale answer
     const sheet = await loaded(roll)
     expect(sheet.counts).toMatchObject({ kept: 1, not_kept: 7 })
   })

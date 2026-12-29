@@ -33,7 +33,7 @@ import { useShotPicture } from '@/composables/shotPicture'
 import * as copy from '@/lib/copy'
 import { CAPS, keycap } from '@/lib/keymap'
 import { isVideo } from '@/lib/navigation'
-import { editTagOf, isKept, reasonsOf, starsOf, stateOf } from '@/lib/shot'
+import { editTagOf, reasonsOf, starsOf, stateOf } from '@/lib/shot'
 import { useOverlayStore } from '@/stores/overlay'
 import { useSheetStore } from '@/stores/sheet'
 
@@ -296,13 +296,10 @@ const KEY =
             <span
               v-if="state"
               class="inline-flex items-center gap-1 self-center"
-              :class="{
-                'caption-strong text-keep': isKept(shot),
-                'caption text-ink-secondary': !isKept(shot),
-              }"
+              :class="state.tone"
               data-part="state"
             >
-              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word
+              <StateGlyph :name="state.glyph" />{{ state.word
               }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
             </span>
             <span v-if="editTagOf(shot)" class="caption text-ink-secondary" data-part="edited">{{
@@ -347,13 +344,13 @@ const KEY =
                 <KeyCap k="P" />{{ copy.keys.keep }}
               </button>
               <button
-                id="large-clear"
+                id="large-reject"
                 @keydown="dropHeldEnter"
                 type="button"
                 :class="[KEY, 'caption']"
                 @click="sheet.decideAndMove('undecided')"
               >
-                <KeyCap k="U" />{{ copy.keys.clear }}
+                <KeyCap :k="keycap('reject').k" />{{ copy.keys.reject }}
               </button>
               <!-- The stars: a phone sets them under the shot detail, so below 640px they are absent. -->
               <span

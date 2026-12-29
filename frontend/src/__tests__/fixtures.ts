@@ -11,6 +11,7 @@ export function shot(id: number, overrides: Partial<Shot> = {}): Shot {
     shape: 'raw+rendered',
     decision: 'undecided',
     rating: null,
+    viewed: overrides.decision === 'keep',
     outcome: null,
     capture_time: '2026-12-11T13:35:00.600000',
     format_label: 'RAW+JPG',
@@ -68,7 +69,7 @@ export function rollHead(overrides: Partial<RollHead> = {}): RollHead {
     state: 'analysed',
     reviewable: true,
     created_at: '2026-12-12T00:41:07.123456+00:00',
-    counts: { shots: 0, kept: 0, not_kept: 0, deleted: 0, videos: 0 },
+    counts: { shots: 0, kept: 0, not_kept: 0, not_viewed: 0, deleted: 0, videos: 0 },
     upload: { status: 'none', reason: null },
     closed: false,
     retention_days: 14,
@@ -86,7 +87,7 @@ export function rollHead(overrides: Partial<RollHead> = {}): RollHead {
 export function demoRoll(overrides: Partial<RollHead> = {}): RollDetail {
   return {
     roll: rollHead({
-      counts: { shots: 8, kept: 0, not_kept: 8, deleted: 0, videos: 2 },
+      counts: { shots: 8, kept: 0, not_kept: 8, not_viewed: 8, deleted: 0, videos: 2 },
       ...overrides,
     }),
     groups: [

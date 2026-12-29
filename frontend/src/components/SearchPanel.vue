@@ -18,7 +18,7 @@ import { api } from '@/api/client'
 import type { AskAnswer, AskStep, DocsSearch, FoundShot, ShotSearch } from '@/api/types'
 import * as copy from '@/lib/copy'
 import { clock } from '@/lib/format'
-import { CAPS } from '@/lib/keymap'
+import { CAPS, printed } from '@/lib/keymap'
 import { safeLink } from '@/lib/markdown'
 import {
   type Choice,
@@ -35,6 +35,7 @@ import {
   stepText,
   wanted,
 } from '@/lib/search'
+import { STATE_LOOKS } from '@/lib/shot'
 
 import AppButton from './AppButton.vue'
 import KeyCap from './KeyCap.vue'
@@ -409,7 +410,7 @@ function onCloseAutoFocus(event: Event): void {
 
 interface Piece {
   text: string
-  /** The reason searched for, set in `ink`. */
+  /** The reason or the tag searched for, set in `ink`. */
   why?: boolean
   /** A roll's name, in `code`. */
   code?: boolean
@@ -426,15 +427,10 @@ function shotWhere(shot: FoundShot, matched: string | null, allRolls: boolean): 
   // Before the reasons, for a long line is cut at its end. The shot says why once it is open.
   if (shot.edited_pictures?.problem) pieces.push({ text: copy.edit.notShown, notShown: true })
   for (const reason of shot.reasons) pieces.push({ text: reason, why: reason === matched })
-  if (shot.suggestion === 'pick' && shot.state !== 'kept') pieces.push({ text: copy.search.pick })
+  // As on the sheet, a photo alone in its group is not "Suggested".
+  if (shot.suggestion === 'pick' && shot.state !== 'kept' && shot.group?.size !== 1)
+    pieces.push({ text: copy.tile.suggested, why: matched === copy.tile.suggested })
   return pieces
-}
-
-function stateOf(shot: FoundShot): { word: string; glyph: 'kept' | 'undecided' | null } {
-  if (shot.state === 'kept') return { word: copy.STATE_WORDS.keep, glyph: 'kept' }
-  if (shot.state === 'rejected') return { word: copy.tile.rejected, glyph: null }
-  if (shot.shape === 'video') return { word: copy.tile.video, glyph: null }
-  return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
 }
 
 function noPhoto(shot: FoundShot): string {
@@ -549,7 +545,7 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
           >
             <p :class="DOWN" class="px-0!" role="alert" data-part="no-answer">
               <StateGlyph name="error" class="mt-0.5" />
-              <span>{{ copy.search.noAnswer }} {{ copy.search.askAgain }}</span>
+              <span>{{ copy.search.noAnswer }} {{ printed(copy.search.askAgain) }}</span>
             </p>
             <AppButton id="search-retry" size="small" @click="ask(answer.question)">{{
               copy.search.retry
@@ -722,17 +718,12 @@ const DOWN = 'body text-error-ink flex items-start gap-1.5 px-2 pt-1 pb-1.5'
                 </span>
                 <span
                   class="inline-flex flex-none items-center gap-1 self-start pt-px whitespace-nowrap"
-                  :class="
-                    entry.row.shot.state === 'kept'
-                      ? 'caption-strong text-keep'
-                      : 'caption text-ink-secondary'
-                  "
+                  :class="STATE_LOOKS[entry.row.shot.state].tone"
                   :data-state="entry.row.shot.state"
                 >
-                  <StateGlyph
-                    v-if="stateOf(entry.row.shot).glyph"
-                    :name="stateOf(entry.row.shot).glyph!"
-                  />{{ stateOf(entry.row.shot).word }}
+                  <StateGlyph :name="STATE_LOOKS[entry.row.shot.state].glyph" />{{
+                    STATE_LOOKS[entry.row.shot.state].word
+                  }}
                 </span>
               </template>
               <span v-else-if="entry.row.kind === 'doc'" class="grid min-w-0 gap-0.5">

@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 import {
   DEMO_ROLL,
   apiRoll,
+  countsAsServed,
   expect,
   focusedId,
   focusedShot,
@@ -131,9 +132,10 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   await expect(page.locator('[data-part="toast"]')).toContainText(`Kept ${first.name}.`)
   expect(await focusedId(page)).toBe(second.id) // P moves on, as L does
 
-  await expect(count('not-kept')).toHaveText(String(order.length - 1))
+  const none = await countsAsServed(page, freshDemo)
+  expect(none.rejected + none.notViewed).toBe(order.length - 1)
   await expect(page.locator('[data-part="approve-note"]')).toContainText(
-    `${order.length - 1} discarded shots are deleted 14 days after the upload finishes.`,
+    `${order.length - 1} other photos are deleted 14 days after the upload finishes.`,
   )
 
   await page.keyboard.press('p')
@@ -141,10 +143,9 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   await expect(count('kept')).toHaveText('2')
   await page.keyboard.press('h')
   await page.keyboard.press('u')
-  await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Undecided')
-  await expect(tile(page, second.id).locator('svg.pencil')).toHaveCount(0)
+  await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Rejected')
+  await expect(tile(page, second.id).locator('svg.pencil')).toHaveAttribute('data-state', 'reject')
   await expect(count('kept')).toHaveText('1')
-  await expect(count('not-kept')).toHaveText(String(order.length - 1))
   await expect(page.locator('[data-part="toast"]')).toContainText(
     `Cleared the keep on ${second.name}.`,
   )
@@ -159,10 +160,11 @@ test('P keeps, U clears the keep and Z undoes, and the counts and the toast foll
   )
   await expect(page.locator('[data-part="toast"]').getByRole('button')).toHaveText(/^Redo/)
 
+  // Nobody had left either of them before its keep, so an undo gives neither a cross.
   await page.keyboard.press('z')
-  await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, second.id).locator('[data-part="state"]')).toHaveText('Not viewed')
   await page.keyboard.press('z')
-  await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, first.id).locator('[data-part="state"]')).toHaveText('Not viewed')
   expect(await focusedId(page)).toBe(first.id) // focus goes to the shot the undo restored
   await page.keyboard.press('z')
   await expect(page.locator('[data-part="toast"]')).toContainText('Nothing to undo.')
@@ -217,14 +219,14 @@ test('P and U work in the shot detail view, load the next shot, and the sheet sh
   await expect(heading).toContainText(order[1]!.name)
   await expect(page).toHaveURL(new RegExp(`/shots/${order[1]!.id}$`))
   await expect(heading).toBeFocused()
-  await expect(state).toHaveText('Undecided')
+  await expect(state).toHaveText('Not viewed')
   await page.keyboard.press('h')
   await expect(state).toHaveText('Kept')
   await expect(clear).toBeEnabled()
   await page.keyboard.press('u')
   await expect(heading).toContainText(order[1]!.name)
   await page.keyboard.press('h')
-  await expect(state).toHaveText('Undecided')
+  await expect(state).toHaveText('Rejected')
   await page.keyboard.press('p')
   await page.keyboard.press('Escape')
   await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Kept')
@@ -260,15 +262,17 @@ test('P moves across a group boundary, and P on a kept shot moves on with no toa
   await expect(tile(page, next.id)).toBeFocused()
 
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(1)
+  // The marks of the shots that were left go out on their own, about a second later.
   const writes: string[] = []
   page.on('request', (request) => {
+    if (request.url().endsWith('/viewed')) return
     if (request.method() !== 'GET') writes.push(request.url())
   })
 
   await page.keyboard.press('h') // back to the kept shot
   await page.keyboard.press('p') // kept already: nothing changes, focus moves on
   expect(await focusedId(page)).toBe(next.id)
-  await page.keyboard.press('u') // undecided already: nothing changes, focus moves on
+  await page.keyboard.press('u') // no keep to clear: a cross, no decision, and focus moves on
   expect(await focusedId(page)).toBe(roll.groups[1]!.shots[1]?.id ?? roll.groups[2]!.shots[0]!.id)
   // No new toast, and the one from the keep goes: its Undo would take back these presses first.
   await expect(page.locator('[data-part="toast"]')).toHaveCount(0)
@@ -288,7 +292,7 @@ test('a quick double P keeps two shots, and the toast names the second, which Z 
   await expect.poll(async () => (await apiRoll(freshDemo)).roll.counts.kept).toBe(2)
 
   await page.keyboard.press('z')
-  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, order[1]!.id).locator('[data-part="state"]')).toHaveText('Not viewed')
   await expect(tile(page, order[0]!.id).locator('[data-part="state"]')).toHaveText('Kept')
   expect(await focusedId(page)).toBe(order[1]!.id)
 })
@@ -424,8 +428,10 @@ test('a held L keeps walking, and a held P, U or ⏎ acts once and moves once', 
   await hold(page, 'h', 2)
   expect(await focusedId(page)).toBe(order[2]!.id)
 
+  // The marks of the shots that were left go out on their own, about a second later.
   const writes: string[] = []
   page.on('request', (request) => {
+    if (request.url().endsWith('/viewed')) return
     if (request.method() !== 'GET') writes.push(new URL(request.url()).pathname)
   })
   await hold(page, 'p', 6)
@@ -444,6 +450,28 @@ test('a held L keeps walking, and a held P, U or ⏎ acts once and moves once', 
   // A held ⏎ opens the shot and goes no further.
   await hold(page, 'Enter', 6)
   await expect(page).toHaveURL(new RegExp(`/shots/${order[3]!.id}$`))
+})
+
+test('a held L or J marks the shot it starts from and none that it flies past', async ({
+  page,
+  freshDemo,
+}) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  const crossed = async (): Promise<number[]> =>
+    page
+      .locator('[data-shot-id][data-mark="reject"]')
+      .evaluateAll((all) => all.map((each) => Number(each.getAttribute('data-shot-id'))))
+  await openSheet(page, freshDemo)
+  const before = new Set(await crossed())
+
+  await hold(page, 'l', 4)
+  const stop = await focusedId(page)
+  expect(stop).toBe(order[5]!.id)
+  expect(new Set(await crossed())).toEqual(new Set([...before, order[0]!.id]))
+
+  await hold(page, 'j', 3)
+  expect(await focusedId(page)).not.toBe(stop)
+  expect(new Set(await crossed())).toEqual(new Set([...before, order[0]!.id, stop]))
 })
 
 test('a held palette shortcut opens the palette once', async ({ page, demo }) => {

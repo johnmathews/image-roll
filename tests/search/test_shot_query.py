@@ -58,7 +58,9 @@ def test_the_query_is_trimmed_lower_cased_and_its_spaces_squeezed() -> None:
         ("kept", "Kept", ShotMatch()),
         ("undecided", "Undecided", ShotMatch()),
         ("rejected", "Rejected", ShotMatch()),
-        ("pick", "Pick", ShotMatch(suggestion=Suggestion.PICK)),
+        ("Not viewed", "Not viewed", ShotMatch()),
+        ("suggested", "Suggested", ShotMatch(suggestion=Suggestion.PICK, has_company=True)),
+        ("pick", "Suggested", ShotMatch(suggestion=Suggestion.PICK, has_company=True)),
         ("video", "Video", ShotMatch(shape=ShotShape.VIDEO)),
         ("Videos", "Video", ShotMatch(shape=ShotShape.VIDEO)),
     ],
@@ -86,6 +88,8 @@ def test_a_word_of_the_list_finds_by_that_word_alone(
         ("14:05", ShotMatch(text="14:05", clock="14:05")),
         ("9:05", ShotMatch(text="9:05", clock="09:05")),
         ("blurry shots", ShotMatch(text="blurry shots")),
+        ("viewed", ShotMatch(text="viewed")),
+        ("not", ShotMatch(text="not")),
     ],
 )
 def test_any_other_query_is_free_text(typed: str, match: ShotMatch) -> None:
@@ -100,16 +104,40 @@ def test_eyes_closed_shows_on_a_tile_with_or_without_the_count_of_faces() -> Non
     query = read_query("eyes closed")
 
     assert query is not None
-    assert query.shows(["Eyes closed"], "undecided")
-    assert query.shows(["Highlights clipped", "Eyes closed (2 of 5 faces)"], "undecided")
-    assert not query.shows(["Eyes closedish"], "undecided")
-    assert not query.shows(["Eyes closed(2 of 5 faces)"], "undecided")
-    assert not query.shows(["Blurry"], "undecided")
+    assert query.shows(["Eyes closed"], "not_viewed", under_review=True)
+    assert query.shows(
+        ["Highlights clipped", "Eyes closed (2 of 5 faces)"], "not_viewed", under_review=True
+    )
+    assert not query.shows(["Eyes closedish"], "not_viewed", under_review=True)
+    assert not query.shows(["Eyes closed(2 of 5 faces)"], "not_viewed", under_review=True)
+    assert not query.shows(["Blurry"], "not_viewed", under_review=True)
 
 
 def test_another_reason_shows_only_when_the_tile_says_exactly_it() -> None:
     query = read_query("blurry")
 
     assert query is not None
-    assert query.shows(["Blurry"], "undecided")
-    assert not query.shows(["Blurry (2 of 5 faces)"], "undecided")
+    assert query.shows(["Blurry"], "not_viewed", under_review=True)
+    assert not query.shows(["Blurry (2 of 5 faces)"], "not_viewed", under_review=True)
+
+
+@pytest.mark.parametrize(
+    ("typed", "under_review", "past_it"),
+    [
+        ("kept", {"kept"}, {"kept"}),
+        ("rejected", {"rejected"}, {"rejected"}),
+        ("not viewed", {"not_viewed"}, set()),
+        ("undecided", {"rejected", "not_viewed"}, set()),
+    ],
+)
+def test_a_state_finds_the_shots_in_it_and_undecided_both_that_are_not_kept(
+    typed: str, under_review: set[str], past_it: set[str]
+) -> None:
+    query = read_query(typed)
+
+    assert query is not None
+    for reviewed, states, wanted in (
+        (True, ("kept", "rejected", "not_viewed"), under_review),
+        (False, ("kept", "rejected"), past_it),
+    ):
+        assert {s for s in states if query.shows([], s, under_review=reviewed)} == wanted

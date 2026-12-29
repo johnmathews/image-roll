@@ -77,7 +77,14 @@ describe('an InlineError', () => {
 })
 
 describe('the header’s result and the line under Approve roll', () => {
-  const counts: Counts = { shots: 936, kept: 10, not_kept: 926, deleted: 0, videos: 4 }
+  const counts: Counts = {
+    shots: 936,
+    kept: 10,
+    not_kept: 926,
+    not_viewed: 926,
+    deleted: 0,
+    videos: 4,
+  }
   const mountWith = (roll: RollHead, justApproved = true) =>
     mount(ApproveRoll, {
       props: {
@@ -146,15 +153,16 @@ describe('the header’s result and the line under Approve roll', () => {
     expect(note.get('[data-part="heading"]').classes()).toContain('caption-strong')
     expect(lines(note)).toEqual([
       'Approving this roll',
-      '10 kept shots go to Immich and the library.',
-      '926 discarded shots are deleted 14 days after the upload finishes.',
+      '10 kept photos go to Immich and the library.',
+      '926 other photos are deleted 14 days after the upload finishes.',
+      '926 of those you haven’t viewed.',
     ])
   })
 
   it('pin: keeps the line one sentence when it holds one fact', () => {
-    const all: Counts = { shots: 48, kept: 48, not_kept: 0, deleted: 0, videos: 0 }
+    const all: Counts = { shots: 48, kept: 48, not_kept: 0, not_viewed: 0, deleted: 0, videos: 0 }
     const note = mountWith(rollHead({ counts: all })).get('[data-part="approve-note"]')
     expect(note.find('ul').exists()).toBe(false)
-    expect(note.text()).toBe('Approving sends 48 kept shots to Immich and the library.')
+    expect(note.text()).toBe('Approving sends 48 kept photos to Immich and the library.')
   })
 })

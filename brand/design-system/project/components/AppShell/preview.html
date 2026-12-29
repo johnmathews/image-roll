@@ -39,29 +39,6 @@
   .roll-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .roll-meta { color: var(--ink-secondary); }
   .roll-meta.is-error { display: flex; align-items: center; gap: var(--space-1); color: var(--error-ink); }
-  .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
-  .head-title { display: grid; min-width: 0; margin-right: auto; }
-  .crumb { color: var(--ink-secondary); }
-  .head-name { overflow-wrap: anywhere; }
-  .counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
-  .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
-  .counts b { color: var(--ink); }
-  .counts .is-kept .glyph { color: var(--keep); }
-  .head-note { width: 100%; color: var(--ink-secondary); text-align: right; }
-  /* The line under Approve roll: a heading and a list (foundations.md, Lists), at the right on a
-     desktop, its text starting at the left. */
-  .head-note { display: flex; justify-content: flex-end; }
-  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
-  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
-  .m-items li { position: relative; padding-left: var(--space-4); }
-  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
-  .head-result { width: 100%; display: flex; align-items: flex-start; gap: var(--space-1-5); }
-  @media (max-width: 639px) {
-    .head { padding: var(--space-3); gap: var(--space-2) var(--space-3); }
-    .counts { order: 3; width: 100%; gap: var(--space-0-5) var(--space-3); }
-    .head-note { order: 4; text-align: left; justify-content: flex-start; }
-    .head-result { order: 4; }
-  }
   .keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
   .key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); line-height: 20px; }
   .key kbd + kbd { margin-left: calc(-1 * var(--space-0-5)); }
@@ -97,6 +74,58 @@
   .rolls-screen .side-acct { display: block; }
   .rolls-screen .roll { padding-block: var(--space-2); }
   .rolls-screen .acct-row { min-height: 44px; }
+  /* The sheet's header, laid out by the room it has: the roll's own width, not the window's. */
+  .main, .boxed { container-type: inline-size; }
+  .head { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+  .head-title { grid-column: 1; display: grid; min-width: 0; }
+  .crumb { color: var(--ink-secondary); }
+  .head-name { overflow-wrap: anywhere; }
+  .counts-room { grid-column: 2 / -1; min-width: 0; }
+  .counts { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); color: var(--ink-secondary); }
+  .counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+  .counts b { color: var(--ink); }
+  .counts .is-ready { align-items: baseline; white-space: normal; }
+  .counts .is-kept .glyph { color: var(--keep); }
+  .counts .is-rejected .glyph { color: var(--reject); }
+  .free-line { display: none; }
+  .head-tools { grid-column: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; align-self: start; gap: var(--space-2); min-width: 0; }
+  .size { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-2); }
+  .size .caption { margin-right: var(--space-0-5); color: var(--ink-secondary); }
+  .size .btn { width: 28px; padding: 0; }
+  .head-tools .btn[aria-pressed="true"] { background: var(--tile); border-color: var(--ink); }
+  .head-act { grid-column: 3; justify-self: end; align-self: start; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+  .head-note { grid-column: 1 / -1; justify-self: end; color: var(--ink-secondary); }
+  .head-note.is-confirm { color: var(--ink); }
+  .head-result { grid-column: 1 / -1; }
+  .head-result code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  /* Two or more facts (foundations.md, Lists): a heading, one fact per item, then what to do. */
+  .m { display: grid; gap: var(--space-1); justify-items: start; min-width: 0; text-align: left; }
+  .m-items { display: grid; gap: var(--space-0-5); min-width: 0; }
+  .m-items li { position: relative; padding-left: var(--space-4); }
+  .m-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .m-todo { margin-top: var(--space-0-5); }
+  @container (min-width: 960px) {
+    .head { grid-template-columns: minmax(0, auto) minmax(0, 1fr) fit-content(400px); }
+    .counts-room { grid-column: 2; }
+    .head-act { grid-row: 1; }
+    .head-tools { grid-row: 2; }
+    .head-note { grid-column: 3; grid-row: 2; }
+  }
+  @media (max-width: 639px) {
+    .head { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); padding: var(--space-3); }
+    .counts-room, .head-tools { grid-column: 1 / -1; }
+    /* Buttons take presses over 44px here, so their rows keep apart. */
+    .head-tools, .head-act { row-gap: var(--space-4); }
+    .counts { gap: var(--space-0-5) var(--space-3); }
+    /* While the roll is in review the ready count has the last line. With no count an unseen line of the same type keeps its room. */
+    .counts .is-ready { order: 1; width: 100%; }
+    .free-line { display: block; visibility: hidden; margin-top: var(--space-0-5); }
+    .head-act { grid-column: 2; grid-row: 1; }
+    .head-act.is-asking { grid-column: 1 / -1; grid-row: auto; justify-self: start; justify-content: flex-start; margin-top: var(--space-2); }
+    .head-note { justify-self: start; }
+    /* Two columns are all a phone has room for, and every group has its own row there. */
+    .size, .head .for-wide, .head kbd { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -126,18 +155,22 @@
 <main class="main">
 <header class="head">
 <div class="head-title"><span class="crumb caption">Contact sheet</span><h1 class="head-name title-1">2026-12-11_x100vi_01</h1></div>
-<ul class="counts caption">
+<div class="counts-room"><ul class="counts caption">
 <li><b class="title-3">48</b>shots</li>
 <li class="is-kept"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.4l2.5 2.5 4.7-5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="title-3">17</b>kept</li>
-<li><b class="title-3">31</b>undecided</li>
+<li class="is-rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><b class="title-3">22</b>rejected</li>
+<li><b class="title-3">9</b>not viewed</li>
 <li><b class="title-3">2</b>videos</li>
 </ul>
-<button class="btn btn-primary label" type="button">Approve roll</button>
-<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept shots go to Immich and the library.</li><li>31 discarded shots are deleted 14 days after the upload finishes.</li></ul></div></div>
+<p class="free-line title-3" aria-hidden="true">&nbsp;</p>
+</div>
+<div class="head-tools"><span class="size" role="group" aria-label="Photo size"><span class="caption" aria-hidden="true">Photo size</span><button class="btn btn-secondary label" type="button" aria-label="Smaller photos">−</button><button class="btn btn-secondary label" type="button" aria-label="Larger photos">+</button></span><button class="btn btn-secondary label" type="button" aria-pressed="false">Kept only<kbd>F</kbd></button><button class="btn btn-secondary label for-wide" type="button" aria-pressed="true">One group per row<kbd>V</kbd></button><button class="btn btn-secondary label" type="button" aria-expanded="false">Suggestions</button></div>
+<div class="head-act"><button class="btn btn-primary label" type="button">Approve roll</button></div>
+<div class="head-note caption"><div class="m"><p class="caption-strong">Approving this roll</p><ul class="m-items"><li>17 kept photos go to Immich and the library.</li><li>31 other photos are deleted 14 days after the upload finishes.</li><li>9 of those you haven’t viewed.</li></ul></div></div>
 </header>
 <p class="fills eg caption">The contact sheet or the shot detail view fills this space.</p>
 <footer class="keys">
-<span class="key caption"><kbd>L</kbd><kbd>H</kbd>Move</span><span class="key caption"><kbd>P</kbd>Keep</span><span class="key caption"><kbd>U</kbd>Clear</span><span class="key caption"><kbd>E</kbd>Full screen</span><span class="key caption"><kbd>⏎</kbd>Open</span><span class="key caption"><kbd>⇧E</kbd>Edit</span><span class="key caption"><kbd>⌘K</kbd>Commands</span>
+<span class="key caption"><kbd>L</kbd><kbd>H</kbd>Move</span><span class="key caption"><kbd>P</kbd>Keep</span><span class="key caption"><kbd>X</kbd>Reject</span><span class="key caption"><kbd>E</kbd>Full screen</span><span class="key caption"><kbd>⏎</kbd>Open</span><span class="key caption"><kbd>⇧E</kbd>Edit</span><span class="key caption"><kbd>⌘K</kbd>Commands</span>
 </footer>
 </main>
 </div>

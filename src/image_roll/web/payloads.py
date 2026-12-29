@@ -128,17 +128,23 @@ def counts(shots: Sequence[Shot], became: Mapping[int, str | None] | None = None
     other shot: what an approval now would keep and would not. ``became`` is
     :func:`outcomes` for a roll past review: the counts then say what the
     approval did. ``deleted`` counts the shots whose files are gone from disk.
+    ``not_viewed`` counts the shots under review that are neither kept nor viewed (ADR-0056).
     """
     if became is None or all(outcome is None for outcome in became.values()):
         kept = sum(1 for shot in shots if shot.decision is Decision.KEEP)
+        not_viewed = sum(
+            1 for shot in shots if shot.decision is not Decision.KEEP and not shot.viewed
+        )
         deleted = 0
     else:
+        not_viewed = 0
         kept = sum(1 for shot in shots if became.get(shot.id) == KEPT)
         deleted = sum(1 for shot in shots if became.get(shot.id) == DELETED)
     return {
         "shots": len(shots),
         "kept": kept,
         "not_kept": len(shots) - kept,
+        "not_viewed": not_viewed,
         "deleted": deleted,
         "videos": sum(1 for shot in shots if shot.shape is ShotShape.VIDEO),
     }
@@ -397,6 +403,8 @@ def shot_summary(
         "decision": shot.decision.shown.value,
         # A kept shot's stars, 1 to 5, or None. Only a kept shot holds any (ADR-0022).
         "rating": shot.rating,
+        # Whether the reviewer moved on from it or decided on it (ADR-0056).
+        "viewed": shot.viewed,
         # Whether it has a saved edit that changes the photo (ADR-0046).
         "edited": edited,
         "outcome": outcome,
@@ -595,15 +603,20 @@ def _shown_shots(catalogue: Catalogue, query: shot_query.Query) -> list[_Shown]:
         outcome = became[each.shot.id]
         state = _state(each.shot, outcome)
         reasons = _tile_reasons(each)
-        if query.shows(reasons, state):
+        if query.shows(reasons, state, under_review=outcome is None):
             shown.append((each, outcome, state, reasons))
     return shown
 
 
 def _state(shot: Shot, outcome: str | None) -> str:
-    """Kept or undecided while the roll is under review, then kept or rejected."""
+    """The contact sheet's word for the shot: kept, rejected or not viewed (ADR-0056).
+
+    Past review nothing is "not viewed": the approval kept the shot or did not.
+    """
     if outcome is None:
-        return shot_query.KEPT if shot.decision.shown is Decision.KEEP else shot_query.UNDECIDED
+        if shot.decision is Decision.KEEP:
+            return shot_query.KEPT
+        return shot_query.REJECTED if shot.viewed else shot_query.NOT_VIEWED
     return shot_query.KEPT if outcome == KEPT else shot_query.REJECTED
 
 
@@ -629,7 +642,11 @@ def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list
     video = shot.shape is ShotShape.VIDEO
     group = None
     if found.group_id is not None and not video:
-        group = {"id": found.group_id, "position": found.group_position}
+        group = {
+            "id": found.group_id,
+            "position": found.group_position,
+            "size": found.group_size,
+        }
     return {
         "id": shot.id,
         "roll": found.roll.name,
@@ -644,6 +661,7 @@ def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list
         "reasons": reasons,
         "suggestion": None if found.suggestion is None or video else _SUGGESTIONS[found.suggestion],
         "decision": shot.decision.shown.value,
+        "viewed": shot.viewed,
         "outcome": outcome,
         "state": state,
         "thumb_url": _preview_url(shot, ProxySize.THUMBNAIL) if _has_picture(found) else None,

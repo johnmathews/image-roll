@@ -112,7 +112,7 @@ describe('the weights panel', () => {
     ).toBe('2.40')
     expect(wrapper.get('legend').text()).toBe('Weight of each signal')
     expect(wrapper.get('[data-part="weights-message"] [data-part="heading"]').text()).toBe(
-      'No change to the picks',
+      'No change to the suggestions',
     )
     // Nothing to save and nothing to reset.
     expect(wrapper.get('#weights-save').attributes('disabled')).toBeDefined()

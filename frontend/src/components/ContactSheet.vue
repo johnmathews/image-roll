@@ -6,7 +6,7 @@
  * The sheet is one tab stop. The focused shot is the only one that takes Tab, and one watcher
  * here moves the browser's focus when the store's focus moves, so no tile watches anything.
  */
-import { nextTick, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, useTemplateRef, watch } from 'vue'
 
 import { type Box, rowStep } from '@/lib/navigation'
 import type { Section } from '@/lib/sections'
@@ -14,22 +14,33 @@ import type { ShotNote } from '@/stores/sheet'
 
 import ShotGroup from './ShotGroup.vue'
 
-const props = defineProps<{
-  sections: Section[]
-  focusedId: number | null
-  /** What a shot's tile says beyond its decision: a refused decision, or that it is set aside. */
-  notes?: ReadonlyMap<number, ShotNote>
-}>()
+const props = withDefaults(
+  defineProps<{
+    sections: Section[]
+    focusedId: number | null
+    /** What a shot's tile says beyond its decision: a refused decision, or that it is set aside. */
+    notes?: ReadonlyMap<number, ShotNote>
+    /** The least width of a photo, in pixels. */
+    photo?: number
+    /** True with a row for each group. Off, groups share a row, each in a box. */
+    rows?: boolean
+    /** True while the kept photos show alone. */
+    keptOnly?: boolean
+  }>(),
+  { notes: undefined, photo: 220, rows: true, keptOnly: false },
+)
 const emit = defineEmits<{
   /** A shot without focus was clicked or tapped. */
   pick: [id: number]
   /** The focused shot was clicked or tapped. */
   open: [id: number]
-  /** An arrow key moved focus by a row. */
-  focus: [id: number]
+  /** An arrow key moved focus by a row, pressed or held down. */
+  focus: [id: number, held: boolean]
 }>()
 
 const grid = useTemplateRef<HTMLElement>('grid')
+/** What styles/main.css lays the grid out by. The tiles are the same in all three. */
+const layout = computed(() => (props.keptOnly ? 'kept' : props.rows ? 'rows' : 'boxes'))
 
 const tile = (id: number | null): HTMLElement | null =>
   id === null ? null : (grid.value?.querySelector<HTMLElement>(`[data-shot-id="${id}"]`) ?? null)
@@ -56,22 +67,40 @@ function focusCurrent(block: ScrollLogicalPosition | 'stay' = 'nearest'): void {
 }
 
 /** The up and down arrows: the shot above or below, by where the tiles are on the page. */
-function moveRow(direction: 1 | -1): void {
+function moveRow(direction: 1 | -1, held = false): void {
   if (!grid.value) return
-  const boxes: Box[] = [...grid.value.querySelectorAll<HTMLElement>('[data-shot-id]')].map(
-    (element) => {
-      const { left, right, top, bottom } = element.getBoundingClientRect()
-      return { id: Number(element.dataset.shotId), left, right, top, bottom }
-    },
-  )
+  // The tiles that Kept only hides are on the page all the same.
+  const shown = props.keptOnly ? '[data-mark="keep"][data-shot-id]' : '[data-shot-id]'
+  const boxes: Box[] = [...grid.value.querySelectorAll<HTMLElement>(shown)].map((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect()
+    return { id: Number(element.dataset.shotId), left, right, top, bottom }
+  })
   const next = rowStep(boxes, props.focusedId, direction)
-  if (next !== null) emit('focus', next)
+  if (next !== null) emit('focus', next, held)
 }
 
 watch(
   () => props.focusedId,
   () => void nextTick(focusCurrent),
   { flush: 'post' },
+)
+/**
+ * The focused shot stays in view when the layout changes. The browser's focus stays on a button
+ * that made the change, so that a second press takes it back. Runs after the watcher above, which
+ * has moved it when Kept only gave another shot focus.
+ */
+watch(
+  [() => props.photo, layout],
+  () => {
+    const pressed = document.activeElement
+    void nextTick(() => {
+      focusCurrent()
+      if (pressed instanceof HTMLElement && pressed.matches('button')) {
+        pressed.focus({ preventScroll: true })
+      }
+    })
+  },
+  { flush: 'pre' },
 )
 // Coming back from a shot's detail view, the same shot has focus and is in view. The sheet's
 // first shot needs no scroll: the top of the sheet shows it, or shows what sits above the grid,
@@ -88,13 +117,14 @@ defineExpose({ focusCurrent, moveRow })
 </script>
 
 <template>
-  <div ref="grid" class="sheet-grid">
+  <div ref="grid" class="sheet-grid" :data-layout="layout" :style="{ '--photo': `${photo}px` }">
     <ShotGroup
       v-for="section in sections"
       :key="section.key"
       :section="section"
       :focused-id="focusedId"
       :notes="notes"
+      :loose="keptOnly"
       @pick="emit('pick', $event)"
       @open="emit('open', $event)"
       @retry="() => focusCurrent()"

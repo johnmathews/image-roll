@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The contact sheet, full size</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--canvas); color: var(--ink); font: 13px/18px var(--font-sans); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 20px; background: var(--ink); color: var(--on-ink); }
+  .bar a { color: inherit; }
+  .bar span { display: inline-flex; align-items: center; gap: 4px; }
+  .bar button { font: inherit; height: 28px; padding: 0 10px; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
+  .bar button[aria-pressed="true"] { background: var(--on-ink); color: var(--ink); }
+  #sheet { min-height: 0; }
+</style>
+<div class="bar"><a href="index.html">Back to the options</a>
+  <span>Theme <button data-set="theme" data-to="light">Light</button><button data-set="theme" data-to="dark">Dark</button></span>
+</div>
+<div id="sheet"></div>
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  const root = document.documentElement
+  const now = { rows: 'a', theme: root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') }
+  document.querySelector('.bar').insertAdjacentHTML('beforeend', window.IR_PHOTOS)
+  const el = document.getElementById('sheet'), live = window.IRP.mount(el, now)
+  const show = () => document.querySelectorAll('[data-set]').forEach((b) => b.setAttribute('aria-pressed', String(now[b.dataset.set] === b.dataset.to)))
+  document.querySelector('.bar').addEventListener('click', (event) => {
+    const b = event.target.closest('[data-set]'); if (!b) return
+    now[b.dataset.set] = b.dataset.to
+    if (b.dataset.set === 'theme') root.dataset.theme = b.dataset.to
+    else live.set({ [b.dataset.set]: b.dataset.to })
+    show(); el.focus({ preventScroll: true })
+  })
+  show(); el.focus({ preventScroll: true })
+})()
+</script>
+</html>

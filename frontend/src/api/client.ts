@@ -19,6 +19,7 @@
  * The browser sends the session cookie by itself: requests go to the page's own origin.
  */
 import type {
+  Counts,
   Account,
   ApproveResult,
   AskAnswer,
@@ -69,6 +70,7 @@ export const ENDPOINTS = [
   { method: 'GET', path: '/api/shots/{shot_id}/raw' },
   { method: 'POST', path: '/api/shots/{shot_id}/raw' },
   { method: 'PUT', path: '/api/rolls/{name}/decisions' },
+  { method: 'POST', path: '/api/rolls/{name}/viewed' },
   { method: 'POST', path: '/api/rolls/{name}/undo' },
   { method: 'POST', path: '/api/rolls/{name}/redo' },
   { method: 'POST', path: '/api/rolls/{name}/approve' },
@@ -248,6 +250,16 @@ export interface Client {
     decision: Decision,
     options?: { rating?: number | null },
   ): Promise<DecisionResult>
+  /**
+   * Marks shots of a roll as viewed, or takes the mark away: 1 to 500 of them (§4.27). It is no action,
+   * so an undo passes over it. With `keepalive` the request outlives the page that sent it.
+   */
+  setViewed(
+    roll: string,
+    shotIds: readonly number[],
+    viewed: boolean,
+    options?: { keepalive: true },
+  ): Promise<{ counts: Counts }>
   /** Keeps the edit of one photo, whole. Fails with `edit_conflict` when another tab saved first (§4.20). */
   saveEdit(id: number, save: EditSave): Promise<EditResult>
   /** Turns the photo a quarter clockwise, on top of its edit as it is stored then (§4.26). */
@@ -468,6 +480,7 @@ export function createClient(
     body: unknown,
     signal: AbortSignal,
     extra: Record<string, string> = {},
+    keepalive = false,
   ): Promise<T> {
     const leftAfter = changes
     let response: Response
@@ -480,6 +493,7 @@ export function createClient(
             : { Accept: 'application/json', 'Content-Type': 'application/json', ...extra },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,
+        ...(keepalive ? { keepalive } : {}),
       })
     } catch {
       throw new ApiError(0, 'unreachable', `The server did not answer ${method} ${path}.`)
@@ -528,6 +542,7 @@ export function createClient(
     limit: number = method === 'GET' ? TIMEOUTS_MS.read : TIMEOUTS_MS.write,
     outer?: AbortSignal,
     extra?: Record<string, string>,
+    keepalive?: boolean,
   ): Promise<T> {
     const controller = new AbortController()
     let stopped = false
@@ -552,7 +567,10 @@ export function createClient(
     outer?.addEventListener('abort', stop)
     const timer = setTimeout(() => controller.abort(), limit)
     try {
-      return await Promise.race([send<T>(method, path, body, controller.signal, extra), timeUp])
+      return await Promise.race([
+        send<T>(method, path, body, controller.signal, extra, keepalive),
+        timeUp,
+      ])
     } finally {
       clearTimeout(timer)
       outer?.removeEventListener('abort', stop)
@@ -686,12 +704,32 @@ export function createClient(
             'PUT',
             `/api/shots/${only}/decision`,
             rated ? { decision, rating: options.rating ?? null } : { decision },
+            TIMEOUTS_MS.write,
+            undefined,
+            undefined,
+            true,
           )
-        : request<DecisionResult>('PUT', `${roll(name)}/decisions`, {
-            decision,
-            shot_ids: [...shotIds],
-          })
+        : request<DecisionResult>(
+            'PUT',
+            `${roll(name)}/decisions`,
+            { decision, shot_ids: [...shotIds] },
+            TIMEOUTS_MS.write,
+            undefined,
+            undefined,
+            true,
+          )
     },
+    // A decision waits for this answer, so it gets a read's time and not a write's.
+    setViewed: (name, shotIds, viewed, options) =>
+      request<{ counts: Counts }>(
+        'POST',
+        `${roll(name)}/viewed`,
+        { shot_ids: [...shotIds], viewed },
+        TIMEOUTS_MS.read,
+        undefined,
+        undefined,
+        options?.keepalive,
+      ),
     saveEdit: (id, save) => request<EditResult>('PUT', `/api/shots/${id}/edit`, save),
     turnPhoto: (id) => request<EditResult>('POST', `/api/shots/${id}/edit/turn`, {}),
     setAutoExposure: (id) =>

@@ -122,7 +122,7 @@ test('⌘K is the palette, named Commands; its Keyboard shortcuts row opens the 
   const palette = page.getByRole('dialog', { name: 'Commands', exact: true })
   await expect(palette).toBeVisible()
   await expect(palette.getByText('Commands', { exact: true }).first()).toBeVisible()
-  await expect(palette.getByRole('option', { name: /Approve roll/ })).toContainText('⇧A')
+  await expect(palette.getByRole('option', { name: /Approve roll/ })).toContainText(/⇧A|Shift A/)
   await expect(palette.getByRole('option', { name: /Roll list/ })).toContainText('then')
 
   await page.keyboard.type('short')

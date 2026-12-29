@@ -71,8 +71,12 @@ export const test = base.extend<{ demo: Demo; freshDemo: Demo }, { workerDemo: D
     // Counted when it is sent, so one still on its way when the test ends counts too. One the
     // test itself stopped never reached the server.
     const changes = new Map<Request, string>()
+    // Every L leaves a shot behind, and marks it viewed. Those marks are answered here and never
+    // reach the server, so the next test finds the roll as it was.
+    await context.route('**/api/rolls/*/viewed', (route) => route.fulfill({ json: { counts: {} } }))
     context.on('request', (request) => {
       const { pathname } = new URL(request.url())
+      if (pathname.endsWith('/viewed')) return
       if (request.method() !== 'GET' && /^\/api\/(shots|rolls|presets)\//.test(pathname)) {
         changes.set(request, `${request.method()} ${pathname}`)
       }
@@ -167,6 +171,8 @@ export interface ApiShot {
   frame: number
   shape: string
   decision: 'keep' | 'undecided'
+  /** True once the reviewer moved on from the shot, or decided on it (docs/api.md §4.27). */
+  viewed: boolean
   /** A kept shot's stars, 1 to 5, or null. */
   rating: number | null
   outcome: null | 'kept' | 'not_kept' | 'set_aside' | 'deleted'
@@ -187,7 +193,7 @@ export interface ApiRoll {
     state: string
     reviewable: boolean
     undoable: number
-    counts: Record<'shots' | 'kept' | 'not_kept' | 'deleted' | 'videos', number>
+    counts: Record<'shots' | 'kept' | 'not_kept' | 'not_viewed' | 'deleted' | 'videos', number>
     upload: { status: string; reason: string | null }
     closed: boolean
     retention_days: number
@@ -236,6 +242,56 @@ export const shotOf = (roll: ApiRoll, id: number): ApiShot => {
   if (!found) throw new Error(`the demo roll has no shot ${id}`)
   return found
 }
+
+/** The word for a shot of a roll in review, as the API has it. A video reads like a photo. */
+export const stateWord = (shot: ApiShot): string =>
+  shot.decision === 'keep' ? 'Kept' : shot.viewed ? 'Rejected' : 'Not viewed'
+
+/** The words the header counts a roll in review with, after "shots" and before "videos". */
+export async function expectCounts(
+  page: Page,
+  { kept, rejected, notViewed }: { kept: number; rejected: number; notViewed: number },
+): Promise<void> {
+  const count = (name: string) => page.locator(`[data-count="${name}"]`)
+  await expect(count('kept')).toHaveText(`${kept}kept`)
+  await expect(count('rejected')).toHaveText(`${rejected}rejected`)
+  await expect(count('not-viewed')).toHaveText(`${notViewed}not viewed`)
+}
+
+/**
+ * The counts of the header, once they are the server's. A mark is on the screen at once and goes out
+ * about a second later, so the two agree after a moment.
+ */
+export async function countsAsServed(
+  page: Page,
+  demo: Demo,
+): Promise<{ kept: number; rejected: number; notViewed: number }> {
+  let counts = { kept: 0, rejected: 0, notViewed: 0 }
+  await expect(async () => {
+    const { kept, not_kept, not_viewed } = (await apiRoll(demo)).roll.counts
+    counts = { kept, rejected: not_kept - not_viewed, notViewed: not_viewed }
+    for (const [name, count] of [
+      ['kept', counts.kept],
+      ['rejected', counts.rejected],
+      ['not-viewed', counts.notViewed],
+    ] as const) {
+      expect(await page.locator(`[data-count="${name}"] b`).textContent()).toBe(String(count))
+    }
+  }).toPass({ timeout: 5000 })
+  return counts
+}
+
+/** The shots with a red cross on the sheet, by id. */
+export const crossed = (page: Page): Promise<number[]> =>
+  page
+    .locator('[data-shot-id]:has(svg.pencil[data-state="reject"])')
+    .evaluateAll((tiles) => tiles.map((each) => Number(each.getAttribute('data-shot-id'))))
+
+/** The shots that should have one while the roll is in review, by id. */
+export const rejected = (roll: ApiRoll): number[] =>
+  readingOrder(roll)
+    .filter((shot) => shot.decision !== 'keep' && shot.viewed)
+    .map((shot) => shot.id)
 
 /** True while the page's focus is on something: it is never left on the body. */
 export const hasFocus = (page: Page): Promise<boolean> =>

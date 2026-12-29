@@ -5,8 +5,8 @@
  * defaults and Save weights. At 1000px and wider it is a 340px column at the sheet's right that
  * scrolls on its own; below that it sits above the sheet.
  *
- * A slider that moves asks for a preview once it rests, and the sheet's Pick tags follow it with
- * nothing saved (stores/tuning.ts). The message says how many groups' picks change; the list
+ * A slider that moves asks for a preview once it rests, and the sheet's "Suggested" tags follow it
+ * with nothing saved (stores/tuning.ts). The message says in how many groups the suggestion moves; the list
  * under it says which. Reset sets the sliders to a new dataset's values and saves nothing. Save
  * writes the tuning file, re-ranks the roll and reads it again for the sheet.
  */
@@ -23,7 +23,7 @@ import InlineError from './InlineError.vue'
 import WeightSlider from './WeightSlider.vue'
 
 const props = defineProps<{
-  /** The groups whose pick the preview moves, against the sheet. */
+  /** The groups whose suggestion the preview moves, against the sheet. */
   changes: readonly PickChange[]
   /** How many groups the roll has. */
   total: number

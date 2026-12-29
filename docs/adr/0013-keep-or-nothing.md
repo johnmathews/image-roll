@@ -1,6 +1,6 @@
 # Keep or nothing
 
-**Status:** accepted (2026-12-12). Amends [ADR-0010](0010-keep-only-the-keepers.md): a "reject" there is now every shot not marked keep.
+**Status:** accepted (2026-12-12). Amends [ADR-0010](0010-keep-only-the-keepers.md): a "reject" there is now every shot not marked keep. Amended by [ADR-0056](0056-a-shot-is-viewed-or-not.md) (2026-12-29): on screen, a viewed shot that is not kept is Rejected, and the colour, the cross and the dimmed photo of §3 item 3 are back.
 
 This is a point-in-time decision record. It is not kept in step with the code.
 

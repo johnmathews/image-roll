@@ -52,7 +52,6 @@ import { isVideo } from '@/lib/navigation'
 import { LAYER_KEYS, type LayerId, layerOf } from '@/lib/overlay'
 import {
   editTagOf,
-  isKept,
   lengthOf,
   rankOf,
   reasonsOf,
@@ -84,7 +83,7 @@ watch(
   () => [props.name, shotId.value] as const,
   ([name, id]) => {
     if (sheet.name === name && sheet.status === 'ready') {
-      if (id !== null) sheet.focus(id)
+      if (id !== null) sheet.reveal(id)
     } else {
       void sheet.load(name, id ?? undefined)
     }
@@ -93,6 +92,13 @@ watch(
 )
 
 const ready = computed(() => sheet.status === 'ready' && sheet.name === props.name)
+// The last photo of Kept only went out here: the sheet says that none is left, and has the toast.
+watch(
+  () => ready.value && sheet.keptOnly && sheet.order.length === 0,
+  (empty) => {
+    if (empty) void backToSheet(router, props.name)
+  },
+)
 const shot = computed(() =>
   ready.value && shotId.value !== null ? sheet.shot(shotId.value) : null,
 )
@@ -168,7 +174,9 @@ function retryPreview(): void {
 
 const video = computed(() => (shot.value ? isVideo(shot.value) : false))
 const state = computed(() => (shot.value ? stateOf(shot.value) : null))
-const suggestion = computed(() => (shot.value ? suggestionOf(shot.value) : null))
+const suggestion = computed(() =>
+  shot.value ? suggestionOf(shot.value, section.value?.alone) : null,
+)
 const score = computed(() => (shot.value ? scoreOf(shot.value) : null))
 const rank = computed(() =>
   shot.value && section.value ? rankOf(shot.value, section.value.ranked) : null,
@@ -278,7 +286,7 @@ const hints = computed<KeyHint[]>(() => [
   ...(deciding.value
     ? [
         { keys: [keycap('keep')], does: copy.keys.keep },
-        { keys: [keycap('clear')], does: copy.keys.clear },
+        { keys: [keycap('reject')], does: copy.keys.reject },
         { keys: [CAPS.one, CAPS.five], does: copy.keys.rate, range: true },
       ]
     : []),
@@ -290,15 +298,15 @@ const hints = computed<KeyHint[]>(() => [
 ])
 
 const taking =
-  (action: () => void) =>
+  (action: (held: boolean) => void) =>
   (event: KeyboardEvent): void => {
     if (!shot.value) return
     event.preventDefault()
-    action()
+    action(event.repeat)
   }
 
-const next = taking(() => sheet.move(1))
-const previous = taking(() => sheet.move(-1))
+const next = taking((held) => sheet.move(1, held))
+const previous = taking((held) => sheet.move(-1, held))
 const clear = taking(() => sheet.decideAndMove('undecided'))
 const rate = (stars: number): void => sheet.rateAndMove(stars)
 /**
@@ -513,13 +521,10 @@ onBeforeUnmount(() => {
             <span
               v-if="state"
               class="inline-flex items-center gap-1 whitespace-nowrap"
-              :class="{
-                'caption-strong text-keep': isKept(shot),
-                'caption text-ink-secondary': !isKept(shot),
-              }"
+              :class="state.tone"
               data-part="state"
             >
-              <StateGlyph v-if="state.glyph" :name="state.glyph" />{{ state.word
+              <StateGlyph :name="state.glyph" />{{ state.word
               }}<ShotStars v-if="stars !== null" :stars="stars" class="ml-0.5" />
             </span>
             <PhotoTag v-if="suggestion" :pick="suggestion.pick">{{ suggestion.text }}</PhotoTag>

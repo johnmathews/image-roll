@@ -264,6 +264,9 @@ class Shot:
     model: str | None = None
     #: The shot's stars, 1 to 5, or ``None`` for none. Only a kept shot holds any (ADR-0022).
     rating: int | None = None
+    #: Whether the reviewer moved on from the shot or decided on it (ADR-0056). A kept shot always
+    #: is. For the review screen alone: what is kept, uploaded or deleted never depends on it.
+    viewed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

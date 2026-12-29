@@ -66,7 +66,7 @@ async function openWeights(page: Page, demo: Demo): Promise<void> {
   await page.locator('#weight-sharpness').focus()
   await page.keyboard.press('Home')
   await expect(page.locator('[data-part="weights-message"] [data-part="heading"]')).toHaveText(
-    /^Picks change in \d+ of \d+ groups$/,
+    /^Suggestions change in \d+ of \d+ groups$/,
   )
   await page.locator('[data-part="weights-groups"] summary').click()
   await expect(page.locator('[data-part="pick-move"]').first()).toBeVisible()
@@ -93,7 +93,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await page.keyboard.press('p')
       await page.keyboard.press('p')
       await expect(page.locator('[data-part="toast"]')).toBeVisible()
-      await expect(page.locator('svg.pencil')).toHaveCount(2)
+      await expect(page.locator('svg.pencil[data-state="keep"]')).toHaveCount(2)
     },
   },
   {
@@ -104,7 +104,34 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       await page.keyboard.press('h') // P moved on: back to the kept shot
       await page.keyboard.press('u')
       await expect(page.locator('[data-part="toast"]')).toContainText('Cleared the keep')
-      await expect(page.locator('svg.pencil')).toHaveCount(0)
+      await expect(page.locator('svg.pencil[data-state="keep"]')).toHaveCount(0)
+    },
+  },
+  {
+    name: 'the contact sheet with the groups side by side and the largest photos',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.keyboard.press('v')
+      for (let press = 0; press < 3; press += 1) await page.keyboard.press('=')
+      await expect(page.locator('[data-shot-id]').first()).toBeVisible()
+    },
+  },
+  {
+    name: 'Kept only, with the photos that were kept',
+    open: async (page, demo) => {
+      const order = readingOrder(await apiRoll(demo))
+      await decide(demo, [order[0]!.id, order[4]!.id], 'keep')
+      await openSheet(page, demo)
+      await page.locator('#kept-only').click()
+      await expect(page.locator('[data-shot-id]:visible')).toHaveCount(2)
+    },
+  },
+  {
+    name: 'Kept only with nothing kept',
+    open: async (page, demo) => {
+      await openSheet(page, demo)
+      await page.locator('#kept-only').click()
+      await expect(page.locator('[data-shot-id]:visible')).toHaveCount(0)
     },
   },
   {
@@ -143,7 +170,7 @@ const SCREENS: { name: string; open: (page: Page, demo: Demo) => Promise<void> }
       const order = readingOrder(await apiRoll(demo))
       await keepAllBut(demo, order, [order[0]!.id, order[1]!.id])
       await openSheet(page, demo)
-      await expect(page.locator('[data-count="not-kept"] b')).toHaveText('2')
+      await expect(page.locator('[data-count="kept"] b')).toHaveText(String(order.length - 2))
       await page.getByRole('button', { name: 'Approve roll' }).click()
       await page.getByRole('button', { name: 'Show discarded' }).click()
       await expect(page.locator('[data-part="showing"]')).toBeVisible()
@@ -605,7 +632,8 @@ test.describe('touch targets at 390px', () => {
       'Rolls',
       'Search',
       'Commands',
-      'Weights',
+      /^Kept only/,
+      'Suggestions',
       'Approve roll',
     ])
     expect(await smallTargets(page, HEADER_CONTROLS), 'the contact sheet').toEqual([])

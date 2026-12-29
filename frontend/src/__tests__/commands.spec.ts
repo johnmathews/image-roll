@@ -18,7 +18,8 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
     canNext: true,
     canPrevious: true,
     reviewable: true,
-    picksToKeep: 2,
+    suggestedToKeep: 2,
+    layout: null,
     rolls: [rollHead(), other],
     currentRoll: rollHead().name,
     otherTheme: 'light',
@@ -42,7 +43,12 @@ function context(overrides: Partial<CommandContext> = {}): CommandContext {
       back: noop,
       undo: noop,
       redo: noop,
-      keepPicks: noop,
+      keepSuggested: noop,
+      toggleKeptOnly: noop,
+      toggleRows: noop,
+      growPhotos: noop,
+      shrinkPhotos: noop,
+      toggleSuggestions: noop,
       approve: noop,
       goTo: noop,
       switchTheme: noop,
@@ -89,7 +95,7 @@ describe('the command palette’s list', () => {
       'Auto exposure',
       'Open shot',
       'Undo',
-      'Keep picks',
+      'Keep suggested photos',
       'Approve roll',
       'Roll list',
       'Open presets',
@@ -293,8 +299,50 @@ describe('the command palette’s list', () => {
   })
 
   it('leaves out a batch command with nothing to do', () => {
-    expect(labels(context({ picksToKeep: 0 }))).not.toContain('Keep picks')
-    expect(labels(context({ picksToKeep: 1 }))).toContain('Keep picks')
+    expect(labels(context({ suggestedToKeep: 0 }))).not.toContain('Keep suggested photos')
+    expect(labels(context({ suggestedToKeep: 1 }))).toContain('Keep suggested photos')
+  })
+
+  it('finds Keep suggested photos by “pick”, the word its tag had', () => {
+    const found = filterCommands(buildCommands(context()), 'pick').flatMap((each) => each.commands)
+    expect(found.map(({ label }) => label)).toEqual(['Keep suggested photos'])
+  })
+
+  it('changes how the sheet shows, and names what each row would do now', () => {
+    const shows = (layout: Partial<NonNullable<CommandContext['layout']>>, over = {}) => {
+      const all = {
+        keptOnly: false,
+        rows: true,
+        canGrow: true,
+        canShrink: true,
+        suggestions: false,
+      }
+      const roll = buildCommands(context({ layout: { ...all, ...layout }, ...over })).find(
+        ({ title }) => title === 'Roll',
+      )!
+      return roll.commands
+        .filter(({ id }) => !['undo', 'keep-suggested', 'approve'].includes(id))
+        .map((each) => [each.label, capOf(each)])
+    }
+    expect(shows({})).toEqual([
+      ['Show kept only', 'F'],
+      ['Let groups share a row', 'V'],
+      ['Larger photos', '+'],
+      ['Smaller photos', '−'],
+      ['Open suggestions', undefined],
+    ])
+    expect(shows({ keptOnly: true, rows: null, canGrow: false, suggestions: true })).toEqual([
+      ['Show all photos', 'F'],
+      ['Smaller photos', '−'],
+      ['Close suggestions', undefined],
+    ])
+    // Between the two presses of Approve roll, on a phone; and on a roll past review.
+    const nothing = { keptOnly: null, rows: null, canGrow: false, canShrink: false }
+    expect(shows({ ...nothing, suggestions: null })).toEqual([])
+    expect(shows({ rows: false, suggestions: null }, { reviewable: false })[1]).toEqual([
+      'Give each group its own row',
+      'V',
+    ])
   })
 
   it('offers the way back on the shot detail view', () => {
@@ -434,7 +482,7 @@ describe('the command palette’s list', () => {
       filterCommands(sections, query).flatMap((s) => s.commands.map((command) => command.label))
 
     expect(found('approve')).toEqual(['Approve roll'])
-    expect(found('KEEP')).toEqual(['Keep shot', 'Keep picks'])
+    expect(found('KEEP')).toEqual(['Keep shot', 'Keep suggested photos'])
     expect(found('rating 2')).toEqual(['Rate shot 2 stars'])
     expect(found('reject')).toEqual([])
     expect(found('uploaded')).toEqual(['2026-12-02_x100vi_02'])
@@ -458,7 +506,7 @@ describe('the palette’s keys and its Help row (mockup 261213-shortcut-sheet, A
     expect(keyOf('theme')).toBe('⇧T')
     expect(keyOf('shortcuts')).toBe('?')
     expect(keyOf('log-out')).toBeUndefined()
-    expect(keyOf('keep-picks')).toBeUndefined()
+    expect(keyOf('keep-suggested')).toBeUndefined()
   })
 
   it('lists Roll list first under Go to, on every screen, and runs it', () => {

@@ -32,12 +32,14 @@ import {
   sheetOpen,
   useAppShortcuts,
 } from '@/composables/shortcuts'
+import { useSheetLayout } from '@/composables/sheetLayout'
 import { useTheme } from '@/composables/theme'
 import { buildCommands } from '@/lib/commands'
 import * as copy from '@/lib/copy'
 import { type ShortcutId, goPlaces, shortcutGroups } from '@/lib/keymap'
 import { serverSays } from '@/lib/failures'
 import { starsOf } from '@/lib/shot'
+import { suggestedToKeep as photosToKeep } from '@/lib/tuning'
 import { lastRoll, logOut as endSession, typingKept } from '@/router'
 import { backToSheet } from '@/router/backToSheet'
 import { usePreferencesStore } from '@/stores/preferences'
@@ -45,6 +47,7 @@ import { useProgressStore } from '@/stores/progress'
 import { useRollsStore } from '@/stores/rolls'
 import { useSessionStore } from '@/stores/session'
 import { useSheetStore } from '@/stores/sheet'
+import { hasSuggestions, useTuningStore } from '@/stores/tuning'
 
 const route = useRoute()
 const router = useRouter()
@@ -54,6 +57,8 @@ const sheet = useSheetStore()
 const progress = useProgressStore()
 const preferences = usePreferencesStore()
 const { other, toggle } = useTheme()
+const tuning = useTuningStore()
+const layout = useSheetLayout()
 
 /**
  * False until the first address is settled, which waits for the server to say whether this
@@ -88,13 +93,22 @@ const onRoll = computed(
   () => screen.value !== 'other' && sheet.status === 'ready' && sheet.name === currentRoll.value,
 )
 
-/** The suggested picks not marked keep yet. A suggested skip needs no command: it is not marked keep. */
-const picksToKeep = computed(() =>
-  onRoll.value
-    ? sheet.order
-        .filter((shot) => shot.analysis?.suggestion === 'pick' && shot.decision !== 'keep')
-        .map((shot) => shot.id)
-    : [],
+/** The photos the app suggests that are not kept yet, whatever the sheet shows. A suggested skip needs no command. */
+const suggestedToKeep = computed(() =>
+  onRoll.value ? photosToKeep(sheet.all, tuning.roll === sheet.name ? tuning.previewed : null) : [],
+)
+
+/** How the sheet shows, for the palette (docs/frontend.md §5.2): only on the sheet itself. */
+const sheetShows = computed(() =>
+  onRoll.value && screen.value === 'sheet' && !sheet.large
+    ? {
+        keptOnly: sheet.approval.step === 'idle' ? sheet.keptOnly : null,
+        rows: sheet.keptOnly || !layout.wide.value ? null : layout.rows.value,
+        canGrow: layout.canGrow.value,
+        canShrink: layout.canShrink.value,
+        suggestions: hasSuggestions(sheet.roll) ? tuning.open : null,
+      }
+    : null,
 )
 
 /** Where the focused shot is among the shots the sheet shows, or -1. */
@@ -260,7 +274,8 @@ const sections = computed(() =>
     canRedo: onRoll.value && sheet.canRedo,
     canEdit: onRoll.value && canEdit.value,
     editing: onEdit.value ? editCommands.value : null,
-    picksToKeep: picksToKeep.value.length,
+    suggestedToKeep: suggestedToKeep.value.length,
+    layout: sheetShows.value,
     rolls: rolls.rolls,
     currentRoll: currentRoll.value,
     otherTheme: other(),
@@ -290,7 +305,12 @@ const sections = computed(() =>
       },
       undo: () => void sheet.undo(),
       redo: () => void sheet.redo(),
-      keepPicks: () => void sheet.decide('keep', picksToKeep.value),
+      keepSuggested: () => void sheet.decide('keep', suggestedToKeep.value),
+      toggleKeptOnly: () => sheet.toggleKeptOnly(),
+      toggleRows: layout.toggleRows,
+      growPhotos: layout.grow,
+      shrinkPhotos: layout.shrink,
+      toggleSuggestions: () => tuning.toggle(),
       approve: () => void beginApprove(false),
       goTo: (name) => void toSheet(name),
       switchTheme: toggle,
@@ -349,11 +369,14 @@ function sheetClosed(): void {
 
 /** The server changes rolls by itself: an analysis ends, an upload ends. Look again on return. */
 function onVisible(): void {
-  if (document.visibilityState === 'visible' && inApp.value) {
+  if (document.visibilityState === 'hidden') sheet.sendMarksNow()
+  else if (inApp.value) {
     void rolls.load()
     void progress.poll()
   }
 }
+/** The page may never come back, so the marks that wait go now (docs/frontend.md §6.4). */
+const onLeave = (): void => sheet.sendMarksNow()
 
 /** The ready roll's shots, from the roll list. */
 const readyShots = computed(() => {
@@ -408,6 +431,7 @@ watch(
 onMounted(() => {
   window.addEventListener('keydown', onPaletteKey)
   document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('pagehide', onLeave)
   // jsdom has no matchMedia: a window that cannot say is taken as one with keys.
   if (typeof window.matchMedia === 'function') {
     phoneQuery = window.matchMedia(PHONE)
@@ -418,6 +442,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onPaletteKey)
   document.removeEventListener('visibilitychange', onVisible)
+  window.removeEventListener('pagehide', onLeave)
   phoneQuery?.removeEventListener('change', readPhone)
   progress.stop()
 })

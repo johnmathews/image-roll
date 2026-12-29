@@ -9,7 +9,8 @@
 import type { Drawing } from '@/lib/drawing'
 
 /**
- * A shot is undecided or keep (ADR-0013). Every shot starts undecided, and only a shot marked
+ * What the server stores: undecided or keep (ADR-0013). On screen a shot that is not kept is Rejected
+ * or Not viewed, by `viewed` (ADR-0056). Every shot starts undecided, and only a shot marked
  * keep goes on: at Approve every other shot is set aside and later deleted.
  */
 export type Decision = 'keep' | 'undecided'
@@ -49,6 +50,8 @@ export interface Counts {
   shots: number
   kept: number
   not_kept: number
+  /** The shots neither kept nor viewed. 0 past review. */
+  not_viewed: number
   deleted: number
   videos: number
 }
@@ -234,6 +237,8 @@ export interface Shot {
    * (§4.3, mockup 261216-star-ratings). A roll past review keeps its keepers' stars.
    */
   rating: number | null
+  /** Whether the reviewer moved on from it or decided on it (§4.3 item 14). A kept shot always is. */
+  viewed: boolean
   /** Whether it has a saved edit (§4.20). A server from before edits leaves it out. */
   edited?: boolean
   /** Null while the roll is in review. */
@@ -547,6 +552,9 @@ export interface DecisionChange {
    */
   from_rating?: number | null
   to_rating?: number | null
+  /** Whether it was viewed, before and after. */
+  from_viewed: boolean
+  to_viewed: boolean
 }
 
 /** The answer to both decision routes (§4.6). */
@@ -734,11 +742,8 @@ export interface ProgressRun {
   card_unmounts: boolean | null
 }
 
-/**
- * A shot's state as search lists it (§4.14): kept or undecided while its roll is under review,
- * kept or rejected once the roll is approved.
- */
-export type FoundState = 'kept' | 'undecided' | 'rejected'
+/** A shot's state in the words of the screens, as search lists it (§4.14). */
+export type FoundState = 'kept' | 'rejected' | 'not_viewed'
 
 /** One shot `GET /api/search/shots` found (§4.14). */
 export interface FoundShot {
@@ -751,12 +756,13 @@ export interface FoundShot {
   capture_time: string | null
   make: string | null
   model: string | null
-  /** The shot's analysis group and the group's place in its roll, from 0. Null without one. */
-  group: { id: number; position: number } | null
+  /** The shot's analysis group, its place in its roll from 0, and how many shots it holds. Null without one. */
+  group: { id: number; position: number; size: number } | null
   /** What its tile shows: "Blurry", "Soft", "Exact duplicate", … */
   reasons: string[]
   suggestion: Suggestion | null
   decision: Decision
+  viewed: boolean
   outcome: Outcome | null
   state: FoundState
   /** The photo without its edit. */

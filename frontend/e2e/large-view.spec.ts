@@ -33,7 +33,7 @@ test('E opens the large view, P keeps and shows the next shot large, Esc goes ba
   await expect(large(page)).toBeVisible()
   await expect(page.getByRole('dialog', { name: `${first.name}, full screen` })).toBeVisible()
   await expect(bar(page)).toContainText(`${first.frame}${first.name}`)
-  await expect(bar(page)).toContainText('Undecided')
+  await expect(bar(page)).toContainText('Not viewed')
   await expect(bar(page)).toContainText('Next and previous')
   // Over the whole window: the roll list and the header are under it.
   const box = (await large(page).boundingBox())!
@@ -117,7 +117,7 @@ test('L and H move without deciding, E goes back, and Z shows the shot it undid'
   await expect(bar(page)).toContainText(order[2]!.name)
   await page.keyboard.press('z')
   await expect(bar(page)).toContainText(order[1]!.name)
-  await expect(bar(page)).toContainText('Undecided')
+  await expect(bar(page)).toContainText('Rejected')
 
   await page.keyboard.press('e')
   await expect(large(page)).toHaveCount(0)
@@ -255,7 +255,7 @@ test('a decision the server refuses is said inside the large view, and on the sh
   await expect(inView).toHaveCount(1)
   await expect(inView).toHaveAttribute('role', 'alert')
   await expect(inView).toContainText(`The keep for ${first.name} wasn’t saved.`)
-  await expect(inView).toContainText(`${first.name} is still undecided.`)
+  await expect(inView).toContainText(`${first.name} isn’t kept.`)
   await expect(inView).toContainText('Another process holds the catalogue. Try again.')
   await expect(large(page).locator('[data-part="toast"]')).toHaveCount(0)
   // One copy on the page: the sheet under the view leaves its own out while the view is open.

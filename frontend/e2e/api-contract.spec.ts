@@ -58,6 +58,7 @@ test('the roll list has the fields the app reads', async ({ demo }) => {
       'deleted',
       'kept',
       'not_kept',
+      'not_viewed',
       'shots',
       'videos',
     ])
@@ -84,6 +85,7 @@ test('a roll has the fields the contact sheet reads', async ({ demo }) => {
         'frame',
         'shape',
         'decision',
+        'viewed',
         'capture_time',
         'format_label',
         'formats',
@@ -95,6 +97,7 @@ test('a roll has the fields the contact sheet reads', async ({ demo }) => {
     )
     expect(SHAPES).toContain(shot.shape)
     expect(DECISIONS).toContain(shot.decision)
+    expect(typeof shot.viewed).toBe('boolean')
     if (shot.analysis !== null) {
       expect(Object.keys(shot.analysis)).toEqual(
         expect.arrayContaining([

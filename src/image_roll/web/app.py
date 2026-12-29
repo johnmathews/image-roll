@@ -112,7 +112,7 @@ from image_roll.web.writes import CountWrites, WritesInProgress
 #: Where the front end's build goes when ``create_app`` is given no folder.
 DEFAULT_STATIC_DIR = Path(__file__).with_name("static")
 
-#: The most shots one decision request may name.
+#: The most shots one request may name.
 MAX_BATCH = 500
 #: SQLite's largest row id. A larger number cannot be a shot's id.
 _MAX_ID = 2**63 - 1
@@ -166,12 +166,21 @@ class DecisionBody(_Body):
         return value
 
 
+#: The shots that a write names.
+type _Batch = Annotated[
+    list[Annotated[int, Field(ge=1, le=_MAX_ID, strict=True)]],
+    Field(min_length=1, max_length=MAX_BATCH),
+]
+
+
 class DecisionsBody(_Body):
     decision: _Settable
-    shot_ids: Annotated[
-        list[Annotated[int, Field(ge=1, le=_MAX_ID, strict=True)]],
-        Field(min_length=1, max_length=MAX_BATCH),
-    ]
+    shot_ids: _Batch
+
+
+class ViewedBody(_Body):
+    shot_ids: _Batch
+    viewed: StrictBool
 
 
 class EditBody(_Body):
@@ -497,7 +506,8 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             **review.steps(catalogue, roll),
         }
 
-    # The two decision routes change a roll under review only, so their counts need no file.
+    # These routes, and the one for viewed, change a roll under review only, so their counts
+    # need no file.
 
     @app.put("/api/shots/{shot_id}/decision", dependencies=json_only)
     def set_decision(shot_id: ShotId, body: DecisionBody) -> Json:
@@ -576,6 +586,19 @@ def create_app(settings: Settings, *, static_dir: Path | None = None) -> FastAPI
             roll = catalogue.get_roll(name)
             shots = shots_in(catalogue, roll, body.shot_ids, "Couldn't set the decisions")
             return decided(catalogue, roll, shots, body.decision)
+
+    @app.post("/api/rolls/{name}/viewed", dependencies=json_only)
+    def set_viewed(name: str, body: ViewedBody) -> Json:
+        # No action, so no undo reaches it and a redo stays possible (docs/api.md §4.27).
+        with writing, open_catalogue() as catalogue:
+            roll = catalogue.get_roll(name)
+            shots = shots_in(
+                catalogue, roll, body.shot_ids, "Couldn't save which photos were viewed"
+            )
+            catalogue.set_viewed(
+                roll.id, [shot.id for shot in shots], body.viewed, actor=review.ACTOR
+            )
+            return {"counts": payloads.counts(catalogue.list_shots(roll.id))}
 
     @app.post("/api/rolls/{name}/undo", dependencies=json_only)
     def undo(name: str, body: EmptyBody) -> Json:

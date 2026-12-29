@@ -74,7 +74,7 @@ describe('a shot’s mark and its place for a photo', () => {
   const tile = (props: Partial<InstanceType<typeof ShotTile>['$props']> = {}) =>
     mount(ShotTile, { props: { shot: shot(4), ranked: 0, focused: false, ...props } })
 
-  it('draws the loop round a kept shot and no mark on an undecided one', () => {
+  it('draws the loop round a kept shot, a cross on a rejected one and no mark on one not viewed', () => {
     const kept = tile({ shot: shot(4, { decision: 'keep' }) })
     expect(kept.findAll('svg.pencil')).toHaveLength(1)
     expect(kept.get('svg.pencil').attributes('data-state')).toBe('keep')
@@ -97,12 +97,18 @@ describe('a shot’s mark and its place for a photo', () => {
     expect(wrapper.get('article').attributes('aria-label')).toMatch(/, kept,/)
   })
 
-  it('says Rejected, with no loop, for a shot the approval did not keep', () => {
+  it('says Rejected for a shot the approval did not keep, with a cross while its photo still shows', () => {
     for (const outcome of ['not_kept', 'set_aside', 'deleted'] as const) {
-      const wrapper = tile({ shot: shot(4, { outcome }) })
-      expect(wrapper.find('svg.pencil').exists(), outcome).toBe(false)
+      const wrapper = tile({
+        shot: shot(4, { outcome }),
+        setAside: outcome === 'set_aside',
+        deleted: outcome === 'deleted',
+      })
+      const gone = outcome !== 'not_kept'
+      expect(wrapper.find('svg.pencil[data-state="reject"]').exists(), outcome).toBe(!gone)
+      expect(wrapper.find('svg.pencil[data-state="keep"]').exists(), outcome).toBe(false)
       expect(wrapper.get('[data-part="state"]').text(), outcome).toBe('Rejected')
-      expect(wrapper.get('[data-part="state"]').classes(), outcome).not.toContain('text-keep')
+      expect(wrapper.get('[data-part="state"]').classes(), outcome).toContain('text-reject')
       expect(wrapper.get('article').attributes('aria-label'), outcome).toMatch(/, rejected,/)
     }
   })

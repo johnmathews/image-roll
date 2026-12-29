@@ -43,15 +43,16 @@ export interface Box {
   bottom: number
 }
 
-/** Tiles whose tops are closer than this many pixels are on one row. */
-const SAME_ROW = 4
-
 const middle = (box: Box): number => (box.left + box.right) / 2
 
 /**
  * The up and down arrows: the shot in the nearest row above or below whose middle is closest
- * to this one's. Groups share the sheet's columns, so "directly below" is the same column.
- * On the top or the bottom row focus stays where it is.
+ * to this one's. On the top or the bottom row focus stays where it is.
+ *
+ * Boxes side by side have headers and captions of different heights, so the tiles of one row start
+ * at different heights. Two tiles are on one row when their tops are within half a tile of each other,
+ * and the nearest row is every tile within half a tile of the nearest one. As near to the middle, the
+ * tile that starts nearest wins.
  */
 export function rowStep(
   boxes: readonly Box[],
@@ -62,18 +63,18 @@ export function rowStep(
   if (first === undefined) return null
   const from = boxes.find((box) => box.id === current)
   if (from === undefined) return first.id
-  // A tile belongs to another row when it starts below this one's foot, or ends above its head.
-  const beyond = boxes.filter((box) =>
-    direction === 1 ? box.top >= from.bottom : box.bottom <= from.top,
-  )
+  const apart = Math.min(...boxes.map((box) => box.bottom - box.top)) / 2
+  const away = (box: Box): number => (box.top - from.top) * direction
+  const beyond = boxes.filter((box) => away(box) > apart)
   if (beyond.length === 0) return from.id
-  const nearestRow =
-    direction === 1
-      ? Math.min(...beyond.map((box) => box.top))
-      : Math.max(...beyond.map((box) => box.top))
-  // Two groups on one row of the sheet can differ by a fraction of a pixel.
-  const row = beyond.filter((box) => Math.abs(box.top - nearestRow) < SAME_ROW)
-  return row.reduce((best, box) =>
-    Math.abs(middle(box) - middle(from)) < Math.abs(middle(best) - middle(from)) ? box : best,
-  ).id
+  const nearest = Math.min(...beyond.map(away))
+  // Whole pixels: columns that are the same can differ by a fraction of one.
+  const aside = (box: Box): number => Math.round(Math.abs(middle(box) - middle(from)))
+  return beyond
+    .filter((box) => away(box) - nearest <= apart)
+    .reduce((best, box) =>
+      aside(box) < aside(best) || (aside(box) === aside(best) && away(box) < away(best))
+        ? box
+        : best,
+    ).id
 }

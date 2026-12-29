@@ -12,7 +12,9 @@ import contextlib
 import fcntl
 import hashlib
 import shutil
+import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
 
@@ -88,6 +90,9 @@ def test_the_photos_not_kept_become_a_new_roll_and_no_byte_changes(
     settings: Settings, catalogue: Catalogue, closed_roll: MakeRoll
 ) -> None:
     built = closed_roll(OLD)
+    # Whoever closed the roll had viewed them.
+    with closing(sqlite3.connect(settings.catalogue_db, autocommit=True)) as plain:
+        plain.execute("UPDATE shots SET viewed = 1")
     library = tree(settings.library)
     aside = tree(settings.rejected / OLD)
     preview = cache_path(settings, OLD, "a" * 64, ProxySize.PREVIEW)
@@ -112,7 +117,7 @@ def test_the_photos_not_kept_become_a_new_roll_and_no_byte_changes(
     assert catalogue.get_roll(NEW) == done.roll
     shots = catalogue.list_shots(done.roll.id)
     assert {shot.key for shot in shots} == set(NOT_KEPT)
-    assert {shot.decision for shot in shots} == {Decision.UNDECIDED}
+    assert {(shot.decision, shot.viewed) for shot in shots} == {(Decision.UNDECIDED, False)}
     files = catalogue.list_files(roll_id=done.roll.id)
     assert {str(record.rel_path) for record in files} == set(NOT_KEPT_PATHS)
     assert {(record.stage, record.set_aside_at) for record in files} == {(Stage.INBOX, None)}

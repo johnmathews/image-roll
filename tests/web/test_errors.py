@@ -164,6 +164,7 @@ def test_with_debug_on_the_api_documents_itself_under_api(shared: Settings) -> N
         "/api/rolls/{name}",
         "/api/rolls/{name}/decisions",
         "/api/rolls/{name}/undo",
+        "/api/rolls/{name}/viewed",
         "/api/rolls/{name}/redo",
         "/api/rolls/{name}/approve",
         "/api/shots/{shot_id}",

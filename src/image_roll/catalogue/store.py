@@ -135,6 +135,7 @@ _logger = logging.getLogger("image_roll.catalogue")
 ROLL_CREATED = "roll_created"
 DECISION_CHANGED = "decision_changed"
 RATING_CHANGED = "rating_changed"
+SHOTS_VIEWED = "shots_viewed"
 STAGE_CHANGED = "stage_changed"
 ROLL_STATE_CHANGED = "roll_state_changed"
 ROLL_RETIRED = "roll_retired"
@@ -158,6 +159,7 @@ STATE_CHANGE_ACTIONS: frozenset[str] = frozenset(
         ROLL_CREATED,
         DECISION_CHANGED,
         RATING_CHANGED,
+        SHOTS_VIEWED,
         STAGE_CHANGED,
         ROLL_STATE_CHANGED,
         ROLL_RETIRED,
@@ -290,7 +292,8 @@ class Event:
 
 @dataclass(frozen=True, slots=True)
 class DecisionChange:
-    """One shot's decision and stars before and after a call to :meth:`Catalogue.set_decisions`."""
+    """One shot's decision, stars and whether it was viewed, before and after a call to
+    :meth:`Catalogue.set_decisions`."""
 
     shot_id: int
     old: Decision
@@ -298,6 +301,9 @@ class DecisionChange:
     #: The stars before and after, 1 to 5, or ``None`` for none (ADR-0022).
     old_rating: int | None = None
     new_rating: int | None = None
+    #: Whether the shot was viewed before, and is now (ADR-0056).
+    old_viewed: bool = field(kw_only=True)
+    new_viewed: bool = field(kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +349,8 @@ class ShotMatch:
     reason_counted: bool = False
     shape: ShotShape | None = None
     suggestion: Suggestion | None = None
+    #: Leave out a shot that is alone in its group.
+    has_company: bool = False
 
 
 #: What follows a reason before its count: "Eyes closed" then " (2 of 5 faces)".
@@ -360,6 +368,8 @@ class FoundShot:
     #: The shot's analysis: all ``None``, and ``has_preview`` false, without one.
     group_id: int | None
     group_position: int | None
+    #: How many shots its group holds, itself included.
+    group_size: int | None
     position: int | None
     rank: int | None
     suggestion: Suggestion | None
@@ -384,17 +394,19 @@ class KeptRaw:
 #: :class:`ShotMatch` and holds only placeholders for its values.
 _SEARCH_SHOTS = """
 WITH numbered AS (
-    SELECT id, roll_id, key, shape, decision, capture_time, make, model, rating,
+    SELECT id, roll_id, key, shape, decision, capture_time, make, model, rating, viewed,
            ROW_NUMBER() OVER (
                PARTITION BY roll_id ORDER BY capture_time IS NULL, capture_time, key
            ) AS frame
     FROM shots
-)
+),
+sizes AS (SELECT group_id, COUNT(*) AS shots FROM analysis_shots GROUP BY group_id)
 SELECT n.id, n.roll_id, n.key, n.shape, n.decision, n.capture_time, n.make, n.model, n.rating,
-       n.frame,
+       n.viewed, n.frame,
        rolls.name AS roll_name, rolls.source AS roll_source, rolls.state AS roll_state,
        rolls.created_at AS roll_created_at,
-       a.group_id, g.position AS group_position, a.position, a.rank, a.suggestion,
+       a.group_id, g.position AS group_position, sizes.shots AS group_size, a.position, a.rank,
+       a.suggestion,
        a.suggestion_reason, a.source_file_id,
        (SELECT json_group_array(DISTINCT stage) FROM files WHERE files.shot_id = n.id)
            AS stages,
@@ -408,6 +420,7 @@ FROM numbered AS n
 JOIN rolls ON rolls.id = n.roll_id
 LEFT JOIN analysis_shots AS a ON a.shot_id = n.id
 LEFT JOIN analysis_groups AS g ON g.id = a.group_id
+LEFT JOIN sizes ON sizes.group_id = a.group_id
 {where}
 ORDER BY n.roll_id DESC, g.position IS NULL, g.position, a.rank IS NULL, a.rank, a.position,
          n.frame
@@ -881,6 +894,8 @@ class Catalogue:
         if match.suggestion is not None:
             conditions.append("a.suggestion = ?")
             parameters.append(match.suggestion.value)
+        if match.has_company:
+            conditions.append("sizes.shots > 1")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         return [
             _found_shot(row) for row in self._select(_SEARCH_SHOTS.format(where=where), parameters)
@@ -952,7 +967,8 @@ class Catalogue:
         ``decision`` is returned unchanged and nothing is logged. ``Decision.REJECT``
         is a fault in the caller (``ValueError``): no decision is set to it (ADR-0013).
         Clearing a keep clears the shot's stars too, logged as ``rating_changed``
-        (ADR-0022). Keep leaves the stars as they are.
+        (ADR-0022). Keep leaves the stars as they are. A change marks the shot viewed
+        (ADR-0056).
         """
         _require_actor(actor)
         _require_current(decision)
@@ -970,8 +986,8 @@ class Catalogue:
             if shot.decision is decision:
                 return shot
             rating = shot.rating if decision is Decision.KEEP else None
-            self._change_shot(shot, decision, rating, actor)
-        return replace(shot, decision=decision, rating=rating)
+            self._change_shot(shot, decision, rating, True, actor)
+        return replace(shot, decision=decision, rating=rating, viewed=True)
 
     def set_decisions(
         self,
@@ -983,6 +999,7 @@ class Catalogue:
         detail: Mapping[str, Any] | None = None,
         always_record: bool = False,
         ratings: Mapping[int, int | None] | None = None,
+        viewed: Mapping[int, bool | None] | None = None,
     ) -> tuple[DecisionChange, ...]:
         """Set the decisions and stars of several shots of one roll and log them as one action.
 
@@ -990,24 +1007,31 @@ class Catalogue:
         (``None``). A shot it leaves out keeps its stars while it stays kept, and
         loses them when its keep is cleared: only a kept shot holds stars (ADR-0022).
 
+        Each shot that changes is marked viewed (ADR-0056). ``viewed`` says otherwise for a
+        shot named in ``decisions``: true or false, or ``None`` to leave it as it is, as an
+        undo does. A kept shot is viewed whatever it says.
+
         One transaction makes every change, writes a ``decision_changed`` event for
         each decision that moves and a ``rating_changed`` event for each change of
         stars, and then one event named ``action`` for the roll. That event's
         detail is ``detail`` plus ``changes``: each real change as ``shot_id``,
-        ``old``, ``new``, ``old_rating`` and ``new_rating``, in the order given. So
-        a decision and the record of the action it belongs to exist together or not
-        at all: any failure leaves no decision changed and no event written.
+        ``old``, ``new``, ``old_rating``, ``new_rating``, ``old_viewed`` and
+        ``new_viewed``, in the order given. So a decision and the record of the action
+        it belongs to exist together or not at all: any failure leaves no decision
+        changed and no event written.
 
         Returns the real changes. A shot that already has its decision and its
-        stars is not one; a change of stars alone is. When nothing changes, nothing
-        is logged, unless ``always_record`` asks for the ``action`` event anyway.
+        stars is not one, unless ``viewed`` names it and changes that. A change of
+        stars alone is one. When nothing changes, nothing is logged, unless
+        ``always_record`` asks for the ``action`` event anyway.
 
         Raises :class:`RollNotReviewableError` when the roll is not in
         ``REVIEWABLE_ROLL_STATES`` and :class:`UnknownShotError` for an unknown
         shot. A shot of another roll, the decision ``reject`` (ADR-0013), an
         ``action`` that is empty or in ``STATE_CHANGE_ACTIONS``, and stars that are
         not 1 to 5, are for a shot this call does not keep or are for a shot it
-        does not name, are faults in the caller: ``ValueError``.
+        does not name, are faults in the caller: ``ValueError``. So is ``viewed`` for
+        a shot it does not name.
         """
         _require_actor(actor)
         _require_recordable(action)
@@ -1015,6 +1039,9 @@ class Catalogue:
             _require_current(decision)
         stars = dict(ratings or {})
         _require_ratings(decisions, stars)
+        marks = dict(viewed or {})
+        for shot_id in marks.keys() - {named for named, _ in decisions}:
+            raise ValueError(f"viewed is given for shot {shot_id}, which is not in this call")
         changes: list[DecisionChange] = []
         with self._transaction():
             roll = self.get_roll_by_id(roll_id)
@@ -1028,18 +1055,26 @@ class Catalogue:
                 )
             for shot_id, decision in decisions:
                 shot = self.get_shot(shot_id)
-                if shot.roll_id != roll.id:
-                    raise ValueError(
-                        f"shot {shot.id} ({shot.key}) belongs to another roll than "
-                        f"{roll.name!r}: one call changes shots of one roll"
-                    )
+                _require_roll(shot, roll)
                 # Only a kept shot holds stars. A kept one not named in ``ratings`` keeps its own.
                 rating = stars.get(shot.id, shot.rating) if decision is Decision.KEEP else None
-                if shot.decision is decision and shot.rating == rating:
+                same = shot.decision is decision and shot.rating == rating
+                # A decision marks the shot viewed, unless ``viewed`` names it. ``None`` leaves it.
+                asked = marks.get(shot.id, shot.viewed if same else True)
+                seen = decision is Decision.KEEP or (shot.viewed if asked is None else asked)
+                if same and shot.viewed is seen:
                     continue
-                self._change_shot(shot, decision, rating, actor)
+                self._change_shot(shot, decision, rating, seen, actor)
                 changes.append(
-                    DecisionChange(shot.id, shot.decision, decision, shot.rating, rating)
+                    DecisionChange(
+                        shot.id,
+                        shot.decision,
+                        decision,
+                        shot.rating,
+                        rating,
+                        old_viewed=shot.viewed,
+                        new_viewed=seen,
+                    )
                 )
             if changes or always_record:
                 self._log(
@@ -1055,6 +1090,8 @@ class Catalogue:
                                 "new": change.new.value,
                                 "old_rating": change.old_rating,
                                 "new_rating": change.new_rating,
+                                "old_viewed": change.old_viewed,
+                                "new_viewed": change.new_viewed,
                             }
                             for change in changes
                         ],
@@ -1062,15 +1099,61 @@ class Catalogue:
                 )
         return tuple(changes)
 
-    def _change_shot(self, shot: Shot, decision: Decision, rating: int | None, actor: str) -> None:
-        """Write a shot's new decision and stars in one statement and log what moved.
+    def set_viewed(
+        self, roll_id: int, shot_ids: Sequence[int], viewed: bool, *, actor: str
+    ) -> tuple[int, ...]:
+        """Mark these shots of one roll as viewed, or take the mark away (ADR-0056).
+
+        One transaction makes the changes and logs one ``shots_viewed`` event for the
+        roll, with the ids that changed. Returns those ids. A shot that is so already is
+        not a change, and neither is a kept shot whose mark would go: it stays viewed.
+        When nothing changes, nothing is logged. No decision changes.
+
+        Raises :class:`RollNotReviewableError` when the roll is past review and
+        :class:`UnknownShotError` for an unknown shot. A shot of another roll is a fault
+        in the caller: ``ValueError``.
+        """
+        _require_actor(actor)
+        changed: list[int] = []
+        with self._transaction():
+            roll = self.get_roll_by_id(roll_id)
+            if roll.state not in REVIEWABLE_ROLL_STATES:
+                raise RollNotReviewableError(
+                    f"Couldn't save which photos of roll {roll.name!r} were viewed: the roll is "
+                    f"{roll.state}, and that changes only while a roll is "
+                    f"{_reviewable_states()}. Nothing was changed.",
+                    hint="Load the roll again to see it as it is now.",
+                )
+            for shot_id in shot_ids:
+                shot = self.get_shot(shot_id)
+                _require_roll(shot, roll)
+                if shot.viewed is viewed or shot.decision is Decision.KEEP:
+                    continue
+                self._connection.execute(
+                    "UPDATE shots SET viewed = ? WHERE id = ?", (viewed, shot.id)
+                )
+                changed.append(shot.id)
+            if changed:
+                self._log(
+                    SHOTS_VIEWED,
+                    actor,
+                    roll_id=roll.id,
+                    detail={"viewed": viewed, "shot_ids": changed},
+                )
+        return tuple(changed)
+
+    def _change_shot(
+        self, shot: Shot, decision: Decision, rating: int | None, viewed: bool, actor: str
+    ) -> None:
+        """Write a shot's new decision, stars and mark in one statement and log what moved.
 
         One statement, so the schema's check sees the keep and the stars together: a
-        cleared keep never holds stars. The caller holds the transaction.
+        cleared keep never holds stars. A change of the mark has no event here: the
+        caller's action holds it. The caller holds the transaction.
         """
         self._connection.execute(
-            "UPDATE shots SET decision = ?, rating = ? WHERE id = ?",
-            (decision.value, rating, shot.id),
+            "UPDATE shots SET decision = ?, rating = ?, viewed = ? WHERE id = ?",
+            (decision.value, rating, viewed, shot.id),
         )
         if shot.decision is not decision:
             self._log(
@@ -1567,7 +1650,7 @@ class Catalogue:
 
         The roll must be ``closed``, with a file at ``set_aside`` and none at
         ``deleted``. One transaction makes the new roll (state ``ingested``),
-        gives it every set-aside shot (decision ``undecided``, no stars) with its
+        gives it every set-aside shot (``undecided``, no stars, not viewed) with its
         files back at stage ``inbox``, logs a ``stage_changed`` event for each
         file and one ``roll_brought_back`` event that names the old roll, and
         retires the old roll with its archived files, as :meth:`retire_roll`
@@ -1612,7 +1695,8 @@ class Catalogue:
             )
             for shot_id in shots:
                 self._connection.execute(
-                    "UPDATE shots SET roll_id = ?, decision = ?, rating = NULL WHERE id = ?",
+                    "UPDATE shots SET roll_id = ?, decision = ?, rating = NULL, viewed = 0 "
+                    "WHERE id = ?",
                     (new.id, Decision.UNDECIDED.value, shot_id),
                 )
             for record in files:
@@ -2945,6 +3029,14 @@ def _require_ratings(
             )
 
 
+def _require_roll(shot: Shot, roll: Roll) -> None:
+    if shot.roll_id != roll.id:
+        raise ValueError(
+            f"shot {shot.id} ({shot.key}) belongs to another roll than {roll.name!r}: one call "
+            "changes shots of one roll"
+        )
+
+
 def _stars(rating: int | None) -> str | None:
     """A rating as the event log's ``old`` and ``new`` hold it: ``"3"``, or null for none."""
     return None if rating is None else str(rating)
@@ -3165,6 +3257,7 @@ def _shot(row: sqlite3.Row) -> Shot:
         make=row["make"],
         model=row["model"],
         rating=row["rating"],
+        viewed=bool(row["viewed"]),
     )
 
 
@@ -3182,6 +3275,7 @@ def _found_shot(row: sqlite3.Row) -> FoundShot:
         frame=row["frame"],
         group_id=row["group_id"],
         group_position=row["group_position"],
+        group_size=row["group_size"],
         position=row["position"],
         rank=row["rank"],
         suggestion=Suggestion(row["suggestion"]) if analysed else None,

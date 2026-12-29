@@ -798,7 +798,9 @@ def test_set_decisions_changes_each_shot_and_logs_the_action_after_the_changes(
         detail={"id": "abc"},
     )
 
-    assert changed == (DecisionChange(a.id, Decision.UNDECIDED, Decision.KEEP),)
+    assert changed == (
+        DecisionChange(a.id, Decision.UNDECIDED, Decision.KEEP, old_viewed=False, new_viewed=True),
+    )
     assert catalogue.get_shot(a.id).decision is Decision.KEEP
     change, action = catalogue.events()[earlier:]
     assert (change.action, change.actor, change.shot_id) == ("decision_changed", "web", a.id)
@@ -814,6 +816,8 @@ def test_set_decisions_changes_each_shot_and_logs_the_action_after_the_changes(
                 "new": "keep",
                 "old_rating": None,
                 "new_rating": None,
+                "old_viewed": False,
+                "new_viewed": True,
             }
         ],
     }
@@ -830,8 +834,8 @@ def test_set_decisions_takes_a_decision_per_shot_and_keeps_the_order_given(
     )
 
     assert changed == (
-        DecisionChange(b.id, Decision.UNDECIDED, Decision.KEEP),
-        DecisionChange(a.id, Decision.KEEP, Decision.UNDECIDED),
+        DecisionChange(b.id, Decision.UNDECIDED, Decision.KEEP, old_viewed=False, new_viewed=True),
+        DecisionChange(a.id, Decision.KEEP, Decision.UNDECIDED, old_viewed=True, new_viewed=True),
     )
     assert [entry["shot_id"] for entry in catalogue.events()[-1].detail["changes"]] == [b.id, a.id]
 

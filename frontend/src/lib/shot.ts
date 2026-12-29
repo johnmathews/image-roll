@@ -1,13 +1,21 @@
 /** What a shot's tile and its detail view both say about it, worked out from the API's fields. */
-import type { Shot } from '@/api/types'
+import type { FoundState, Shot } from '@/api/types'
 
 import * as copy from './copy'
 import { videoLength, wholeScore } from './format'
 import { isVideo } from './navigation'
 
-/** The tag at the top left of the photo: the analysis's suggestion, or none. */
-export function suggestionOf(shot: Pick<Shot, 'analysis'>): { text: string; pick: boolean } | null {
-  if (shot.analysis?.suggestion === 'pick') return { text: copy.tile.pick, pick: true }
+/**
+ * The tag at the top left of the photo: the analysis's suggestion, or none. A photo `alone` in its
+ * group is not "Suggested", for there was nothing to choose it from. It can be a "Suggested skip".
+ */
+export function suggestionOf(
+  shot: Pick<Shot, 'analysis'>,
+  alone = false,
+): { text: string; pick: boolean } | null {
+  if (shot.analysis?.suggestion === 'pick') {
+    return alone ? null : { text: copy.tile.suggested, pick: true }
+  }
   if (shot.analysis?.suggestion === 'skip') {
     return { text: copy.tile.suggestedSkip, pick: false }
   }
@@ -93,18 +101,33 @@ export const isKept = (shot: Pick<Shot, 'decision' | 'outcome'>): boolean =>
   shot.outcome === null ? shot.decision === 'keep' : shot.outcome === 'kept'
 
 /**
- * The word and the glyph for a shot's state. An undecided video says "Video". Past review no
- * shot is undecided any more: it was kept, or it says "Rejected".
+ * The state a shot shows (ADR-0056): Kept, else Rejected once it was viewed and Not viewed until then.
+ * Past review the approval kept it or did not, so no shot is Not viewed any more.
  */
-export function stateOf(shot: Pick<Shot, 'decision' | 'outcome' | 'shape'>): {
+export const stateIs = (shot: Pick<Shot, 'decision' | 'outcome' | 'viewed'>): FoundState =>
+  isKept(shot) ? 'kept' : shot.outcome !== null || shot.viewed ? 'rejected' : 'not_viewed'
+
+/** How a state is written wherever it stands: its word, its glyph, and the type and colour of both. */
+export interface StateLook {
   word: string
-  glyph: 'kept' | 'undecided' | null
-} {
-  if (isKept(shot)) return { word: copy.STATE_WORDS.keep, glyph: 'kept' }
-  if (shot.outcome !== null) return { word: copy.tile.rejected, glyph: null }
-  if (isVideo(shot)) return { word: copy.tile.video, glyph: null }
-  return { word: copy.STATE_WORDS.undecided, glyph: 'undecided' }
+  glyph: 'kept' | 'rejected' | 'not-viewed'
+  tone: string
 }
+export const STATE_LOOKS: Readonly<Record<FoundState, StateLook>> = {
+  kept: { word: copy.STATE_WORDS.kept, glyph: 'kept', tone: 'caption-strong text-keep' },
+  rejected: {
+    word: copy.STATE_WORDS.rejected,
+    glyph: 'rejected',
+    tone: 'caption-strong text-reject',
+  },
+  not_viewed: {
+    word: copy.STATE_WORDS.not_viewed,
+    glyph: 'not-viewed',
+    tone: 'caption text-ink-secondary',
+  },
+}
+export const stateOf = (shot: Pick<Shot, 'decision' | 'outcome' | 'viewed'>): StateLook =>
+  STATE_LOOKS[stateIs(shot)]
 
 /**
  * The stars a shot shows after "Kept", or null for none (mockup 261216-star-ratings). Only a kept

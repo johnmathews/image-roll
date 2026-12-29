@@ -1,5 +1,5 @@
-// W11 (mockup 261217-weight-sliders, A): the scoring weights' panel against the real server and
-// the demo roll. Moving the sharpness slider moves the sheet's Pick tags with nothing saved; Save
+// W11 (mockup 261217-weight-sliders, A): the Suggestions panel against the real server and
+// the demo roll. Moving the sharpness slider moves the sheet's Suggested tags with nothing saved; Save
 // writes the tuning file and re-ranks the roll, and a reload shows the same order; Reset sets the
 // defaults and saves nothing. axe runs on the open panel in a11y.spec.ts.
 import type { Page } from '@playwright/test'
@@ -31,6 +31,14 @@ async function previewPicks(
 
 const picksOf = (roll: ApiRoll): Map<number, number | null> =>
   new Map(roll.groups.map((group) => [group.id, group.pick_shot_id]))
+/** The tags the sheet shows for them: a shot alone in its group has none (2026-12-29). */
+const tagged = (picks: Map<number, number | null>, roll: ApiRoll): Map<number, number | null> =>
+  new Map(
+    roll.groups.map((group) => [
+      group.id,
+      group.shots.length === 1 ? null : (picks.get(group.id) ?? null),
+    ]),
+  )
 
 /** Each group's Pick tag on the sheet, by group id: the shot whose tile carries it. */
 async function picksOnSheet(page: Page): Promise<Map<number, number | null>> {
@@ -40,7 +48,7 @@ async function picksOnSheet(page: Page): Promise<Map<number, number | null>> {
       if (!key.startsWith('group-')) return []
       const tagged = [...section.querySelectorAll('[data-shot-id]')].find((tile) =>
         [...tile.querySelectorAll('[data-part="tag"]')].some(
-          (tag) => tag.textContent?.trim() === 'Pick',
+          (tag) => tag.textContent?.trim() === 'Suggested',
         ),
       )
       return [[Number(key.slice(6)), tagged ? Number(tagged.getAttribute('data-shot-id')) : null]]
@@ -71,22 +79,27 @@ async function openPanel(page: Page, demo: Demo): Promise<void> {
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByRole('complementary', { name: 'Scoring weights' })).toBeVisible()
-  await expect(message(page)).toHaveText('No change to the picks')
+  await expect(page.getByRole('complementary', { name: 'Suggestions' })).toBeVisible()
+  await expect(message(page)).toHaveText('No change to the suggestions')
 }
 
-test('moving sharpness moves the picks with no save; Save keeps them after a reload', async ({
+test('moving sharpness moves the suggestions with no save; Save keeps them after a reload', async ({
   page,
   freshDemo: demo,
 }) => {
   const before = await tuningOf(demo)
-  const saved = picksOf(await apiRoll(demo))
+  const roll = await apiRoll(demo)
+  const saved = picksOf(roll)
   const expected = await previewPicks(demo, { sharpness: 0 })
-  const moved = [...expected].filter(([id, pick]) => saved.get(id) !== pick)
+  // A shot alone in its group shows no suggestion, so the panel leaves its group out.
+  const choices = new Set(
+    roll.groups.filter((group) => group.shots.length > 1).map((group) => group.id),
+  )
+  const moved = [...expected].filter(([id, pick]) => choices.has(id) && saved.get(id) !== pick)
   expect(moved.length, 'the demo roll has picks that sharpness decides').toBeGreaterThan(0)
 
   await openPanel(page, demo)
-  expect(await picksOnSheet(page)).toEqual(saved)
+  expect(await picksOnSheet(page)).toEqual(tagged(saved, roll))
   const order = await orderOnSheet(page)
 
   // The keyboard alone: Home takes the slider to 0.
@@ -95,13 +108,15 @@ test('moving sharpness moves the picks with no save; Save keeps them after a rel
   await expect(
     page.locator('[data-weight="weight-sharpness"] [data-part="weight-value"]'),
   ).toHaveText(/^0\.00\s*· was 0\.80$/)
-  await expect(message(page)).toHaveText(`Picks change in ${moved.length} of ${saved.size} groups`)
-  await expect.poll(() => picksOnSheet(page)).toEqual(expected)
+  await expect(message(page)).toHaveText(
+    `Suggestions change in ${moved.length} of ${choices.size} groups`,
+  )
+  await expect.poll(() => picksOnSheet(page)).toEqual(tagged(expected, roll))
   // The tiles keep their places while the tags move, and each moved group says so.
   expect(await orderOnSheet(page)).toEqual(order)
   await expect(page.locator('[data-part="pick-move"]')).toHaveCount(moved.length)
   await expect(page.locator('[data-part="pick-move"]').first()).toHaveText(
-    /^(Pick moves from shot \d+ to shot \d+|Shot \d+ becomes the pick|Shot \d+ is no longer the pick)$/,
+    /^(The suggestion moves from shot \d+ to shot \d+|Shot \d+ becomes the suggestion|Shot \d+ is no longer the suggestion)$/,
   )
   await page.locator('[data-part="weights-groups"] summary').click()
   await expect(page.locator('[data-part="weights-groups"] li')).toHaveCount(moved.length)
@@ -124,9 +139,36 @@ test('moving sharpness moves the picks with no save; Save keeps them after a rel
   await expect(page.locator('[data-shot-id]').first()).toBeVisible()
   // The panel stays open in this browser, with the saved values.
   await expect(page.locator('#weight-sharpness')).toHaveValue('0')
-  await expect(message(page)).toHaveText('No change to the picks')
+  await expect(message(page)).toHaveText('No change to the suggestions')
   expect(await orderOnSheet(page)).toEqual(newOrder)
-  expect(await picksOnSheet(page)).toEqual(expected)
+  expect(await picksOnSheet(page)).toEqual(tagged(expected, roll))
+})
+
+test('Keep suggested photos keeps the photos with the blue border, also before a save', async ({
+  page,
+  freshDemo: demo,
+}) => {
+  const before = await apiRoll(demo)
+  const kept = (roll: ApiRoll): number[] =>
+    roll.groups
+      .flatMap((group) => group.shots)
+      .filter((shot) => shot.decision === 'keep')
+      .map((shot) => shot.id)
+  const already = new Set(kept(before))
+  const expected = [...(await previewPicks(demo, { sharpness: 0 })).values()].filter(
+    (id): id is number => id !== null,
+  )
+  await openPanel(page, demo)
+  await page.locator('#weight-sharpness').focus()
+  await page.keyboard.press('Home')
+  await expect(message(page)).toHaveText(/^Suggestions change in/)
+  await page.keyboard.press('Control+k')
+  await page.keyboard.type('Keep suggested')
+  await expect(page.getByRole('dialog').getByRole('option')).toHaveText(['Keep suggested photos'])
+  await page.keyboard.press('Enter')
+  await expect
+    .poll(async () => new Set(kept(await apiRoll(demo))))
+    .toEqual(new Set([...already, ...expected]))
 })
 
 test('Reset to defaults sets the sliders and saves nothing', async ({ page, freshDemo: demo }) => {
@@ -136,16 +178,16 @@ test('Reset to defaults sets the sliders and saves nothing', async ({ page, fres
   await page.locator('#weight-exposure').focus()
   await page.keyboard.press('End')
   await expect(page.locator('#weight-exposure')).toHaveValue('3')
-  await expect(message(page)).not.toHaveText('No change to the picks')
+  await expect(message(page)).not.toHaveText('No change to the suggestions')
   await reset.click()
   await expect(page.locator('#weight-exposure')).toHaveValue('0.2')
-  await expect(message(page)).toHaveText('No change to the picks')
+  await expect(message(page)).toHaveText('No change to the suggestions')
   // Reset switched itself off, so focus went to the first slider rather than the page.
   await expect(page.locator('#weight-sharpness')).toBeFocused()
   expect((await tuningOf(demo)).tuning.weights.exposure).toBe(0.2)
 })
 
-test('closing the panel puts the saved picks back on the sheet', async ({ page, demo }) => {
+test('closing the panel puts the saved suggestions back on the sheet', async ({ page, demo }) => {
   const saved = picksOf(await apiRoll(demo))
   await openPanel(page, demo)
   await page.locator('#weight-sharpness').focus()
@@ -154,7 +196,7 @@ test('closing the panel puts the saved picks back on the sheet', async ({ page, 
   await page.locator('#weights-toggle').click()
   await expect(page.locator('#weights-panel')).toHaveCount(0)
   await expect(page.locator('[data-part="pick-move"]')).toHaveCount(0)
-  await expect.poll(() => picksOnSheet(page)).toEqual(saved)
+  await expect.poll(() => picksOnSheet(page)).toEqual(tagged(saved, await apiRoll(demo)))
 })
 
 test('the slider keeps the sheet’s keys to itself', async ({ page, demo }) => {
@@ -172,13 +214,13 @@ test('the slider keeps the sheet’s keys to itself', async ({ page, demo }) => 
     'data-shot-id',
     focused ?? '',
   )
-  await expect(page.locator('svg.pencil')).toHaveCount(0)
+  await expect(page.locator('svg.pencil[data-state="keep"]')).toHaveCount(0)
 })
 
 test.describe('at 1280px', () => {
   test.use({ viewport: { width: 1280, height: 900 } })
 
-  test('the panel sits beside the sheet and the sheet takes four columns', async ({
+  test('the panel sits beside the sheet and the sheet takes the columns that still fit', async ({
     page,
     demo,
   }) => {
@@ -190,7 +232,8 @@ test.describe('at 1280px', () => {
     const columns = await page
       .locator('.sheet-grid')
       .evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length)
-    expect(columns).toBe(4)
+    // Photos of 220px or more: two columns fit in what the panel leaves.
+    expect(columns).toBe(2)
   })
 })
 

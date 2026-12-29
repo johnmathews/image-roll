@@ -23,7 +23,7 @@ const toast = (page: Page) => page.locator('[data-part="toast"]')
 /** The stars after Kept on a tile: one image named "3 stars", absent when there are none. */
 const starsOn = (page: Page, id: number) => tile(page, id).locator('[data-part="stars"]')
 
-test('3 keeps an undecided shot with 3 stars, draws them after Kept, and moves on', async ({
+test('3 keeps a shot with no mark with 3 stars, draws them after Kept, and moves on', async ({
   page,
   freshDemo,
 }) => {
@@ -70,7 +70,8 @@ test('0 clears the stars and keeps the shot; the same rating again changes nothi
   await expect(toast(page)).toContainText(`Cleared the stars on ${shot.name}.`)
   await expect(starsOn(page, shot.id)).toHaveCount(0)
   await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText('Kept')
-  expect(sent).toEqual(['{"decision":"keep","rating":null}'])
+  // The tile shows it at once. The request waits for the mark of the shot the click left.
+  await expect.poll(() => sent).toEqual(['{"decision":"keep","rating":null}'])
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), shot.id))
     .toMatchObject({ decision: 'keep', rating: null })
@@ -84,7 +85,7 @@ test('X clears the keep and its stars, and Z brings both back', async ({ page, f
 
   await page.keyboard.press('x')
   await expect(toast(page)).toContainText(`Cleared the keep and the 3 stars on ${shot.name}.`)
-  await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText('Undecided')
+  await expect(tile(page, shot.id).locator('[data-part="state"]')).toHaveText('Rejected')
   await expect(starsOn(page, shot.id)).toHaveCount(0)
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), shot.id))
@@ -99,7 +100,7 @@ test('X clears the keep and its stars, and Z brings both back', async ({ page, f
     .toMatchObject({ decision: 'keep', rating: 3 })
 })
 
-test('Z undoes a rating: the shot is undecided again', async ({ page, freshDemo }) => {
+test('Z undoes a rating: the shot has no mark again', async ({ page, freshDemo }) => {
   const shot = readingOrder(await apiRoll(freshDemo))[1]!
   await openSheet(page, freshDemo)
   await tile(page, shot.id).click()
@@ -107,7 +108,7 @@ test('Z undoes a rating: the shot is undecided again', async ({ page, freshDemo 
   await expect(starsOn(page, shot.id)).toHaveAttribute('aria-label', '5 stars')
 
   await page.keyboard.press('z')
-  await expect(toast(page)).toContainText(`Undone. ${shot.name} is undecided again.`)
+  await expect(toast(page)).toContainText(`Undone. ${shot.name} has no mark again.`)
   await expect(starsOn(page, shot.id)).toHaveCount(0)
   await expect
     .poll(async () => shotOf(await apiRoll(freshDemo), shot.id))

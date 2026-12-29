@@ -12,7 +12,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import { ABORTED, type ApiError, api, asApiError, isTimeout, isUnreachable } from '@/api/client'
-import type { TuningResult, WeightValues } from '@/api/types'
+import type { RollSummary, TuningResult, WeightValues } from '@/api/types'
 import { latest } from '@/lib/search'
 import { PREVIEW_PAUSE_MS, copyOf, sameValues, valuesOf } from '@/lib/tuning'
 
@@ -52,6 +52,13 @@ interface Asked {
   roll: string
   values: WeightValues
 }
+
+/**
+ * Whether a roll has the Suggestions panel: it is analysed and still in review. A save re-ranks the
+ * roll, and the server fixes a roll's ranking once it is approved.
+ */
+export const hasSuggestions = (roll: Pick<RollSummary, 'reviewable' | 'state'> | null): boolean =>
+  roll !== null && roll.reviewable && roll.state !== 'ingested'
 
 export const useTuningStore = defineStore('tuning', () => {
   const status = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
@@ -105,7 +112,7 @@ export const useTuningStore = defineStore('tuning', () => {
       }
       const error = asApiError(outcome.error)
       if (error.code === ABORTED) return
-      // The sheet goes back to the saved picks, as the message says.
+      // The sheet goes back to the saved suggestions, as the message says.
       preview.value = null
       previewError.value = error
     },
@@ -142,6 +149,13 @@ export const useTuningStore = defineStore('tuning', () => {
       status.value = 'failed'
     }
   }
+
+  /** The roll as the sliders on screen rank it, while the panel shows it. The sheet draws this. */
+  const previewed = computed(() => {
+    if (preview.value === null || preview.value.roll !== roll.value) return null
+    const { groups, not_scored: notScored } = preview.value.result
+    return groups ? { groups, not_scored: notScored ?? [] } : null
+  })
 
   /** The roll on screen while the panel shows, or null when it does not: no preview then. */
   function setRoll(name: string | null): void {
@@ -191,8 +205,8 @@ export const useTuningStore = defineStore('tuning', () => {
 
   /**
    * Save weights: writes the sliders' values and re-ranks the roll on screen. `reread` reads the
-   * roll again for the sheet; the preview stays over the sheet until it has, so no Pick tag
-   * jumps back and forth. A save with no answer is checked with a read of the tuning: the values
+   * roll again for the sheet; the preview stays over the sheet until it has, so no "Suggested"
+   * tag jumps back and forth. A save with no answer is checked with a read of the tuning: the values
    * it finds tell whether the save was written.
    */
   async function save(reread: () => Promise<void>): Promise<boolean> {
@@ -261,6 +275,7 @@ export const useTuningStore = defineStore('tuning', () => {
     draft,
     roll,
     preview,
+    previewed,
     previewing,
     previewError,
     saving,

@@ -1,6 +1,6 @@
 /**
  * The scoring weights' rules (mockup 261217-weight-sliders, A; docs/api.md §4.8), pure and unit
- * tested: the sliders' ranges, the values the panel sends, which groups' picks a preview moves,
+ * tested: the sliders' ranges, the values the panel sends, which groups' suggestions a preview moves,
  * the preview laid over the sheet's sections, and the panel's message.
  *
  * A weight counts against the others: a shot's score is a weighted average, so only the ratios
@@ -68,24 +68,34 @@ export function onStep(value: number, range: Range): number {
 export const fraction = (value: number, range: Range): number =>
   Math.min(1, Math.max(0, (value - range.min) / (range.max - range.min)))
 
-/** A group whose suggested pick the preview moves. The shots are named by their number on the roll. */
+/** A group whose suggestion the preview moves. The shots are named by their number on the roll. */
 export interface PickChange {
   groupId: number
   /** "Group 8" */
   name: string
-  /** The shot that is the pick now, by `frame`, or null when the group has none. */
+  /** The shot that is suggested now, by `frame`, or null when the group has none. */
   from: number | null
-  /** The shot the preview makes the pick, or null when it leaves the group with none. */
+  /** The shot the preview suggests, or null when it leaves the group with none. */
   to: number | null
 }
 
-/** The groups whose pick differs between the sheet and the preview, in the sheet's order. */
+/** How many groups hold two photos or more: a photo alone shows no suggestion (call 195). */
+export const groupsWithAChoice = (groups: readonly Group[]): number =>
+  groups.filter(hasChoice).length
+
+const hasChoice = (group: Group): boolean => group.shots.length > 1
+
+/**
+ * The groups whose suggestion differs between the sheet and the preview, in the sheet's order. A
+ * photo alone in its group is left out.
+ */
 export function pickChanges(current: readonly Group[], previewed: readonly Group[]): PickChange[] {
   const after = new Map(previewed.map((group) => [group.id, group]))
   const changes: PickChange[] = []
   for (const group of current) {
     const next = after.get(group.id)
-    if (next === undefined || next.pick_shot_id === group.pick_shot_id) continue
+    if (next === undefined || !hasChoice(group)) continue
+    if (next.pick_shot_id === group.pick_shot_id) continue
     const frame = (id: number | null): number | null =>
       id === null ? null : (group.shots.find((shot) => shot.id === id)?.frame ?? null)
     changes.push({
@@ -122,8 +132,24 @@ export const analysisById = (
   )
 
 /**
+ * The photos "Keep suggested photos" keeps: those suggested on screen that are not kept yet, a photo
+ * alone in its group included. While sliders are tried that is the preview's word, as the blue
+ * borders are.
+ */
+export function suggestedToKeep(
+  shots: readonly Shot[],
+  previewed: Pick<RollDetail, 'groups' | 'not_scored'> | null,
+): number[] {
+  const now = previewed ? analysisById(previewed) : null
+  return shots
+    .filter((shot) => (now?.get(shot.id) ?? shot.analysis)?.suggestion === 'pick')
+    .filter((shot) => shot.decision !== 'keep')
+    .map((shot) => shot.id)
+}
+
+/**
  * The sheet's sections with the preview's rank, score, reasons and suggestion on each shot, and
- * a group's moved pick in its header. The shots keep their places, so the Pick tags move and no
+ * a group's moved suggestion in its header. The shots keep their places, so the tags move and no
  * tile jumps while a slider moves. The shots are copies: a decision drawn on the sheet's own
  * shot shows here too, since the sections are built again when it changes.
  */

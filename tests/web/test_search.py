@@ -55,18 +55,16 @@ ARROW = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
 BLURRY = ["DEMO0005", "DEMO0014", "DEMO0013", "DEMO0023", "DEMO0024", "DEMO0033", "DEMO0040"]
 SOFT = ["DEMO0006", "DEMO0020", "DEMO0028", "DEMO0031", "DEMO0039"]
 #: DEMO0029 is the near-identical twin of DEMO0001, with a little more fine detail. On the
-#: roll's sharpness scale (ADR-0025) that small difference outranks capture order.
+#: roll's sharpness scale (ADR-0025) that small difference outranks capture order. A shot alone
+#: in its group is no result: the sheet has no tag on it.
 PICKS = [
     "DEMO0029",
     "DEMO0003",
     "DEMO0007",
     "DEMO0010",
     "DEMO0015",
-    "DEMO0019",
     "DEMO0021",
     "DEMO0026",
-    "IMG_0001",
-    "IMG_0002",
     "DEMO0032",
     "DEMO0038",
 ]
@@ -126,17 +124,39 @@ def test_a_shot_row_says_where_it_is_and_what_it_shows(
                 "capture_time": "2026-12-11T13:35:01.800000",
                 "make": shot.make,
                 "model": shot.model,
-                "group": {"id": group["id"], "position": group["position"]},
+                "group": {
+                    "id": group["id"],
+                    "position": group["position"],
+                    "size": len(group["shots"]),
+                },
                 "reasons": ["Blurry"],
                 "suggestion": "skip",
                 "decision": "undecided",
+                "viewed": False,
                 "outcome": None,
-                "state": "undecided",
+                "state": "not_viewed",
                 "thumb_url": f"/api/shots/{shot.id}/preview?size=thumb",
                 "edited_pictures": None,
             }
         ],
     }
+
+
+def test_suggested_finds_the_tip_of_each_group_with_a_choice_to_make(
+    reader: TestClient, shared: Settings
+) -> None:
+    roll = roll_of(shared).name
+    groups = reader.get(f"/api/rolls/{roll}").json()["groups"]
+    alone = {g["pick_shot_id"] for g in groups if g["pick_shot_id"] and len(g["shots"]) == 1}
+    tips = {g["pick_shot_id"] for g in groups if g["pick_shot_id"] and len(g["shots"]) > 1}
+    assert alone and tips
+
+    for typed in ("suggested", "pick"):
+        body = found(reader, typed, roll)
+
+        assert body["matched"] == "Suggested"
+        assert {shot["id"] for shot in body["shots"]} == tips
+        assert all(shot["group"]["size"] > 1 for shot in body["shots"])
 
 
 def test_a_capture_date_finds_the_shots_taken_that_day(
@@ -259,8 +279,29 @@ def test_a_state_finds_the_shots_in_it_while_the_roll_is_under_review(
     keep_shots(client, dataset, kept)
 
     assert sorted(shot["id"] for shot in found(client, "kept", roll)["shots"]) == sorted(kept)
-    assert found(client, "undecided", roll)["count"] == every - 3
-    assert found(client, "rejected", roll)["count"] == 0
+    passed = [shot.id for shot in shots_of(dataset) if shot.viewed and shot.id not in kept]
+    rejected = found(client, "Rejected", roll)
+    assert (rejected["matched"], rejected["count"]) == ("Rejected", len(passed))
+    assert sorted(shot["id"] for shot in rejected["shots"]) == sorted(passed)
+    # The decision stays what it is.
+    assert {(shot["state"], shot["decision"]) for shot in rejected["shots"]} == {
+        ("rejected", "undecided")
+    }
+    unseen = found(client, "not  Viewed", roll)
+    assert (unseen["matched"], unseen["count"]) == ("Not viewed", every - 3 - len(passed))
+    assert {(shot["state"], shot["viewed"]) for shot in unseen["shots"]} == {("not_viewed", False)}
+    # Both kinds that are not kept.
+    both = found(client, "undecided", roll)
+    assert (both["matched"], both["count"]) == ("Undecided", every - 3)
+    assert {shot["state"] for shot in both["shots"]} == {"rejected", "not_viewed"}
+
+
+@pytest.mark.parametrize("typed", ["viewed", "not", "not view", "not viewed yet", "not_viewed"])
+def test_part_of_not_viewed_or_more_is_text_like_any_other(
+    reader: TestClient, shared: Settings, typed: str
+) -> None:
+    body = found(reader, typed, roll_of(shared).name)
+    assert (body["matched"], body["count"]) == (None, 0)
 
 
 def test_rejected_finds_the_shots_an_approval_did_not_keep(
@@ -268,6 +309,7 @@ def test_rejected_finds_the_shots_an_approval_did_not_keep(
 ) -> None:
     roll = roll_of(dataset).name
     left = [shot.id for shot in shots_of(dataset)[:2]]
+    assert not any(shot.viewed for shot in shots_of(dataset)[:2])
     keep_shots(client, dataset, [shot.id for shot in shots_of(dataset) if shot.id not in left])
     assert client.post(f"/api/rolls/{roll}/approve", json={}).status_code == 200
 
@@ -275,6 +317,8 @@ def test_rejected_finds_the_shots_an_approval_did_not_keep(
 
     assert sorted(shot["id"] for shot in rejected["shots"]) == sorted(left)
     assert {shot["outcome"] for shot in rejected["shots"]} == {"not_kept"}
+    assert {shot["state"] for shot in rejected["shots"]} == {"rejected"}
+    assert found(client, "not viewed", roll)["count"] == 0
     assert found(client, "undecided", roll)["count"] == 0
     assert found(client, "kept", roll)["count"] == len(shots_of(dataset)) - 2
 

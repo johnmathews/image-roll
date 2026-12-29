@@ -89,10 +89,11 @@ test('the Approve step names the photo that goes without its edits, and approves
   const { name } = await lastEdited(freshDemo)
   const { counts } = (await apiRoll(freshDemo)).roll
   const facts = [
-    `${counts.kept} kept shots go to Immich and the library.`,
+    `${counts.kept} kept photos go to Immich and the library.`,
     '3 of them are edited. Each gets a finished photo on top of its originals.',
     `${name} goes without its edits: its preset, Golden hour, is gone.`,
-    `${counts.not_kept} discarded shots are deleted 14 days after the upload finishes.`,
+    `${counts.not_kept} other photos are deleted 14 days after the upload finishes.`,
+    `${counts.not_viewed} of those you haven’t viewed.`,
   ]
   await openSheet(page, freshDemo)
   await expect(lines(note(page))).toHaveText(['Approving this roll', ...facts])
