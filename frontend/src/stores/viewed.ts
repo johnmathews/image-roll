@@ -48,7 +48,12 @@ export function useMarks(on: {
   const saved = new Map<string, Map<number, { viewed: boolean; at: number }>>()
   let moment = 0
   let timer: ReturnType<typeof setTimeout> | undefined
-  /** The requests that went out beside the queue as the page hid, for a page that shows again. */
+  /** Every request without its answer. */
+  const away = new Set<Promise<boolean>>()
+  /**
+   * The requests that were away as the page hid, which the queue no longer waits for. A page that
+   * shows again waits for them here: a late one would put back a mark that an undo took away.
+   */
   let beside: Promise<unknown> = Promise.resolve()
   /** Settles as the page hides. */
   let letGo: () => void = () => undefined
@@ -81,7 +86,14 @@ export function useMarks(on: {
   }
 
   /** Sends one request. Answers whether another one is worth a try now. */
-  async function post(
+  function post(...request: Parameters<typeof sendOne>): Promise<boolean> {
+    const answer = sendOne(...request)
+    away.add(answer)
+    void answer.finally(() => away.delete(answer))
+    return answer
+  }
+
+  async function sendOne(
     roll: string,
     ids: readonly number[],
     viewed: boolean,
@@ -131,6 +143,7 @@ export function useMarks(on: {
     sendNow() {
       beside = Promise.all([
         beside,
+        ...away,
         ...[...pending.keys()].flatMap((roll) =>
           batches(roll).map(({ ids, viewed }) => post(roll, ids, viewed, { keepalive: true })),
         ),

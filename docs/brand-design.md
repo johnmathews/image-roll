@@ -1,6 +1,6 @@
 # Brand design
 
-**Status:** draft for the owner's review. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for calls 176 to 197, 2026-12-15 for the rest ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** draft for the owner's review. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for calls 176 to 198, 2026-12-15 for the rest ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -382,6 +382,7 @@ Each row is a call for the owner to confirm or correct.
 | 195 | **A photo alone in its group has no "Suggested" tag and no border,** on the sheet, in the shot view and in a search row. "Suggested skip" stays. The owner's yes, 2026-12-29. "Keep suggested photos" still keeps such a photo, the lead's call | With one photo there is nothing to choose, and on a roll of singles every photo would be blue. Left out of the command it would be deleted unseen |
 | 196 | **Not on a Mac the keys are words:** "Enter", "Shift E", "Ctrl Shift Z", "Backspace". The arrows stay. On a Mac nothing changes, and neither do the names for screen readers. The contact sheet's bar then has one row from 1330px (1257px on a Mac), the shot view's from 1027px (976px), the EditView's from 1032px (988px), crop mode's from 1187px (1072px) and the large view's from 1190px (1161px). It amends calls 170 and 191 | On the owner's computer ⏎ and ⇧ come from a pale fallback font and can't be read. The self-hosted fonts hold neither sign |
 | 197 | **In the shot view's panel "Suggested" is always the small `ink` tag,** and in a search row a plain word. Made in the design system: the mockup drew the sheet alone | The tag there stands beside the state word and no photo. The large photo stays clean (call 13) |
+| 198 | **A key held down marks the shot it starts from and none that it flies past.** They stay Not viewed, and so does the one it stops at until the reviewer moves on. The owner's yes, 2026-12-29. It adds to call 176 | A held L passes some 26 photos a second. Nobody has looked at those, and the line before an approval counts what was not viewed |
 
 ## 11. Mockup values changed
 

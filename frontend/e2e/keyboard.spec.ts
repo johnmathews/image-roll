@@ -452,6 +452,28 @@ test('a held L keeps walking, and a held P, U or ⏎ acts once and moves once', 
   await expect(page).toHaveURL(new RegExp(`/shots/${order[3]!.id}$`))
 })
 
+test('a held L or J marks the shot it starts from and none that it flies past', async ({
+  page,
+  freshDemo,
+}) => {
+  const order = readingOrder(await apiRoll(freshDemo))
+  const crossed = async (): Promise<number[]> =>
+    page
+      .locator('[data-shot-id][data-mark="reject"]')
+      .evaluateAll((all) => all.map((each) => Number(each.getAttribute('data-shot-id'))))
+  await openSheet(page, freshDemo)
+  const before = new Set(await crossed())
+
+  await hold(page, 'l', 4)
+  const stop = await focusedId(page)
+  expect(stop).toBe(order[5]!.id)
+  expect(new Set(await crossed())).toEqual(new Set([...before, order[0]!.id]))
+
+  await hold(page, 'j', 3)
+  expect(await focusedId(page)).not.toBe(stop)
+  expect(new Set(await crossed())).toEqual(new Set([...before, order[0]!.id, stop]))
+})
+
 test('a held palette shortcut opens the palette once', async ({ page, demo }) => {
   await openSheet(page, demo)
 

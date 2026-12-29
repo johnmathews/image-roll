@@ -37,7 +37,7 @@ One shot on the contact sheet: its photo with the marks and tags over it, and a 
 
 A state is always said in words. The glyph, the mark and the colour repeat it.
 
-**Rejected or not viewed** is one question: was the shot looked at? Under review a shot that is not kept reads "Rejected" once the reviewer has moved on from it or pressed X on it, and "Not viewed" until then. Focus alone does not make it viewed. Neither word changes what the approval does: it keeps what is marked keep.
+**Rejected or not viewed** is one question: was the shot looked at? Under review a shot that is not kept reads "Rejected" once the reviewer has moved on from it or pressed X on it, and "Not viewed" until then. Focus alone does not make it viewed, and neither does flying past it with a held key. Neither word changes what the approval does: it keeps what is marked keep.
 
 **The blue border** answers "which one of these?", so it lasts until that is answered. It shows only on a roll under review, on a shot not viewed yet. An undo that takes the mark away brings it back. It follows a slider of the "Suggestions" panel as the tag does. It lies inside the photo's edge and takes no room, so nothing on the sheet moves when it comes or goes, and the 4px focus ring stays apart from it, outside the tile. With "Kept only" on there is none, as every shot there is kept.
 

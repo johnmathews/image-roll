@@ -34,8 +34,8 @@ const emit = defineEmits<{
   pick: [id: number]
   /** The focused shot was clicked or tapped. */
   open: [id: number]
-  /** An arrow key moved focus by a row. */
-  focus: [id: number]
+  /** An arrow key moved focus by a row, pressed or held down. */
+  focus: [id: number, held: boolean]
 }>()
 
 const grid = useTemplateRef<HTMLElement>('grid')
@@ -67,7 +67,7 @@ function focusCurrent(block: ScrollLogicalPosition | 'stay' = 'nearest'): void {
 }
 
 /** The up and down arrows: the shot above or below, by where the tiles are on the page. */
-function moveRow(direction: 1 | -1): void {
+function moveRow(direction: 1 | -1, held = false): void {
   if (!grid.value) return
   // The tiles that Kept only hides are on the page all the same.
   const shown = props.keptOnly ? '[data-mark="keep"][data-shot-id]' : '[data-shot-id]'
@@ -76,7 +76,7 @@ function moveRow(direction: 1 | -1): void {
     return { id: Number(element.dataset.shotId), left, right, top, bottom }
   })
   const next = rowStep(boxes, props.focusedId, direction)
-  if (next !== null) emit('focus', next)
+  if (next !== null) emit('focus', next, held)
 }
 
 watch(

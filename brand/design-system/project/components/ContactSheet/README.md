@@ -35,7 +35,7 @@ Exactly one shot has focus. A click or a tap on a shot moves focus to it. A clic
 
 ## Rejected by moving on
 
-A shot that is not kept has its cross once the reviewer moves on from it: by L, H, J, K or an arrow, by a click on another shot, or by a decision that moves focus. Focus alone draws nothing, and neither does a shot that a jump passed over, a change of photo size or layout, Kept only, a reload, or a press between the two presses of ApproveRoll. The mark is drawn at once and no toast says so. ⌘Z passes over it, because moving is no action.
+A shot that is not kept has its cross once the reviewer moves on from it: by L, H, J, K or an arrow, by a click on another shot, or by a decision that moves focus. A key held down marks the shot it starts from and none that it flies past. Focus alone draws nothing, and neither does a shot that a jump passed over, a change of photo size or layout, Kept only, a reload, or a press between the two presses of ApproveRoll. The mark is drawn at once and no toast says so. ⌘Z passes over it, because moving is no action.
 
 ## The suggested photo
 

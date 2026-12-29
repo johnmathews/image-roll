@@ -414,8 +414,9 @@ test('the key bar of a PC keeps its words in one row at the width its card names
   page,
   demo,
 }) => {
-  // The ShortcutBar card: one row from a window of 1538px, with "Enter" and "Shift E" in words. Those
-  // letters are in the app's own font, so every machine measures the same; 2px are for rounding.
+  // The ShortcutBar card: one row from a window of 1538px, with "Enter" and "Shift E" in words, as a
+  // Mac measures it. Linux rounds the width of each letter, so the same words get more room there.
+  const room = process.platform === 'darwin' ? 1540 : 1620
   await page.addInitScript(() =>
     Object.defineProperty(navigator, 'platform', { get: () => 'Win32' }),
   )
@@ -425,7 +426,7 @@ test('the key bar of a PC keeps its words in one row at the width its card names
   await expect(bar).toContainText('Shift E')
   const height = async (): Promise<number> => (await bar.boundingBox())!.height
   const oneRow = await height()
-  await page.setViewportSize({ width: 1540, height: 900 })
+  await page.setViewportSize({ width: room, height: 900 })
   expect(await height()).toBe(oneRow)
 })
 

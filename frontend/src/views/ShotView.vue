@@ -298,15 +298,15 @@ const hints = computed<KeyHint[]>(() => [
 ])
 
 const taking =
-  (action: () => void) =>
+  (action: (held: boolean) => void) =>
   (event: KeyboardEvent): void => {
     if (!shot.value) return
     event.preventDefault()
-    action()
+    action(event.repeat)
   }
 
-const next = taking(() => sheet.move(1))
-const previous = taking(() => sheet.move(-1))
+const next = taking((held) => sheet.move(1, held))
+const previous = taking((held) => sheet.move(-1, held))
 const clear = taking(() => sheet.decideAndMove('undecided'))
 const rate = (stars: number): void => sheet.rateAndMove(stars)
 /**

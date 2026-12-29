@@ -416,6 +416,27 @@ describe('how the marks reach the server', () => {
     expect(server.log.at(-1)).toBe('viewed 3 false')
     expect(server.viewed(3)).toBe(false)
   })
+  it('waits for a request that was away before the page hid, so no cross comes back', async () => {
+    await open()
+    const holds: (() => void)[] = []
+    server.gate = (what) =>
+      what.startsWith('viewed') ? new Promise((resolve) => holds.push(resolve)) : Promise.resolve()
+    sheet.decideAndMove('undecided') // X on 3
+    await settle() // the mark is away, and the server hangs
+    sheet.sendMarksNow() // another tab, and back
+    void sheet.undo()
+    await settle()
+    holds[1]!() // what the hiding page sent
+    await settle()
+    for (const letGo of holds.slice(2)) letGo() // the undo's own, if it did not wait
+    await settle()
+    holds[0]!() // and the slow one, last
+    await settle()
+    for (const letGo of holds.slice(2)) letGo()
+    await settle()
+    expect(crosses()).toEqual([])
+    expect(server.viewed(3)).toBe(false)
+  })
   it('sends those of a roll that was left', async () => {
     await open()
     sheet.move(1)

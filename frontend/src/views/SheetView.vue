@@ -222,11 +222,11 @@ function beginByPointer(): void {
 
 /** Runs a key's action and keeps the browser from also scrolling or clicking. */
 const taking =
-  (action: () => void) =>
+  (action: (held: boolean) => void) =>
   (event: KeyboardEvent): void => {
     if (!ready.value) return
     event.preventDefault()
-    action()
+    action(event.repeat)
   }
 
 /**
@@ -234,16 +234,16 @@ const taking =
  * the large view they do nothing.
  */
 const onSheet =
-  (action: () => void) =>
+  (action: (held: boolean) => void) =>
   (event: KeyboardEvent): void => {
     if (sheet.large) return
     taking(action)(event)
   }
 
-const next = taking(() => sheet.move(1))
-const previous = taking(() => sheet.move(-1))
-const below = onSheet(() => grid.value?.moveRow(1))
-const above = onSheet(() => grid.value?.moveRow(-1))
+const next = taking((held) => sheet.move(1, held))
+const previous = taking((held) => sheet.move(-1, held))
+const below = onSheet((held) => grid.value?.moveRow(1, held))
+const above = onSheet((held) => grid.value?.moveRow(-1, held))
 const larger = onSheet(layout.grow)
 const reject = taking(() => sheet.decideAndMove('undecided'))
 
@@ -526,7 +526,7 @@ watch(
           :focused-id="sheet.focusedId"
           :notes="sheet.notes"
           @pick="sheet.goTo($event)"
-          @focus="sheet.goTo($event)"
+          @focus="(id, held) => sheet.goTo(id, held)"
           @open="open($event)"
         />
         <p

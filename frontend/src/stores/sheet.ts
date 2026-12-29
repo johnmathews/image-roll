@@ -906,10 +906,13 @@ export const useSheetStore = defineStore('sheet', () => {
     focus(id)
   }
 
-  /** Moves focus as the reviewer asked, which rejects the shot that is left unless it is kept. */
-  function goTo(id: number | null): void {
+  /**
+   * Moves focus as the reviewer asked, which rejects the shot that is left unless it is kept. With
+   * `held` a key that is held down moved it: nobody saw the shot it flies past, so it gets no mark.
+   */
+  function goTo(id: number | null, held = false): void {
     if (id === null || id === focusedId.value || !shows(id)) return
-    if (shows(focusedId.value)) leave(focusedId.value)
+    if (!held && shows(focusedId.value)) leave(focusedId.value)
     focusedId.value = id
   }
   const beside = (id: number | null, delta: 1 | -1): number | null =>
@@ -919,8 +922,8 @@ export const useSheetStore = defineStore('sheet', () => {
       delta,
     )
   /** L and H (→ and ←): the next or the previous shot, across groups. */
-  function move(delta: 1 | -1): void {
-    goTo(beside(focusedId.value, delta))
+  function move(delta: 1 | -1, held = false): void {
+    goTo(beside(focusedId.value, delta), held)
   }
   /** Where a key that decides on this shot moves on to. */
   const nextAfter = (id: number): number => beside(id, 1) ?? id

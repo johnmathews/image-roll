@@ -184,6 +184,24 @@ describe.each(PLACES)('in %s', (place) => {
       expect(sheet.focusedId).toBe(4)
       expect(word()).toBe('Not viewed')
     })
+    it.each([
+      ['L', 'l', 3, [3], 2],
+      ['→', 'ArrowRight', 3, [3], 2],
+      ['H', 'h', 2, [2], 3],
+      ['←', 'ArrowLeft', 2, [2], 3],
+    ])('a held %s, but for the shot it starts from', async (_, key, from, marked, to) => {
+      await open(place, demoRoll(), from)
+      await press(key)
+      await press(key, { repeat: true })
+      expect(sheet.focusedId).toBe(to)
+      expect(crosses()).toEqual(marked)
+      await settle()
+      expect(server.log).toEqual([`viewed ${from} true`])
+      // The shot it stopped at was seen: the next press leaves it.
+      await press(key === 'l' || key === 'ArrowRight' ? 'l' : 'x')
+      expect(crosses()).toContain(to)
+      expect(crosses()).not.toContain(4)
+    })
     it('moving on from a kept shot', async () => {
       const roll = demoRoll()
       everyShot(roll).find((each) => each.id === 3)!.decision = 'keep'
