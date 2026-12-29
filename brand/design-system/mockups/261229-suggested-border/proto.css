@@ -1,0 +1,111 @@
+/* The contact sheet, drawn into any element (proto.js). The rules are the cards' own: ContactSheet,
+   ShotGroup, ShotTile, SheetHeader, PencilMark, Toast and ShortcutBar. What is proposed is marked. */
+.app { --photo: 220px; container-type: inline-size; height: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; background: var(--canvas); color: var(--ink); text-align: left; }
+:root, [data-theme="dark"] { --candidate-reject: #ff7385; }
+[data-theme="light"] { --candidate-reject: #a82545; }
+.app:focus, .app:focus-visible { outline: none; }
+.app :is(p, h1, h2, h3, ul) { margin: 0; padding: 0; }
+.app ul { list-style: none; }
+.app button { font-family: inherit; }
+.app :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); height: 100%; }
+.side { background: var(--panel); border-right: 1px solid var(--line); padding: var(--space-3) var(--space-2); display: flex; flex-direction: column; gap: var(--space-4); }
+.side-name { padding: var(--space-0-5) var(--space-2) !important; }
+.rolls-h { padding: 0 var(--space-2) var(--space-1) !important; color: var(--ink-secondary); }
+.rolls { display: grid; gap: var(--space-0-5); }
+.roll { display: grid; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-sm); }
+.roll.is-here { background: var(--tile); box-shadow: inset 2px 0 0 var(--accent); }
+.roll-meta { color: var(--ink-secondary); }
+.main { min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--line); }
+.head-title { display: grid; margin-right: auto; }
+.crumb { color: var(--ink-secondary); }
+.counts { display: flex; flex-wrap: wrap; gap: var(--space-0-5) var(--space-4); color: var(--ink-secondary); }
+.counts li { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.counts b { color: var(--ink); }
+.is-kept .glyph { color: var(--keep); }
+.is-rejected .glyph { color: var(--candidate-reject); }
+.glyph { width: 12px; height: 12px; flex: none; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+.btn:hover:not(:disabled), .btn[aria-pressed="true"] { background: var(--tile); }
+.btn[aria-pressed="true"] { border-color: var(--ink); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary, .btn-primary:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.size { display: inline-flex; align-items: center; gap: var(--space-1); }
+.size .caption { color: var(--ink-secondary); margin-right: var(--space-1); }
+.size .btn { width: 28px; padding: 0; }
+kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; }
+/* Proposed: as many columns as fit, each at least --photo wide. A group is always a whole row. */
+.sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--photo)), 1fr)); gap: var(--space-4); align-content: start; padding: var(--space-4) var(--space-6) 68px; }
+.group { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: var(--space-2) var(--space-4); align-content: start; min-width: 0; margin-inline: calc(-1 * var(--space-1-5)); padding: var(--space-5) var(--space-1-5); background: var(--tile); border-radius: var(--radius-sm); }
+.group::before, .group::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); height: 5px; background: repeating-linear-gradient(90deg, var(--canvas) 0 8px, transparent 8px 18px); }
+.group::before { top: var(--space-1-5); }
+.group::after { bottom: var(--space-1-5); }
+.group-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); }
+.group-meta, .showing { color: var(--ink-secondary); }
+.showing { grid-column: 1 / -1; }
+.shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); cursor: default; }
+.shot.is-focused { outline: 4px solid var(--focus); outline-offset: 2px; }
+.shot-photo { position: relative; aspect-ratio: 3 / 2; }
+.photo { position: absolute; inset: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--canvas); }
+.photo > svg { display: block; width: 100%; height: 100%; }
+/* The toggle's other side: groups share a row. A 28px gap and a border hold each one apart. */
+[data-rows="c"] .sheet:not(.is-picked) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) 28px; }
+[data-rows="c"] .group { display: grid; grid-template-columns: repeat(auto-fill, var(--photo)); width: min(100%, calc(var(--n) * (var(--photo) + 16px) - 2px)); box-sizing: border-box; margin-inline: 0; border: 1px solid var(--control-border); }
+/* Decided, 2A: the first build's dimming under the cross. */
+[data-cross="a"] .shot[data-state="rejected"] .photo > svg { opacity: 0.36; filter: grayscale(0.75); }
+.tag { position: absolute; display: inline-flex; align-items: center; height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; left: var(--space-2); }
+.tag-pick { top: var(--space-2); background: var(--ink); color: var(--on-ink); }
+.at-bottom { bottom: var(--space-2); }
+.pencil { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; pointer-events: none; }
+.pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pencil .halo { stroke: var(--canvas); stroke-width: 9.5; opacity: 0.55; }
+.pencil .lead { stroke-width: 4.4; stroke: var(--keep); }
+.pencil[data-state="rejected"] .lead { stroke: var(--candidate-reject); }
+.cap { display: grid; gap: var(--space-0-5); min-width: 0; }
+.cap-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0; min-height: 16px; }
+.shot-id { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot-no { margin-right: var(--space-1-5); }
+.shot-file { color: var(--ink-secondary); font-weight: 400; }
+.score { white-space: nowrap; }
+.score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
+.rank { color: var(--ink-secondary); white-space: nowrap; margin-left: auto; }
+.state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; color: var(--ink-secondary); }
+.state[data-state="picked"] { color: var(--keep); }
+.state[data-state="rejected"] { color: var(--candidate-reject); }
+.keys { display: flex; flex-wrap: wrap; gap: var(--space-1-5) var(--space-4); padding: var(--space-2) var(--space-5); border-top: 1px solid var(--line); }
+.key { display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; color: var(--ink-secondary); }
+.toast-place { position: absolute; right: var(--space-5); bottom: 52px; }
+.toast { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); background: var(--panel); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); }
+.toast .btn { height: 26px; padding: 0 var(--space-2); }
+/* Proposed: a tooltip on hover and on keyboard focus. */
+.tip-place { position: relative; display: inline-flex; }
+.tip { position: absolute; top: calc(100% + var(--space-2)); right: 0; width: 280px; box-sizing: border-box; padding: var(--space-2) var(--space-3); background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); visibility: hidden; z-index: 2; }
+.tip-place:hover .tip, .tip-place:focus-within .tip, .tip.is-shown { visibility: visible; }
+.empty { grid-column: 1 / -1; padding: var(--space-6) 0 !important; }
+@container (max-width: 999px) { .shell { grid-template-columns: minmax(0, 1fr); } .side { display: none; } }
+@container (max-width: 639px) {
+  [data-rows="c"] .sheet:not(.is-picked) { display: grid; }
+  [data-rows="c"] .group { width: auto; grid-template-columns: subgrid; }
+  .sheet { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--space-3) calc(var(--space-3) + var(--space-1-5)) 68px; }
+  .head { padding: var(--space-3); }
+  .size, .keys, .head kbd { display: none; }
+}
+
+/* Decided, 1C: a border inside the photo's edge on the suggested photo, until it is decided on. The
+   tag stays afterwards. Inside, so that the focus frame round the tile stays apart from it. */
+:root, [data-theme="dark"] { --candidate-yellow: #ffd21f; --candidate-blue: #7fb4ff; --candidate-on-blue: #0b1626; }
+[data-theme="light"] { --candidate-yellow: #ffd21f; --candidate-blue: #1f5fbf; --candidate-on-blue: #ffffff; }
+.is-suggested[data-state="unseen"] .shot-photo::after { content: ""; position: absolute; inset: 0; border: 5px solid var(--sugg); border-radius: var(--radius-lg); pointer-events: none; }
+/* Decided: rounded like the focus frame. The photo under it is rounded too, or its corners stick out. */
+.is-suggested[data-state="unseen"] .photo { border-radius: var(--radius-lg); }
+.is-suggested[data-state="unseen"] .tag-pick { top: 0; left: 0; height: 24px; padding: 0 var(--space-2-5, 10px); font-size: 13px; border-radius: var(--radius-lg) 0 var(--radius-md) 0; background: var(--sugg); color: var(--on-sugg); z-index: 1; }
+[data-sugg="a"] .shot { --sugg: var(--candidate-yellow); --on-sugg: #1f1611; }
+[data-sugg="a"] .is-suggested[data-state="unseen"] .shot-photo::after { box-shadow: 0 0 0 1px #1f1611, inset 0 0 0 1px #1f1611; }
+[data-sugg="b"] .shot { --sugg: var(--keep); --on-sugg: var(--canvas); }
+[data-sugg="c"] .shot { --sugg: var(--candidate-blue); --on-sugg: var(--candidate-on-blue); }
+[data-sugg="d"] .shot { --sugg: var(--ink); --on-sugg: var(--on-ink); }
+.six { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5) var(--space-4); padding: var(--space-4); background: var(--tile); border-radius: var(--radius-sm); }
+.six .shot-file, .six .score { display: none; }
+@media (max-width: 639px) { .six { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -1,0 +1,144 @@
+<title>How does a suggested photo stand out?</title>
+<meta name="claude:search" content="Design mockup of a photo review app's contact sheet: four borders for the photo the app suggests in a group, next to the marks for kept, rejected and focused photos.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="proto.css">
+<!-- A mockup (design-system skill, references/mockups.md). proto.js draws the live sheet, here
+     scaled and in try.html at the window's own size. The photos are drawn stand-ins. -->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  .mockup-page {
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--space-8, 32px) var(--space-16, 64px);
+    max-width: 1200px; margin: 0 auto; display: grid; gap: var(--space-12, 48px);
+  }
+  .mockup-head { display: grid; gap: var(--space-2, 8px); max-width: 70ch; }
+  .mockup-head h1, .option h2 { margin: 0; text-wrap: balance; }
+  .mockup-head p, .option p { margin: 0; }
+  .mockup-meta { color: var(--ink-secondary); }
+  .option { display: grid; gap: var(--space-4, 16px); }
+  .option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px) var(--space-3, 12px); }
+  .option-tag { color: var(--ink-secondary); }
+  .option[data-recommended] .option-tag::after { content: " · Recommended"; color: var(--ink); }
+  /* The same stage in light and in dark, side by side; stacked on a phone. Each pane is a
+     data-theme subtree, so the system's own tokens switch inside it. */
+  .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--space-4, 16px); }
+  .pane { min-width: 0; background: var(--canvas); color: var(--ink); border: 1px solid var(--line);
+          border-radius: var(--radius-lg, 10px); padding: var(--space-4, 16px); overflow-x: auto; }
+  .pane-label { color: var(--ink-secondary); margin: 0 0 var(--space-3, 12px); }
+  .measures { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+  .measures li { border: 1px solid var(--line); border-radius: var(--radius-sm, 4px); padding: 2px var(--space-2, 8px); font-variant-numeric: tabular-nums; }
+  .measures li[data-pass="no"] { border-color: currentColor; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+
+  .mockup-page, .option, .part { grid-template-columns: minmax(0, 1fr); }
+  .part { display: grid; gap: var(--space-4); }
+  .part > h2, .part h3 { margin: 0; }
+  .points { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-0-5); max-width: 78ch; }
+  .points li { position: relative; padding-left: var(--space-4); }
+  .points li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .open { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--accent); color: var(--on-accent); text-decoration: none; justify-self: start; }
+  .frame { position: relative; overflow: hidden; border: 1px solid var(--control-border); border-radius: var(--radius-lg); height: calc(var(--h) * var(--s, 0.6) * 1px); }
+  .frame > div { position: absolute; top: 0; left: 0; width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); transform-origin: 0 0; transform: scale(var(--s, 0.6)); }
+  .pane .app { height: auto; background: transparent; container-type: normal; }
+  .four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5) var(--space-4); padding: var(--space-4); background: var(--tile); border-radius: var(--radius-sm); }
+  .table-room { overflow-x: auto; }
+  .facts { border-collapse: collapse; }
+  .facts th, .facts td { padding: var(--space-1-5) var(--space-5) var(--space-1-5) 0; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: baseline; min-width: 84px; }
+  .facts thead th { color: var(--ink-secondary); }
+  .box { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); padding: var(--space-4); display: grid; gap: var(--space-3); max-width: 340px; box-sizing: border-box; }
+  .box p, .box h4 { margin: 0; }
+  .soft { color: var(--ink-secondary); }
+</style>
+
+<main class="mockup-page">
+  <header class="mockup-head">
+    <p class="caption mockup-meta">Mockup · 2026-12-29 · image-roll · decided: 1C, blue</p>
+    <h1 class="title-1">How does a suggested photo stand out?</h1>
+    <ul class="points body">
+      <li>The suggested photo gets a thick border and a larger “Suggested”.</li>
+      <li>Once you keep or reject it, the border goes and the small tag stays. Then only your own mark stands out.</li>
+      <li>The border has rounded corners, like the orange frame.</li>
+      <li>The photos are drawings.</li>
+    </ul>
+    <a class="open label" href="try.html">Try all four full size</a>
+  </header>
+
+  <section class="option" id="c" data-sugg="c" aria-labelledby="h-c">
+    <div class="option-head"><h2 class="title-2" id="h-c">Blue border</h2><span class="option-tag label">1C · Decided</span></div>
+    <ul class="points body"><li>No other mark on the sheet is blue, so it can only mean “suggested”.</li></ul>
+    <div class="panes" data-six></div>
+    <ul class="measures caption" aria-label="Contrast"><li data-fg="var(--candidate-blue)" data-bg="var(--tile)" data-min="3">Border on a group’s band</li></ul>
+  </section>
+  <section class="option" id="a" data-sugg="a" aria-labelledby="h-a">
+    <div class="option-head"><h2 class="title-2" id="h-a">Yellow border</h2><span class="option-tag label">1A</span></div>
+    <ul class="points body"><li>The brightest of the four.</li><li>Close to the orange frame of the photo you’re on: see the third photo.</li></ul>
+    <div class="panes" data-six></div>
+    <ul class="measures caption" aria-label="Contrast"><li data-fg="var(--candidate-yellow)" data-bg="var(--tile)" data-min="3">Border on a group’s band</li></ul>
+  </section>
+  <section class="option" id="b" data-sugg="b" aria-labelledby="h-b">
+    <div class="option-head"><h2 class="title-2" id="h-b">Green border</h2><span class="option-tag label">1B</span></div>
+    <ul class="points body"><li>The same green as a photo you kept. Compare the first photo with the two kept ones.</li></ul>
+    <div class="panes" data-six></div>
+    <ul class="measures caption" aria-label="Contrast"><li data-fg="var(--keep)" data-bg="var(--tile)" data-min="3">Border on a group’s band</li></ul>
+  </section>
+  <section class="option" id="d" data-sugg="d" aria-labelledby="h-d">
+    <div class="option-head"><h2 class="title-2" id="h-d">Dark border</h2><span class="option-tag label">1D</span></div>
+    <ul class="points body"><li>The colour of today’s tag: dark in light mode, pale in dark mode.</li><li>The calmest of the four. It adds no new colour.</li></ul>
+    <div class="panes" data-six></div>
+    <ul class="measures caption" aria-label="Contrast"><li data-fg="var(--ink)" data-bg="var(--tile)" data-min="3">Border on a group’s band</li></ul>
+  </section>
+
+  <section class="part" aria-labelledby="q2">
+    <h2 class="title-2" id="q2">2. A photo that is alone in its group (decided)</h2>
+    <ul class="points body">
+      <li>Today it has a “Pick” tag too, as the best of one.</li>
+      <li>Now: no tag and no border. There is nothing to choose between.</li>
+    </ul>
+  </section>
+</main>
+
+<script src="photos.js"></script>
+<script src="proto.js"></script>
+<script>
+(() => {
+  document.body.insertAdjacentHTML('afterbegin', window.IR_PHOTOS)
+  const both = (draw) => ['light', 'dark'].map((t) => `<div class="pane" data-theme="${t}"><p class="label pane-label">${t === 'light' ? 'Light' : 'Dark'}</p>${draw(t)}</div>`).join('')
+  const { sample, tile } = window.IRP
+  for (const el of document.querySelectorAll('[data-six]')) el.innerHTML = both((t) => `<div class="app" data-cross="a" data-theme="${t}"><div class="six">${[
+    tile(sample({ no: 11, art: 'p2', rank: 1 })), tile(sample({ no: 12, art: 'p1' })), tile(sample({ no: 13, art: 's1', rank: 1, of: 4 }), true),
+    tile(sample({ no: 14, art: 'c1', rank: 1, of: 3, picked: true })), tile(sample({ no: 15, art: 'c2', of: 3, picked: true })), tile(sample({ no: 16, art: 's2', rank: 1, of: 4, seen: true })),
+  ].join('')}</div></div>`)
+})()
+</script>
+<script>
+  // Measures: for each <li data-fg data-bg data-min>, the WCAG contrast of the two colours in each
+  // theme, resolved inside the option (so --candidate-* values apply), written after the label.
+  (() => {
+    const rgb = (value, scope, theme) => {
+      const probe = document.createElement('span')
+      probe.dataset.theme = theme
+      probe.style.color = value
+      scope.append(probe)
+      const parts = getComputedStyle(probe).color.match(/[\d.]+/g).map(Number)
+      probe.remove()
+      return parts.slice(0, 3)
+    }
+    const lum = ([r, g, b]) => [r, g, b]
+      .map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05) }
+    for (const li of document.querySelectorAll('.measures li[data-fg]')) {
+      const scope = li.closest('.option') || document.body
+      const min = Number(li.dataset.min || 0)
+      const results = ['light', 'dark'].map((theme) => {
+        const r = ratio(rgb(li.dataset.fg, scope, theme), rgb(li.dataset.bg, scope, theme))
+        return { theme, r, ok: !min || r >= min }
+      })
+      li.dataset.pass = results.every((x) => x.ok) ? 'yes' : 'no'
+      li.append(`: ${results.map((x) => `${x.theme} ${x.r.toFixed(1)}:1${x.ok ? '' : ' (below ' + min + ':1)'}`).join(', ')}`)
+    }
+  })()
+</script>
