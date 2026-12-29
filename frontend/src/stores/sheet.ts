@@ -154,12 +154,16 @@ interface Write {
   sets: Sets | null
   /** The shot whose edit it changes: a turn or an exposure. */
   edits?: number
+  /** True for a press that only moved on: it sends nothing. */
+  onlyMoves?: true
   /** False once a write of the same roll that was waiting ahead of it has failed. */
   clean: boolean
   /** Its place in the order they were made. `inTurn` sets it. */
   made: number
   /** True when the write right ahead of it was answered and had changed nothing. */
   afterNothing?: boolean
+  /** Sends a decision without its turn, as the page goes. `inTurn` sets it. */
+  goNow?: () => void
 }
 
 /** What became of a write: it worked or failed, or it worked and there was nothing to change. */
@@ -293,6 +297,8 @@ export const useSheetStore = defineStore('sheet', () => {
   let waiting: Write[] = []
   /** Settles when the last write made so far has been answered. */
   let lastWrite: Promise<void> = Promise.resolve()
+  /** The last write made before decisions passed each other (`sendAllNow`): no move up to it counts. */
+  let placeless = 0
   /** Counts every write made, so a read can tell that a write began after it was asked. */
   let writesMade = 0
   /** True after an A that had nothing to change, until an undo has said so or something changed. */
@@ -334,17 +340,19 @@ export const useSheetStore = defineStore('sheet', () => {
       lastWrite = lastWrite.then(sendMarks, sendMarks)
       void lastWrite.then(readWhenStale)
     },
-    saved: (rollName, ids, viewed) => {
+    saved: (rollName, ids, viewed, kept) => {
       if (rollName !== name.value) return
       for (const id of ids) {
         const held = confirmed.get(id)
         if (held && held.decision !== 'keep') confirmed.set(id, { ...held, viewed })
       }
+      // Another window kept one of them. Its cross is wrong, and the read takes it away.
+      if (kept.some((id) => confirmed.get(id)?.decision !== 'keep')) readSoon()
     },
     refused: (rollName, ids) => {
       if (rollName !== name.value) return
       // The roll is approved, or it is not the one on screen any more: the read shows it.
-      stale = true
+      readSoon()
       draw(ids)
     },
   })
@@ -766,7 +774,8 @@ export const useSheetStore = defineStore('sheet', () => {
   /**
    * Sends a write once every write made before it has been answered. `send` is told whether
    * all of those worked and which write it is, and answers whether this one did. When the last write has been
-   * answered and the screen may differ from the server, the roll is read again.
+   * answered and the screen may differ from the server, the roll is read again. As the page goes, a
+   * decision no longer waits for its turn (`sendAllNow`).
    */
   function inTurn(
     write: Write,
@@ -781,6 +790,8 @@ export const useSheetStore = defineStore('sheet', () => {
 
     const run = async (): Promise<void> => {
       let worked: Outcome = false
+      // Their answers can come in any order now, and the last one need not be the newest.
+      if (waiting[0] !== write) stale = true
       try {
         worked = await send(write.clean, write.made)
       } finally {
@@ -796,12 +807,60 @@ export const useSheetStore = defineStore('sheet', () => {
         unanswered.value = waiting.length
       }
     }
-    const turn = lastWrite.then(run, run)
-    lastWrite = turn
+    const before = lastWrite
+    if (write.sets === null) {
+      lastWrite = before.then(run, run)
+      return lastWrite.then(readWhenStale)
+    }
+    const goes = new Promise<void>((resolve) => (write.goNow = resolve))
+    const turn = Promise.race([before, goes]).then(run, run)
+    // What comes after it waits for all of them, in whatever order they are answered.
+    lastWrite = Promise.allSettled([before, turn]).then(() => undefined)
     return turn.then(readWhenStale)
   }
   const readWhenStale = (): Promise<void> | void =>
     stale && status.value === 'ready' && !writing() ? refresh() : undefined
+  /** Reads the roll once the writes so far are answered: the server holds something else. */
+  function readSoon(): void {
+    stale = true
+    void lastWrite.then(readWhenStale)
+  }
+
+  /**
+   * The page goes: it closes, or another one takes its place. It would never send what still waits for
+   * an answer, so the marks and the decisions that may pass go out at once. The server can then get
+   * them in any order, and undo takes back its newest action. So this is not for a page that is only
+   * hidden, where ⌘Z has to take back the last press. Should the browser bring the page back, the
+   * presses that only moved on have lost their place among the server's actions.
+   */
+  function sendAllNow(): void {
+    marks.sendNow()
+    const passing = waiting.slice(1).filter((write) => write.goNow && mayPass(write))
+    if (passing.length === 0) return
+    placeless = writesMade
+    movedOn.value = []
+    movedBack.value = []
+    for (const write of passing) write.goNow?.()
+  }
+
+  /**
+   * Whether a write may go out ahead of those of its roll that wait before it: a decision or stars,
+   * past other shots' changes. An undo, a redo or an approval before it holds it back, for each acts
+   * on what came before it, and so does a write of its own shot.
+   */
+  function mayPass(write: Write): boolean {
+    const { sets } = write
+    if (sets === null) return false
+    return waiting
+      .slice(0, waiting.indexOf(write))
+      .every(
+        (ahead) =>
+          ahead.roll !== write.roll ||
+          ahead.onlyMoves === true ||
+          (ahead.edits !== undefined && !sets.ids.includes(ahead.edits)) ||
+          (ahead.sets !== null && !ahead.sets.ids.some((id) => sets.ids.includes(id))),
+      )
+  }
 
   /**
    * Reads the roll while no write is waiting. The answer is shown only if no write was made
@@ -921,9 +980,14 @@ export const useSheetStore = defineStore('sheet', () => {
       id,
       delta,
     )
-  /** L and H (→ and ←): the next or the previous shot, across groups. */
+  /**
+   * L and H (→ and ←): the next or the previous shot, across groups. L on the last shot stays there
+   * and leaves it all the same: the reviewer has gone through the roll (brand design call 200).
+   */
   function move(delta: 1 | -1, held = false): void {
-    goTo(beside(focusedId.value, delta), held)
+    const next = beside(focusedId.value, delta)
+    if (delta === 1 && next === focusedId.value && !held) leave(next)
+    else goTo(next, held)
   }
   /** Where a key that decides on this shot moves on to. */
   const nextAfter = (id: number): number => beside(id, 1) ?? id
@@ -950,7 +1014,10 @@ export const useSheetStore = defineStore('sheet', () => {
   }
   // A keep that was not saved, or another window, can take the shot in focus out of Kept only.
   watch(order, () => {
-    if (keptOnly.value) focusShown()
+    if (!keptOnly.value) return
+    focusShown()
+    // Nothing is left to show, and the keys of the sheet wait for the large view to close.
+    if (order.value.length === 0) large.value = false
   })
   /** F: the kept shots alone, and all of them again. Off for use in the confirm step. */
   function toggleKeptOnly(): void {
@@ -1150,8 +1217,8 @@ export const useSheetStore = defineStore('sheet', () => {
     // What a toast on screen offers to take back is no longer the last thing done.
     dismissToast()
     quietPresses.value += 1
-    void inTurn(writeOf(rollName), async (_clean, made) => {
-      if (name.value === rollName) recordMove(from, to, made, marked)
+    void inTurn({ ...writeOf(rollName), onlyMoves: true }, async (_clean, made) => {
+      if (name.value === rollName && made > placeless) recordMove(from, to, made, marked)
       return true
     })
   }
@@ -1439,7 +1506,8 @@ export const useSheetStore = defineStore('sheet', () => {
     from.value = from.value.filter((each) => each !== moved)
     to.value = [...to.value, moved]
     problem.value = null
-    focus(undoing ? moved.from : moved.to)
+    // Kept only gives way when it hides that shot: the toast names it.
+    reveal(undoing ? moved.from : moved.to)
     if (whose === undefined) return
     if (moved.marked && whose.decision !== 'keep') mark(whose.id, !undoing)
     if (undoing) show(copy.toast.backTo(whose.name, stateIs(whose), ratingOf(whose)), 'redo')
@@ -1484,7 +1552,7 @@ export const useSheetStore = defineStore('sheet', () => {
       if (whose === undefined) return
       const { undone, redone } = copy.edit.toast
       show((undoing ? undone : redone)(whose.name, edited), offers)
-      focus(whose.id)
+      reveal(whose.id)
       return
     }
     const [first] = restored
@@ -1773,6 +1841,7 @@ export const useSheetStore = defineStore('sheet', () => {
     keptOnly,
     toggleKeptOnly,
     sendMarksNow: marks.sendNow,
+    sendAllNow,
     decide,
     decideAndMove,
     rate,

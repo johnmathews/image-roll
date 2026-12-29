@@ -40,6 +40,10 @@ The header goes by the room it has, not by the window: with the roll list beside
 - The three Buttons of the second step take the place of Approve roll. Where they leave the controls too little room the controls wrap, and below 640px the three have a row of their own above the line.
 - The order on the page is title, counts, controls, Approve roll, line at every width, and so is the order of focus.
 
+## In a low window
+
+In a window lower than 560px the header scrolls away with the photos, as it does on a phone, and the ShortcutBar is absent (mockup `261229-low-window`, B). At 200% zoom a window of 1280 by 800px is 400px high. The header and the bar left 53px for the photos there, and one photo takes 236px. The first press of ApproveRoll by its key brings its buttons back into view, and Esc goes back to the focused photo. A press on Cancel scrolls nothing.
+
 ## Ready to edit
 
 The server prepares the RAW files of kept photos ahead of time, one a minute. The count says how far it is, and says nothing once there is nothing to wait for.

@@ -1293,8 +1293,10 @@ Marks shots as viewed, for a reviewer who moved on from them without a decision,
 ```
 
 ```json
-{"counts": {"shots": 43, "kept": 1, "not_kept": 42, "not_viewed": 31, "deleted": 0, "videos": 2}}
+{"counts": {"shots": 43, "kept": 1, "not_kept": 42, "not_viewed": 31, "deleted": 0, "videos": 2}, "kept": [2]}
 ```
+
+`kept` names those of the request's shots that are marked keep. A page that shows one of them as not kept is out of date, because another window kept it, and should read the roll again.
 
 | Field | Type | |
 | --- | --- | --- |

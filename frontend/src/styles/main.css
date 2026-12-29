@@ -27,6 +27,12 @@
   --breakpoint-lg: 1000px;
 }
 
+/* The sheet from 640px wide. `roomy`: its header and the key bar stay in view. `low`, in a window
+   under 560px high, as at 200% zoom: the header scrolls with the photos and the bar is absent
+   (mockup 261229-low-window). A phone is neither. */
+@custom-variant roomy (@media (min-width: 640px) and (min-height: 560px));
+@custom-variant low (@media (min-width: 640px) and (not (min-height: 560px)));
+
 @theme inline {
   /* Tailwind utilities named after the design system's roles. */
   --color-*: initial;

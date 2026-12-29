@@ -127,19 +127,22 @@ function photoLoaded(image: HTMLImageElement): void {
   photoAspect.value = image.naturalHeight > 0 ? image.naturalWidth / image.naturalHeight : null
 }
 
+let asks = 0
 async function loadDetails(): Promise<void> {
   const id = shotId.value
   const name = shot.value?.name
   if (id === null || name === undefined) return
   detailFailure.value = null
+  // A slow answer never takes the place of one that was asked for after it.
+  const ask = (asks += 1)
   const edits = sheet.editsChanged
   try {
     const answer = await api.getShot(id)
-    if (shotId.value === id) full.value = answer
+    if (shotId.value === id && ask === asks) full.value = answer
     // One that was asked for before the last change of an edit may be older than the sheet.
     if (sheet.editsChanged === edits) sheet.takePictures(answer)
   } catch (failure) {
-    if (shotId.value === id) {
+    if (shotId.value === id && ask === asks) {
       detailFailure.value = copy.errors.shotDetails(name, serverSays(asApiError(failure)))
     }
   }
@@ -469,9 +472,7 @@ onBeforeUnmount(() => {
           </div>
           <span class="absolute bottom-2 left-2 flex gap-1">
             <PhotoTag>{{ shot.format_label }}</PhotoTag>
-            <PhotoTag v-if="editTagOf(shot, { missing: previewFailed })" data-tag="edited">{{
-              editTagOf(shot, { missing: previewFailed })
-            }}</PhotoTag>
+            <PhotoTag v-if="editTagOf(shot)" data-tag="edited">{{ editTagOf(shot) }}</PhotoTag>
           </span>
           <span
             v-if="video && shot.preview_url"

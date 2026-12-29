@@ -570,6 +570,13 @@ export interface DecisionResult {
   redoable?: number
 }
 
+/** The answer to `POST /api/rolls/{name}/viewed` (§4.27). */
+export interface ViewedResult {
+  counts: Counts
+  /** Those of the request's shots that are marked keep: they have no cross, whatever was sent. */
+  kept?: number[]
+}
+
 /** `POST /api/rolls/{name}/undo` and `POST /api/rolls/{name}/redo` (§4.7). */
 export interface UndoResult {
   roll: string

@@ -8,7 +8,7 @@ The review screen: every group of a roll on one grid, with the toast and the sho
 - In a row of its own a group's side padding is cancelled by an equal negative margin, so the photos line up with the columns.
 - Groups run in the order they were taken. The Videos group comes last.
 - `space-4` above the grid and `space-6` at its sides. On a phone the sides are `space-3` plus the group's `space-1-5`.
-- **The Toast** sits at the bottom right, `space-5` from the edge, above the ShortcutBar. The grid keeps 68px clear at its foot so the toast never covers a caption for good. Below 640px the toast spans the width above the PhoneActionBar.
+- **The Toast** sits at the bottom right, `space-5` from the edge, above the ShortcutBar where there is one. The grid keeps 68px clear at its foot so the toast never covers a caption for good. Below 640px the toast spans the width above the PhoneActionBar.
 
 ## Keys
 
@@ -35,7 +35,7 @@ Exactly one shot has focus. A click or a tap on a shot moves focus to it. A clic
 
 ## Rejected by moving on
 
-A shot that is not kept has its cross once the reviewer moves on from it: by L, H, J, K or an arrow, by a click on another shot, or by a decision that moves focus. A key held down marks the shot it starts from and none that it flies past. Focus alone draws nothing, and neither does a shot that a jump passed over, a change of photo size or layout, Kept only, a reload, or a press between the two presses of ApproveRoll. The mark is drawn at once and no toast says so. ⌘Z passes over it, because moving is no action.
+A shot that is not kept has its cross once the reviewer moves on from it: by L, H, J, K or an arrow, by a click on another shot, or by a decision that moves focus. A key held down marks the shot it starts from and none that it flies past. **On the last shot of the roll L and → mark it too,** though focus stays, for the reviewer has gone through the roll. A held key that arrives there doesn't. Focus alone draws nothing, and neither does a shot that a jump passed over, a change of photo size or layout, Kept only, a reload, or a press between the two presses of ApproveRoll. The mark is drawn at once and no toast says so. ⌘Z passes over it, because moving is no action.
 
 ## The suggested photo
 
@@ -44,6 +44,7 @@ In each group of two or more, the photo that the app suggests has a blue border 
 ## States
 
 - **In review:** as above.
+- **A window lower than 560px:** the SheetHeader scrolls away with the photos and the ShortcutBar is absent. The panel of suggestions stays beside the photos from 1000px and scrolls in itself.
 - **Being analysed:** shots appear as they are copied. A shot the analysis has not reached says "Not scored yet".
 - **Approved, uploaded or closed:** read-only. P, X, U, the stars' keys, ⇧E, R and A do nothing, and the ShortcutBar and the PhoneActionBar drop them. On a closed roll the ShotTile of a rejected shot says "Set aside", and "Deleted" once its files are gone. The photo size, One group per row and Kept only work as in review.
 - **Between the two presses of ApproveRoll:** P, U, X, R, A, Undo and Redo do nothing and a Toast says why. Kept only is off for use. The ShortcutBar drops Keep, Reject, Rate, Edit and Kept only, and the PhoneActionBar keeps "Open shot" alone. H, J, K, L, the arrows and ⏎ work as usual.

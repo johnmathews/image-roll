@@ -19,7 +19,6 @@
  * The browser sends the session cookie by itself: requests go to the page's own origin.
  */
 import type {
-  Counts,
   Account,
   ApproveResult,
   AskAnswer,
@@ -52,6 +51,7 @@ import type {
   TuningResult,
   TuningState,
   UndoResult,
+  ViewedResult,
   WeightValues,
 } from './types'
 
@@ -259,7 +259,7 @@ export interface Client {
     shotIds: readonly number[],
     viewed: boolean,
     options?: { keepalive: true },
-  ): Promise<{ counts: Counts }>
+  ): Promise<ViewedResult>
   /** Keeps the edit of one photo, whole. Fails with `edit_conflict` when another tab saved first (§4.20). */
   saveEdit(id: number, save: EditSave): Promise<EditResult>
   /** Turns the photo a quarter clockwise, on top of its edit as it is stored then (§4.26). */
@@ -721,7 +721,7 @@ export function createClient(
     },
     // A decision waits for this answer, so it gets a read's time and not a write's.
     setViewed: (name, shotIds, viewed, options) =>
-      request<{ counts: Counts }>(
+      request<ViewedResult>(
         'POST',
         `${roll(name)}/viewed`,
         { shot_ids: [...shotIds], viewed },

@@ -46,6 +46,12 @@ if (typeof window.matchMedia === 'function') {
   query.addEventListener('change', () => (wide.value = query.matches))
 }
 
+/**
+ * True in a window from 640px wide and under 560px high, as at 200% zoom: the header scrolls with the
+ * photos there. The variant `low` in styles/main.css says the same.
+ */
+export const isLow = (): boolean => window.innerWidth >= 640 && window.innerHeight < 560
+
 const at = computed(() => PHOTO_SIZES.indexOf(size.value))
 const canGrow = computed(() => wide.value && at.value < PHOTO_SIZES.length - 1)
 const canShrink = computed(() => wide.value && at.value > 0)

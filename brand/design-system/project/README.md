@@ -12,7 +12,7 @@ The direction is called Safelight: a darkroom under its amber lamp, with a conta
 
 - **The photos are the main thing on screen.** Surfaces are warm, dark and quiet. Nothing in the interface is brighter or more colourful than a photo.
 - **Dense and calm.** A lot of information in little chrome: small type, hairline rules, one accent. This is what Linear lends: its density, its calm and its shortcuts kept in view. Its colours, logo and glow stay with Linear.
-- **Keyboard first.** Every action has a key, and the keys for the current screen are always in view.
+- **Keyboard first.** Every action has a key, and the keys for the current screen are in view, but on a phone and on the contact sheet in a low window.
 - **Marked by hand.** A kept shot gets a pencil loop and a rejected one a pencil cross. The marks are the one place the interface loosens up.
 
 ## The look

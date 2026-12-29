@@ -1,6 +1,6 @@
 # Brand design
 
-**Status:** draft for the owner's review. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for calls 176 to 198, 2026-12-15 for the rest ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** draft for the owner's review. **Last updated:** 2026-12-29. **Last verified:** 2026-12-29 for calls 176 to 200, 2026-12-15 for the rest ([the design-system gate](../scripts/check_design_system.py), and the built app's screenshots compared with the system's previews). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -383,6 +383,8 @@ Each row is a call for the owner to confirm or correct.
 | 196 | **Not on a Mac the keys are words:** "Enter", "Shift E", "Ctrl Shift Z", "Backspace". The arrows stay. On a Mac nothing changes, and neither do the names for screen readers. The contact sheet's bar then has one row from 1330px (1257px on a Mac), the shot view's from 1027px (976px), the EditView's from 1032px (988px), crop mode's from 1187px (1072px) and the large view's from 1190px (1161px). It amends calls 170 and 191 | On the owner's computer ⏎ and ⇧ come from a pale fallback font and can't be read. The self-hosted fonts hold neither sign |
 | 197 | **In the shot view's panel "Suggested" is always the small `ink` tag,** and in a search row a plain word. Made in the design system: the mockup drew the sheet alone | The tag there stands beside the state word and no photo. The large photo stays clean (call 13) |
 | 198 | **A key held down marks the shot it starts from and none that it flies past.** They stay Not viewed, and so does the one it stops at until the reviewer moves on. The owner's yes, 2026-12-29. It adds to call 176 | A held L passes some 26 photos a second. Nobody has looked at those, and the line before an approval counts what was not viewed |
+| 199 | **In a window lower than 560px the sheet's header scrolls away with the photos, and the shortcut bar is absent.** From 640px wide; a phone does both already. The owner's pick of 2026-12-29, B of [261229-low-window](../brand/design-system/mockups/261229-low-window/README.md). The other screens keep their bar. The panel of suggestions stays beside the photos, made in the design system: the mockup drew the sheet without it | At 200% zoom in a window of 1280 by 800px the photos had 53px of height, and one takes 236px. Now they have up to 355px. 560px is where the sliders' panel gives way too |
+| 200 | **L and → on the last shot of the roll mark it viewed,** though focus stays. A held key doesn't, and neither do H on the first shot or J on the last row. The owner's yes, 2026-12-29. It adds to calls 176 and 198 | The last photo stayed Not viewed after a walk through the whole roll, and the line before an approval counted it |
 
 ## 11. Mockup values changed
 

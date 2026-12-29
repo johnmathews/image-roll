@@ -420,6 +420,31 @@ describe('a photo that can’t be shown with its edits', () => {
     await flushPromises()
     expect(tile.textContent).toContain('Retry preview')
     expect(tag()).toBe('Edited')
+    // A screen reader hears the same word.
+    expect(tile.getAttribute('aria-label')).toMatch(/, edited, /)
+    expect(tile.getAttribute('aria-label')).not.toContain('Not ready.')
+  })
+
+  it('keeps the newest answer about the shot, whichever comes last', async () => {
+    const roll = demoRoll()
+    const third = everyShot(roll).find((each) => each.id === 3)!
+    const { sheet, wrapper } = await screen('shot', roll)
+    const answers: ((shot: ShotFull) => void)[] = []
+    fake.getShot.mockImplementation(() => new Promise<ShotFull>((done) => answers.push(done)))
+    const named = (name: string): ShotFull => {
+      const answer = full(third)
+      return { ...answer, files: answer.files.map((file) => ({ ...file, name })) }
+    }
+    sheet.editsChanged += 1
+    await flushPromises()
+    sheet.editsChanged += 1
+    await flushPromises()
+    answers[1]!(named('NEW.JPG'))
+    await flushPromises()
+    answers[0]!(named('OLD.JPG'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('NEW.JPG')
+    expect(wrapper.text()).not.toContain('OLD.JPG')
   })
 
   it('says so on the shot, until the shot’s own answer says that it can be shown', async () => {

@@ -375,8 +375,8 @@ function onVisible(): void {
     void progress.poll()
   }
 }
-/** The page may never come back, so the marks that wait go now (docs/frontend.md §6.4). */
-const onLeave = (): void => sheet.sendMarksNow()
+/** The page goes, so the marks and the decisions that wait go now (docs/frontend.md §6). */
+const onLeave = (): void => sheet.sendAllNow()
 
 /** The ready roll's shots, from the roll list. */
 const readyShots = computed(() => {

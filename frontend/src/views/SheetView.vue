@@ -37,7 +37,7 @@ import { useFinishedPhotos } from '@/composables/finishedPhotos'
 import { useEditShortcut } from '@/composables/openEdit'
 import { useQuickPictures } from '@/composables/quickPictures'
 import { useReadyToEdit } from '@/composables/readyToEdit'
-import { useSheetLayout } from '@/composables/sheetLayout'
+import { isLow, useSheetLayout } from '@/composables/sheetLayout'
 import {
   approveByKey,
   onControl,
@@ -306,6 +306,7 @@ useShortcuts({
     if (sheet.approval.step !== 'confirming' && sheet.approval.step !== 'confirmingNothing') return
     event.preventDefault()
     sheet.cancelApprove()
+    if (isLow()) void backToShot()
   },
 })
 
@@ -314,6 +315,18 @@ onBeforeUnmount(() => {
   sheet.closeLarge()
   overlays.hide()
 })
+
+/**
+ * After Esc in a low window, where Approve roll scrolls with the photos: back to the photo that the
+ * keys act on, once ApproveRoll has given its own button the focus. Not after a press on Cancel, for
+ * the photos would move under the pointer and a double click would reject one. Nor after a step that
+ * cancelled itself, whose reason is at the top.
+ */
+async function backToShot(): Promise<void> {
+  await nextTick()
+  await nextTick()
+  grid.value?.focusCurrent()
+}
 
 /** Show shot: focus goes to the refused decision's shot, and the sheet scrolls to it. */
 function showRefused(id: number): void {
@@ -343,7 +356,7 @@ watch(
 
 <template>
   <div
-    class="flex min-h-0 flex-1 flex-col overflow-y-auto sm:overflow-hidden"
+    class="low:[container-type:size] roomy:overflow-hidden flex min-h-0 flex-1 flex-col overflow-y-auto"
     data-part="sheet-scroll"
   >
     <SheetHeader :name="name" :counts="counts" :past-review="pastReview" :ready="readyCount">
@@ -397,15 +410,16 @@ watch(
     </SheetHeader>
 
     <!-- The weights' panel sits beside the sheet from 1000px, and above it below that, where
-         the two scroll as one from 640px. With the panel closed the sheet scrolls as before. -->
+         the two scroll as one from 640px. With the panel closed the sheet scrolls as before.
+         In a low window all of it scrolls as one, and the panel beside the sheet in itself. -->
     <div
-      class="flex flex-col sm:min-h-0 sm:flex-1 lg:flex-row"
-      :class="weightsShown ? 'sm:max-lg:overflow-y-auto' : ''"
+      class="roomy:min-h-0 roomy:flex-1 flex flex-col lg:flex-row"
+      :class="weightsShown ? 'roomy:max-lg:overflow-y-auto' : ''"
       data-part="sheet-body"
     >
       <WeightsPanel
         v-if="weightsShown"
-        class="lg:order-last"
+        class="low:lg:sticky low:lg:top-0 low:lg:max-h-[100cqh] low:lg:self-start lg:order-last"
         :changes="pickMoves"
         :total="groupsWithAChoice(sheet.groups)"
         :blurry="blurry"
@@ -416,8 +430,8 @@ watch(
         class="flex-none"
         :class="
           weightsShown
-            ? 'lg:min-h-0 lg:min-w-0 lg:flex-1 lg:overflow-y-auto'
-            : 'sm:min-h-0 sm:flex-1 sm:overflow-y-auto lg:min-w-0'
+            ? 'roomy:lg:min-h-0 roomy:lg:overflow-y-auto lg:min-w-0 lg:flex-1'
+            : 'roomy:min-h-0 roomy:overflow-y-auto sm:flex-1 lg:min-w-0'
         "
         data-part="sheet-region"
         :data-toast="sheet.toast ? '' : undefined"
@@ -550,7 +564,7 @@ watch(
     @dismiss="sheet.dismissToast($event)"
   />
   <SlidersToast />
-  <ShortcutBar class="hidden sm:flex" :hints="hints" />
+  <ShortcutBar class="roomy:flex hidden" :hints="hints" />
   <LargeView @closed="grid?.focusCurrent()" />
   <!-- Open shot works on every roll, so the bar stays when Keep shot has gone. -->
   <PhoneActionBar

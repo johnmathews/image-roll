@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What gives way in a low window?</title>
+<meta name="claude:search" content="Design mockup of a photo review app's contact sheet at 200% browser zoom: today's layout and three ways to give the photos more room, each at the start and four photos further.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="tokens.css">
+<!-- A mockup (design-system skill, references/mockups.md). The pictures are the app itself on its demo
+     roll, in a window of 640 by 400px, with each option's rules added. The photos are drawings. -->
+<style>
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font-sans); }
+  main { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 48px;
+    padding: 32px max(16px, env(safe-area-inset-right, 0px)) 64px max(16px, env(safe-area-inset-left, 0px)); }
+  header, section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  h1, h2, p, ul, figure { margin: 0; }
+  ul { padding-left: 20px; max-width: 75ch; line-height: 1.5; }
+  .soft { color: var(--ink-secondary); }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; }
+  figure { display: grid; gap: 8px; }
+  img { width: 100%; height: auto; display: block; border: 1px solid var(--control-border); border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="caption soft">Mockup · 2026-12-29 · image-roll · decided: B</p>
+    <h1 class="title-1">What gives way in a low window?</h1>
+    <ul class="body">
+      <li>At 200% zoom in a window of 1280 by 800, the photos get 53px of height. One photo needs 236px.</li>
+      <li>The top of the sheet takes 213px and the key bar 89px.</li>
+      <li>Each option works only in a window lower than 560px. That includes 150% zoom on the same screen. A normal window stays as it is.</li>
+    </ul>
+  </header>
+  <section id="today"><h2 class="title-2">Today: 53px for the photos</h2>
+    <div class="two"><figure><img src="today-first.webp" width="1280" height="800" alt="The header and the key bar fill the window. Only a group's heading shows."><figcaption class="caption soft">On opening</figcaption></figure>
+    <figure><img src="today-after.webp" width="1280" height="800" alt="The same after four presses of L: a strip of two photos shows."><figcaption class="caption soft">After L four times</figcaption></figure></div></section>
+  <section id="a"><h2 class="title-2">A. The top scrolls away: 266px</h2>
+    <ul class="body"><li>The top of the sheet scrolls with the photos, as it does on a phone.</li><li>The key bar stays.</li></ul>
+    <div class="two"><figure><img src="a-first.webp" width="1280" height="800" alt="On opening it looks as today."><figcaption class="caption soft">On opening: 53px, as today</figcaption></figure>
+    <figure><img src="a-after.webp" width="1280" height="800" alt="One row of photos shows whole, above the key bar."><figcaption class="caption soft">After L four times</figcaption></figure></div></section>
+  <section id="b"><h2 class="title-2">B. The top scrolls away and the key bar goes: 355px (decided)</h2>
+    <ul class="body"><li>As A, and the key bar isn’t there.</li><li>All keys still work, and ? still lists them.</li><li>Nothing is hidden about what Approve roll does.</li></ul>
+    <div class="two"><figure><img src="b-first.webp" width="1280" height="800" alt="The top of the sheet, and under it the upper half of the first two photos."><figcaption class="caption soft">On opening: 142px</figcaption></figure>
+    <figure><img src="b-after.webp" width="1280" height="800" alt="A whole row of photos and part of the row before it."><figcaption class="caption soft">After L four times</figcaption></figure></div></section>
+  <section id="c"><h2 class="title-2">C. A small top that stays: 270px</h2>
+    <ul class="body"><li>The name, Approve roll and the controls stay in view. The key bar isn’t there.</li><li>The counts are gone, and so are the lines that say what Approve roll deletes, until you press it.</li></ul>
+    <div class="two"><figure><img src="c-first.webp" width="1280" height="800" alt="Two rows of controls, and under them the first two photos whole."><figcaption class="caption soft">On opening</figcaption></figure>
+    <figure><img src="c-after.webp" width="1280" height="800" alt="The same top, and one whole row of photos."><figcaption class="caption soft">After L four times</figcaption></figure></div></section>
+</main>
+</body>
+</html>
