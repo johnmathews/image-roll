@@ -19,6 +19,7 @@ from image_roll.promote.promote import (
     NoShotKeptError,
     PromoteStatus,
     ShotsKeptError,
+    kept_shots,
     promote_roll,
 )
 from tests.promote.rolls import (
@@ -221,6 +222,24 @@ def test_an_approved_roll_with_no_approving_event_finishes_under_the_earlier_rul
     result = promote_roll(catalogue, settings, built.name)
 
     assert (result.shots_promoted, result.shots_not_kept) == (6, 0)
+
+
+# ADR-0056: what the pages show as kept, before and just after the approval, is the keeps alone.
+def test_a_shot_that_was_viewed_and_not_kept_never_counts_as_kept(
+    catalogue: Catalogue, built: BuiltRoll
+) -> None:
+    keep(catalogue, built, RAW_RENDERED)
+    catalogue.set_viewed(built.roll.id, [built.shots[VIDEO].id], True, actor="test")
+    expected_ids = {built.shots[RAW_RENDERED].id}
+    shots = catalogue.list_shots(built.roll.id)
+
+    assert kept_shots(catalogue, catalogue.get_roll(built.name), shots) == expected_ids
+
+    detail = {"keep_all": False, "keep_nothing": False, "undecided": "not_kept"}
+    catalogue.record_event(APPROVING, actor=ACTOR, roll_id=built.roll.id, detail=detail)
+    catalogue.set_roll_state(built.roll.id, RollState.APPROVED, actor=ACTOR)
+
+    assert kept_shots(catalogue, catalogue.get_roll(built.name), shots) == expected_ids
 
 
 # --- the store ------------------------------------------------------------------------------
