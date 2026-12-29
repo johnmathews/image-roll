@@ -55,18 +55,16 @@ ARROW = " \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} "
 BLURRY = ["DEMO0005", "DEMO0014", "DEMO0013", "DEMO0023", "DEMO0024", "DEMO0033", "DEMO0040"]
 SOFT = ["DEMO0006", "DEMO0020", "DEMO0028", "DEMO0031", "DEMO0039"]
 #: DEMO0029 is the near-identical twin of DEMO0001, with a little more fine detail. On the
-#: roll's sharpness scale (ADR-0025) that small difference outranks capture order.
+#: roll's sharpness scale (ADR-0025) that small difference outranks capture order. A shot alone
+#: in its group is no result: the sheet has no tag on it.
 PICKS = [
     "DEMO0029",
     "DEMO0003",
     "DEMO0007",
     "DEMO0010",
     "DEMO0015",
-    "DEMO0019",
     "DEMO0021",
     "DEMO0026",
-    "IMG_0001",
-    "IMG_0002",
     "DEMO0032",
     "DEMO0038",
 ]
@@ -126,7 +124,11 @@ def test_a_shot_row_says_where_it_is_and_what_it_shows(
                 "capture_time": "2026-12-11T13:35:01.800000",
                 "make": shot.make,
                 "model": shot.model,
-                "group": {"id": group["id"], "position": group["position"]},
+                "group": {
+                    "id": group["id"],
+                    "position": group["position"],
+                    "size": len(group["shots"]),
+                },
                 "reasons": ["Blurry"],
                 "suggestion": "skip",
                 "decision": "undecided",
@@ -138,6 +140,23 @@ def test_a_shot_row_says_where_it_is_and_what_it_shows(
             }
         ],
     }
+
+
+def test_suggested_finds_the_tip_of_each_group_with_a_choice_to_make(
+    reader: TestClient, shared: Settings
+) -> None:
+    roll = roll_of(shared).name
+    groups = reader.get(f"/api/rolls/{roll}").json()["groups"]
+    alone = {g["pick_shot_id"] for g in groups if g["pick_shot_id"] and len(g["shots"]) == 1}
+    tips = {g["pick_shot_id"] for g in groups if g["pick_shot_id"] and len(g["shots"]) > 1}
+    assert alone and tips
+
+    for typed in ("suggested", "pick"):
+        body = found(reader, typed, roll)
+
+        assert body["matched"] == "Suggested"
+        assert {shot["id"] for shot in body["shots"]} == tips
+        assert all(shot["group"]["size"] > 1 for shot in body["shots"])
 
 
 def test_a_capture_date_finds_the_shots_taken_that_day(

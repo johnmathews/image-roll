@@ -642,7 +642,11 @@ def _found_json(found: FoundShot, outcome: str | None, state: str, reasons: list
     video = shot.shape is ShotShape.VIDEO
     group = None
     if found.group_id is not None and not video:
-        group = {"id": found.group_id, "position": found.group_position}
+        group = {
+            "id": found.group_id,
+            "position": found.group_position,
+            "size": found.group_size,
+        }
     return {
         "id": shot.id,
         "roll": found.roll.name,

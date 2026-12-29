@@ -759,7 +759,7 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
  "shots": [{
    "id": 5, "roll": "2026-12-11_demo_01", "key": "DCIM/100DEMO/DEMO0005", "name": "DEMO0005",
    "frame": 5, "shape": "raw+rendered", "capture_time": "2026-12-11T13:35:01.800000",
-   "make": "Demo", "model": "Demo Camera", "group": {"id": 2, "position": 1},
+   "make": "Demo", "model": "Demo Camera", "group": {"id": 2, "position": 1, "size": 5},
    "reasons": ["Blurry"], "suggestion": "skip",
    "decision": "undecided", "viewed": false, "outcome": null, "state": "not_viewed",
    "thumb_url": "/api/shots/5/preview?size=thumb", "edited_pictures": null
@@ -779,14 +779,14 @@ Finds shots by what the catalogue knows about them. The search panel calls it as
    | `subject in a softer layer`, `softer layer` or `soft layer` | that shows "Subject in a softer layer" in `reasons` |
    | `kept`, `rejected`, `not viewed` | whose `state` it is. `viewed` or `not` alone is any other query (item 3) |
    | `undecided` | that is not kept, in a roll under review: `rejected` and `not_viewed` |
-   | `pick` | that the analysis suggests as its group's pick |
+   | `suggested`, `pick` | that the analysis suggests in its group, when the group has other shots too. `matched` is "Suggested" |
    | `video`, `videos` | that is a video |
 
 3. **Any other query** finds a shot when it is part of the name of one of its files (`DEMO00`, `IMG_0001.MOV`), part of its camera's make and model with or without the spaces (`demo camera`, `democamera`), the start of its capture date and time from the year on (`2026`, `2026-12-11`, `2026-12-11 14:05`), or the start of its time of day from the hour and a colon on (`14:05`, `9:05`). `matched` is `null`. The search compares the stored text and assumes no camera.
 4. **Scope.** With `roll`, `shots` and `count` are that roll's matches and `other_rolls` counts the matches in every other roll. Without it every roll is searched and `other_rolls` is `null`. An unknown roll is `404 unknown_roll`.
 5. **Order.** Newest roll first. Inside a roll the contact sheet's order: groups in order, best rank first, then the shots with no score in capture order (§4.3).
 6. `shots` holds the first 200 matches. `count` counts them all.
-7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `viewed`, `outcome`, `thumb_url` and `edited_pictures` (§4.5.1) are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
+7. **A shot.** `frame`, `name`, `shape`, `capture_time`, `decision`, `viewed`, `outcome`, `thumb_url` and `edited_pictures` (§4.5.1) are as in §4.3, and `make` and `model` as in §4.4. `group` is the shot's analysis group, or `null` for a video and a roll not analysed. Its `size` counts the shots of the group: the panel shows no "Suggested" for a shot alone in its group. `reasons` are what its tile shows: each signal's reason, then why it is a suggested skip, with "Soft" left out for a "Blurry" shot ([analysis.md](analysis.md) §5.1). `suggestion` is `pick`, `skip`, `none`, or `null` for a video and without analysis. A video's `thumb_url` is its poster's, as in §4.3.
 8. **`state`** is the word that the contact sheet has for the shot: `kept`, `rejected` or `not_viewed`. While the roll is under review it comes from `decision` and `viewed`: a shot that is not kept is `rejected` once it was viewed, and `not_viewed` until then (item 14 of §4.3). Past the approval it is `kept` or `rejected`, from `outcome`: a shot whose `outcome` is `not_kept`, `set_aside` or `deleted` is `rejected`, viewed or not.
 9. `Catalogue.search_shots` finds the candidates in one query. A reason is always a parameter of that query, never part of its text. For "Eyes closed" it also matches a reason that starts with "Eyes closed (", compared with `substr`, so nothing in a reason acts as a wildcard. The state and the reasons are then worked out as for the contact sheet, and a query for a reason or a state keeps the shots that show it.
 10. **What the edits cost.** One query asks which of the listed shots have an edit, and only those have their files read. The looks and the LUTs are read once. On a Mac, in a roll of 2,000 shots, 100 rows with no edit took 12 ms, as before the edits were looked up, and each edited row added 0.2 ms: 200 edited rows took 75 ms and not 33. The files of the preview cache are looked at too, up to three for a row. On the homelab guest a look took 0.1 ms, and 0.7 ms the first time (2026-12-26), so 200 edited rows would add about 50 ms there, or 0.3 s. That is worked out from the looks, with the disks awake.

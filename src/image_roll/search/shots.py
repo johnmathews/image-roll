@@ -71,7 +71,7 @@ class Word:
         if self.kind is Kind.REASON:
             return ShotMatch(reason=self.value, reason_counted=self.counted)
         if self.kind is Kind.PICK:
-            return ShotMatch(suggestion=Suggestion.PICK)
+            return ShotMatch(suggestion=Suggestion.PICK, has_company=True)
         if self.kind is Kind.VIDEO:
             return ShotMatch(shape=ShotShape.VIDEO)
         return ShotMatch()
@@ -107,7 +107,8 @@ def _words() -> dict[str, Word]:
     for state in (KEPT, REJECTED, NOT_VIEWED, UNDECIDED):
         typed = state.replace("_", " ")
         words[typed] = Word(Kind.STATE, typed.capitalize(), state)
-    words["pick"] = Word(Kind.PICK, "Pick", "pick")
+    # The tile's word, and the one it had before. A shot alone in its group has no tag.
+    words["suggested"] = words["pick"] = Word(Kind.PICK, "Suggested", "pick")
     words["video"] = words["videos"] = Word(Kind.VIDEO, "Video", "video")
     return words
 

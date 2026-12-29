@@ -349,6 +349,8 @@ class ShotMatch:
     reason_counted: bool = False
     shape: ShotShape | None = None
     suggestion: Suggestion | None = None
+    #: Leave out a shot that is alone in its group.
+    has_company: bool = False
 
 
 #: What follows a reason before its count: "Eyes closed" then " (2 of 5 faces)".
@@ -366,6 +368,8 @@ class FoundShot:
     #: The shot's analysis: all ``None``, and ``has_preview`` false, without one.
     group_id: int | None
     group_position: int | None
+    #: How many shots its group holds, itself included.
+    group_size: int | None
     position: int | None
     rank: int | None
     suggestion: Suggestion | None
@@ -395,12 +399,14 @@ WITH numbered AS (
                PARTITION BY roll_id ORDER BY capture_time IS NULL, capture_time, key
            ) AS frame
     FROM shots
-)
+),
+sizes AS (SELECT group_id, COUNT(*) AS shots FROM analysis_shots GROUP BY group_id)
 SELECT n.id, n.roll_id, n.key, n.shape, n.decision, n.capture_time, n.make, n.model, n.rating,
        n.viewed, n.frame,
        rolls.name AS roll_name, rolls.source AS roll_source, rolls.state AS roll_state,
        rolls.created_at AS roll_created_at,
-       a.group_id, g.position AS group_position, a.position, a.rank, a.suggestion,
+       a.group_id, g.position AS group_position, sizes.shots AS group_size, a.position, a.rank,
+       a.suggestion,
        a.suggestion_reason, a.source_file_id,
        (SELECT json_group_array(DISTINCT stage) FROM files WHERE files.shot_id = n.id)
            AS stages,
@@ -414,6 +420,7 @@ FROM numbered AS n
 JOIN rolls ON rolls.id = n.roll_id
 LEFT JOIN analysis_shots AS a ON a.shot_id = n.id
 LEFT JOIN analysis_groups AS g ON g.id = a.group_id
+LEFT JOIN sizes ON sizes.group_id = a.group_id
 {where}
 ORDER BY n.roll_id DESC, g.position IS NULL, g.position, a.rank IS NULL, a.rank, a.position,
          n.frame
@@ -887,6 +894,8 @@ class Catalogue:
         if match.suggestion is not None:
             conditions.append("a.suggestion = ?")
             parameters.append(match.suggestion.value)
+        if match.has_company:
+            conditions.append("sizes.shots > 1")
         where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
         return [
             _found_shot(row) for row in self._select(_SEARCH_SHOTS.format(where=where), parameters)
@@ -3266,6 +3275,7 @@ def _found_shot(row: sqlite3.Row) -> FoundShot:
         frame=row["frame"],
         group_id=row["group_id"],
         group_position=row["group_position"],
+        group_size=row["group_size"],
         position=row["position"],
         rank=row["rank"],
         suggestion=Suggestion(row["suggestion"]) if analysed else None,
