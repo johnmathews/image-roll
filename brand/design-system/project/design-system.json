@@ -19,7 +19,9 @@
       "tile": "l",
       "order": [
         "pencil-loop-dark.svg",
-        "pencil-loop-light.svg"
+        "pencil-cross-dark.svg",
+        "pencil-loop-light.svg",
+        "pencil-cross-light.svg"
       ],
       "files": {
         "pencil-loop-dark.svg": {
@@ -33,6 +35,18 @@
           "blob": "773eaf92213bd58775b2ee4de0ce4454",
           "size": 3984,
           "type": "image/svg+xml"
+        },
+        "pencil-cross-dark.svg": {
+          "name": "pencil-cross-dark.svg",
+          "blob": "54358bae71d946eb71d7d5a8d48e24ac",
+          "size": 1133,
+          "type": "image/svg+xml"
+        },
+        "pencil-cross-light.svg": {
+          "name": "pencil-cross-light.svg",
+          "blob": "872107cf05ef1f64c4f175219b667f27",
+          "size": 1133,
+          "type": "image/svg+xml"
         }
       }
     },
@@ -41,7 +55,8 @@
       "tile": "xs",
       "order": [
         "kept.svg",
-        "undecided.svg",
+        "rejected.svg",
+        "not-viewed.svg",
         "star.svg",
         "star-empty.svg",
         "video.svg",
@@ -56,8 +71,14 @@
           "size": 226,
           "type": "image/svg+xml"
         },
-        "undecided.svg": {
-          "name": "undecided.svg",
+        "rejected.svg": {
+          "name": "rejected.svg",
+          "blob": "176d6092ea0ff437c4d26446dc17cd5e",
+          "size": 195,
+          "type": "image/svg+xml"
+        },
+        "not-viewed.svg": {
+          "name": "not-viewed.svg",
           "blob": "fda778f9b5397d86898992eb628d5ef9",
           "size": 176,
           "type": "image/svg+xml"

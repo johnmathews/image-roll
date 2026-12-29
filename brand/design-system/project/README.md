@@ -13,14 +13,15 @@ The direction is called Safelight: a darkroom under its amber lamp, with a conta
 - **The photos are the main thing on screen.** Surfaces are warm, dark and quiet. Nothing in the interface is brighter or more colourful than a photo.
 - **Dense and calm.** A lot of information in little chrome: small type, hairline rules, one accent. This is what Linear lends: its density, its calm and its shortcuts kept in view. Its colours, logo and glow stay with Linear.
 - **Keyboard first.** Every action has a key, and the keys for the current screen are always in view.
-- **Marked by hand.** A kept shot gets a pencil loop. The mark is the one place the interface loosens up.
+- **Marked by hand.** A kept shot gets a pencil loop and a rejected one a pencil cross. The marks are the one place the interface loosens up.
 
 ## The look
 
 - **Warm near-black and paper.** `canvas`, `panel` and `tile` are browns close to black in dark, and warm paper in light. Dark is the first theme. Light is the second.
 - **One accent: safelight amber.** `accent` does three jobs: the primary button, the marker on what the keys act on (the current roll, the highlighted command, the chosen slider of the Edit view), and the focus ring. It never marks a state and never decorates.
 - **One band for work under way.** While a card is copied, a pale amber `notice` band sits at the top of every screen with the step, one bar and the time left. The Edit view uses the same amber in its panel while a RAW file is prepared. It is the one exception to one accent, and it never fills a button.
-- **One state colour.** `keep` means kept. It appears only in the pencil mark, the state word and the count. A shot that is not kept takes no colour. Red is for an error alone, `error-ink`.
+- **Two state colours.** `keep` means kept and `reject` means rejected. Each appears only in the pencil mark, the state word and the count. A shot nobody has viewed yet takes no colour.
+- **Two reds, told apart by more than hue.** `reject` is a pinkish red and stands on a shot: a cross through its photo, the ✗ glyph and the word Rejected. `error-ink` is an orange red and stands on a message: the circled exclamation mark and a sentence that says what failed. A tile can hold both, in two lines: "Rejected", and under it "Keep wasn’t saved". Nobody has to know one red from the other to read it.
 - **Groups are bands of film.** Each group of shots sits on a `tile` band with a row of sprocket holes along both edges. Each shot carries the number of its place on the roll.
 - **Two typefaces.** IBM Plex Mono for what the camera or the pipeline named or counted. IBM Plex Sans for everything else.
 - **Square corners.** A photo has 1px corners and a control has 2px. Only the play disc on a video is round.
@@ -45,8 +46,8 @@ Every screen uses the same tokens and components. Density is what changes.
 
 - Gradients, glows, textures, film grain on the interface, paper or leather effects, skeuomorphic controls.
 - A second accent, or amber on anything but the primary button, the marker and the focus ring. The pale `notice` of work under way is the one exception.
-- `keep` on anything but a kept shot. A green success message is wrong, and so is a red delete button.
-- A faded caption or a dimmed photo. A shot that is not kept looks as it did before the review. Crop mode alone shades a part of a photo: the part that goes.
+- `keep` on anything but a kept shot, or `reject` on anything but a rejected one. A green success message is wrong, and so is a red delete button. An error takes `error-ink`.
+- A faded caption, tag or focus ring. Two things alone dim a photo: a rejected shot on the contact sheet dims its picture and nothing else, and crop mode shades the part of a photo that goes.
 - A photo that looks other than it is without a word beside it: "Edited", "Quick version", "Edit not shown", "Showing the original", "Showing what is clipped".
 - A state shown by a mark or a colour alone. The caption always says it in words.
 - The words strip, frame (for a shot), develop or darkroom in anything the screen says. They are drawn. They are never written.

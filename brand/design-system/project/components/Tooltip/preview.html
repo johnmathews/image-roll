@@ -1,0 +1,54 @@
+<!-- @dsCard group="Messages" height=640 subtitle="One or two sentences about a control, on hover and on focus" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tooltip — preview</title>
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--canvas); color: var(--ink); font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  p, h1, h2, h3, h4, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
+  ul, ol { list-style: none; }
+  :focus-visible, .is-focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .glyph { width: 12px; height: 12px; flex: none; }
+  .glyph-error { width: 14px; height: 14px; flex: none; }
+  /* Labels that belong to this preview page and never to the app. */
+  .eg { color: var(--ink-secondary); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
+  .stack { display: grid; gap: var(--space-4); }
+  .eg-block { display: grid; gap: var(--space-1-5); min-width: 0; align-content: start; }
+  /* A piece of a window, so an edge is in sight. */
+  .window { position: relative; display: flex; gap: var(--space-2); padding: var(--space-3) var(--space-5); min-height: 132px; box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+  .window.is-end { justify-content: flex-end; padding-inline: var(--space-2); }
+  .window.is-phone { width: 343px; max-width: 100%; padding: var(--space-3); }
+  .tip-place { position: relative; display: inline-flex; align-self: flex-start; }
+  /* Under its button, from the button's left edge. Where the window ends too soon, it ends with the button's right edge. */
+  .tip { position: absolute; z-index: 1; top: calc(100% + var(--space-2)); left: 0; width: max-content; max-width: min(280px, calc(100vw - 2 * var(--space-2))); padding: var(--space-2) var(--space-3); box-sizing: border-box; background: var(--panel); color: var(--ink); border: 1px solid var(--control-border); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); text-align: left; visibility: hidden; }
+  .tip.is-end { left: auto; right: 0; }
+  .tip.is-shown, .btn:hover + .tip, .btn:focus-visible + .tip { visibility: visible; }
+</style>
+</head>
+<body>
+<div class="stack">
+<div class="eg-block"><p class="eg caption">With the pointer on the button</p>
+<div class="window"><span class="tip-place"><button class="btn btn-secondary label is-hover" type="button" aria-expanded="false" aria-describedby="tip-1">Suggestions</button><span class="tip caption is-shown" id="tip-1" role="tooltip">These sliders set which photo the app suggests in each group. They hide no photo and change nothing you kept.</span></span></div>
+</div>
+<div class="eg-block"><p class="eg caption">With keyboard focus, near the right edge of the window: it ends with its button</p>
+<div class="window is-end"><span class="tip-place"><button class="btn btn-secondary label is-focus" type="button" aria-expanded="false" aria-describedby="tip-2">Suggestions</button><span class="tip caption is-shown is-end" id="tip-2" role="tooltip">These sliders set which photo the app suggests in each group. They hide no photo and change nothing you kept.</span></span></div>
+</div>
+<div class="eg-block"><p class="eg caption">In a narrow window with a pointer or a keyboard: whole, inside the edges</p>
+<div class="window is-phone"><span class="tip-place"><button class="btn btn-secondary label is-focus" type="button" aria-expanded="false" aria-describedby="tip-3">Suggestions</button><span class="tip caption is-shown" id="tip-3" role="tooltip">These sliders set which photo the app suggests in each group. They hide no photo and change nothing you kept.</span></span></div>
+</div>
+<div class="eg-block"><p class="eg caption">Closed, and on a touch screen: the button alone</p>
+<div class="window is-phone" style="min-height:0"><span class="tip-place"><button class="btn btn-secondary label" type="button" aria-expanded="false" aria-describedby="tip-4">Suggestions</button><span class="tip caption" id="tip-4" role="tooltip">These sliders set which photo the app suggests in each group. They hide no photo and change nothing you kept.</span></span></div>
+</div>
+</div>
+<script></script>
+</body>
+</html>

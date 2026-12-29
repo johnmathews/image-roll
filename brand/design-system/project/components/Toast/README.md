@@ -3,7 +3,7 @@ One sentence about what just changed, with Undo or Redo beside it.
 ## Use
 
 - On `panel` with a 1px `control-border`, `radius-md` corners and `shadow-overlay`. `space-2` of padding, `space-3` before the text, `space-3` between the text and the button.
-- The text is one sentence in `body`, a fact in the past tense. A decision on one shot names it, because focus has already moved on to the next shot: "Kept DSCF4135.", "Cleared the keep on DSCF4135." A decision on many shots at once counts them: "Kept 3 shots." Stars say what changed (mockup `261216-star-ratings`): "Kept DSCF4128 with 3 stars." on a shot not kept before, "Rated DSCF4128 3 stars." on a keeper, "Cleared the stars on DSCF4128." ("the star" for one) for 0, and "Cleared the keep and the 3 stars on DSCF4128." for U on a rated keeper.
+- The text is one sentence in `body`, a fact in the past tense. A decision on one shot names it, because focus has already moved on to the next shot: "Kept DSCF4135.", "Cleared the keep on DSCF4135." A decision on many shots at once counts them: "Kept 3 shots." Stars say what changed (mockup `261216-star-ratings`): "Kept DSCF4128 with 3 stars." on a shot not kept before, "Rated DSCF4128 3 stars." on a keeper, "Cleared the stars on DSCF4128." ("the star" for one) for 0, and "Cleared the keep and the 3 stars on DSCF4128." for X or U on a rated keeper.
 - **R and A** (mockup `261228-turn-and-auto`) name the shot too, although it stays on screen, on the contact sheet, in the ShotDetail and in the LargeView:
 
 | After | Says | Undo |
@@ -32,7 +32,7 @@ One sentence about what just changed, with Undo or Redo beside it.
 
 - **Without a key:** a button that ⌘Z does not press has no keycap. That is "Open edits" everywhere, and in the EditView the Undo of another photo's Cancel, for ⌘Z there is the photo's own step back.
 - **Near a panel** it stands clear of it: at its left, or above a panel at the foot. In the ShotDetail that is the side panel, from the width at which it stands beside the photo. It never covers a button that the reader may press next.
-- A press that changes nothing has no toast: P on a kept shot, U on an undecided one, a star key on a shot that already has that rating, 0 on a shot with no stars. Focus still moves on. A is the exception: the shot stays, so only the toast can say that the key was heard.
+- A press that changes nothing has no toast: P on a kept shot, X or U on one that is not kept, a star key on a shot that already has that rating, 0 on a shot with no stars. Focus still moves on, and the cross on the photo says the rest: moving on never has a toast. A is the exception: the shot stays, so only the toast can say that the key was heard.
 - It stays for 8 seconds. The keys still undo and redo after the toast has gone.
 
 ## Undo and redo
@@ -41,24 +41,25 @@ One sentence about what just changed, with Undo or Redo beside it.
 
 | Where | One step |
 | --- | --- |
-| A roll | One key or button: keep, stars, clear, turn, auto exposure, "Keep picks", "Save edits". Also a press that changed nothing and moved on, such as X on an undecided shot |
+| A roll | One key or button: keep, stars, clear, turn, auto exposure, "Keep suggested photos", "Save edits". Also a press that changed no decision and moved on, such as X on a shot that is not kept |
 | The EditView | One change. A drag, or a quick run on one slider, is one. "Apply crop" is one |
 | Crop mode | One move, turn, ratio or straighten. A drag or a quick run is one |
 | The DefineScreen | One change |
 
 - **A new action after an undo** ends what Redo can put back.
-- **Moving is no action:** Undo passes over H, L and the arrows.
+- **Moving is no action:** Undo passes over H, J, K, L, the arrows and a click, and leaves the cross they drew.
+- **Undo puts back what the shot said before:** "Not viewed" on a shot nobody had moved on from, "Rejected" on one that was rejected.
 - **In a text field** ⌘Z is the browser's own, for what was typed. A NumberField is the exception: there it is the app's.
 - **"Approve roll" can't be undone.**
 
 | After | Says | Button |
 | --- | --- | --- |
-| Undo of a decision | "Undone. DSCF4135 is undecided again.", "Undone. DSCF4128 is kept with 3 stars again." or, for a keeper with no stars, "Undone. DSCF4128 is kept again." | Redo |
+| Undo of a decision | "Undone. DSCF4135 has no mark again.", "Undone. DSCF4136 is rejected again.", "Undone. DSCF4128 is kept with 3 stars again." or, for a keeper with no stars, "Undone. DSCF4128 is kept again." | Redo |
 | Redo of a decision | "Redone. DSCF4135 is kept again." | Undo |
-| Many shots | "Undone. 3 shots are undecided again.", then "Redone. 3 shots are kept again." When they differ: "Undone. 3 shots are back as they were." and "Redone. 3 shots are changed again." | The other one |
+| Many shots | "Undone. 3 shots have no mark again.", then "Redone. 3 shots are kept again." When they differ: "Undone. 3 shots are back as they were." and "Redone. 3 shots are changed again." | The other one |
 | Undo of an edit | "Undone. DSCF4133 has its earlier edits again.", or "has no edits again." | Redo |
 | Redo of an edit | "Redone. DSCF4133 has its later edits again.", or "has no edits again." | Undo |
-| Undo of a press that only moved on | "Back to DSCF4136. It was undecided already." | Redo |
+| Undo of a press that only moved on | "Back to DSCF4136. It has no mark again." when that press drew its cross, or "Back to DSCF4136. It was rejected already." | Redo |
 | Redo of that press | "Moved on from DSCF4136." | Undo |
 | Nothing is left | "Nothing to undo." or "Nothing to redo.", and in crop mode "Nothing to undo in this crop." or "Nothing to redo in this crop." | None |
 

@@ -1,4 +1,4 @@
-<!-- @dsCard group="Controls" height=1000 subtitle="One value on a slider, with its saved value and a hint, filled from its start or from 0 in the middle" -->
+<!-- @dsCard group="Controls" height=1300 subtitle="One value on a slider, with its saved value and a hint, filled from its start or from 0 in the middle" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -90,10 +90,26 @@
     .is-set .wslider kbd { display: none; }
     .is-set .wslider.is-chosen { --surface: var(--panel); background: none; box-shadow: none; }
   }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); box-sizing: border-box; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--ink); white-space: nowrap; cursor: pointer; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover, .btn-primary.is-hover { opacity: 0.88; }
+  .btn-secondary { border-color: var(--control-border); }
+  .btn-secondary:hover, .btn-secondary.is-hover, .btn-quiet:hover, .btn-quiet.is-hover { background: var(--tile); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .suggestions { display: grid; gap: var(--space-3); max-width: 340px; box-sizing: border-box; }
+  .suggest-note { display: grid; gap: var(--space-1); }
+  .suggest-items li { position: relative; padding-left: var(--space-4); }
+  .suggest-items li::before { content: "•"; position: absolute; left: var(--space-1); color: var(--ink-secondary); }
+  .suggest-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 </style>
 </head>
 <body>
 <div class="stack">
+<div class="eg-block"><p class="eg caption">The review app’s panel: its title, the first of its sliders and its buttons</p>
+<section class="on-panel suggestions" aria-labelledby="suggest-title"><h2 class="title-2" id="suggest-title">Suggestions</h2>
+<div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w0">Sharpness, whole photo</label><span class="wslider-value">0.80</span></div><span class="wslider-track" style="--d:0.2667"><input id="w0" type="range" min="0" max="3" step="0.05" value="0.8" style="--f:0.2667" aria-describedby="h0"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h0">How crisp the whole photo is, against the rest of the roll.</p></div>
+<div class="suggest-note caption" role="status"><p class="caption-strong">Suggestions change in 3 of 14 groups</p><ul class="suggest-items"><li>11 groups keep their suggested photo.</li><li>Your keeps stay as they are.</li></ul></div>
+<div class="suggest-actions"><button class="btn btn-secondary label" type="button">Reset to defaults</button><button class="btn btn-primary label" type="button">Save weights</button></div></section></div>
 <div class="row">
 <div class="eg-block"><p class="eg caption">At its default and saved value</p>
 <div class="wslider"><div class="wslider-top"><label class="body wslider-name" for="w1">Sharpness, whole photo</label><span class="wslider-value">0.80</span></div><span class="wslider-track" style="--d:0.2667"><input id="w1" type="range" min="0" max="3" step="0.05" value="0.8" style="--f:0.2667" aria-describedby="h1"><i class="wslider-default"></i></span><p class="caption wslider-hint" id="h1">How crisp the whole photo is, against the rest of the roll.</p></div></div>

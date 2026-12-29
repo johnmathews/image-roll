@@ -96,8 +96,14 @@ The ComparisonView's split line uses the track and the thumb alone, from 0 to 10
 
 The label and the hint, the range and the step, the unit if there is one, the value, the default, the saved value when it differs, and in a set which one is chosen.
 
+## The Suggestions panel
+
+- **Its title** is "Suggestions" in `title-2`, the word on the button that opens it. No line under it explains it: the button's Tooltip does.
+- **Its words speak of suggestions, never of picks:** "Suggestions change in 3 of 14 groups" / "11 groups keep their suggested photo." · "Your keeps stay as they are." With no change: "No change to the suggestions". While it checks: "Checking which suggestions change…". For a group: "The suggestion moves from shot 22 to shot 23".
+- A slider is still a weight and its button still reads "Save weights": the title says what the panel is for, and the weights are what it holds.
+
 ## In the app
 
 A `<label>` and an `<input type="range">`, so a keyboard, a touch and a screen reader work without a primitive. A set of sliders sits in a `<fieldset>` with a `<legend>`. Reka UI's Slider is not needed.
 
-The review app's scoring-weights panel (mockup `261217-weight-sliders`, A) holds one per signal the API lists, then a `line` rule and the blur floor. The panel is `panel` with `--surface` set to it, so each thumb's border matches the fill under it.
+The review app's "Suggestions" panel (mockup `261217-weight-sliders`, A, renamed in `261229-rows-and-picks`) holds one per signal the API lists, then a `line` rule and the blur floor. The panel is `panel` with `--surface` set to it, so each thumb's border matches the fill under it.

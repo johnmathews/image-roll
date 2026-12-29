@@ -1,6 +1,6 @@
 # Brand and design system
 
-**Status:** active. **Last updated:** 2026-12-28. **Last verified:** 2026-12-28 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
+**Status:** active. **Last updated:** 2026-12-29. **Last verified:** 2026-12-28 (`python3 scripts/check_design_system.py brand/design-system --complete`). **Supersedes:** none. **Covers:** `brand/design-system/`.
 
 > Purpose
 >
@@ -9,11 +9,11 @@
 
 ## 1. The direction
 
-The direction is Safelight with grease-pencil marks: warm near-black surfaces, one amber accent (and a pale amber `notice` for work under way, its one exception), groups of shots on bands of film, and a pencil loop round a kept shot. A shot is undecided or kept ([ADR-0013](adr/0013-keep-or-nothing.md)): the `reject` colour, the pencil cross, the rejected glyph and the dimmed photo of the first build are withdrawn ([brand design](brand-design.md) §10, call 49). Linear lends its density, its calm and its shortcuts kept in view. The darkroom lends the safelight, the contact sheet and the pencil. The app writes in plain words. The reasons, goals and anti-goals are in the [brand design](brand-design.md).
+The direction is Safelight with grease-pencil marks: warm near-black surfaces, one amber accent (and a pale amber `notice` for work under way, its one exception), groups of shots on bands of film, a pencil loop round a kept shot and a pencil cross through a rejected one. A shot under review reads Kept, Rejected or Not viewed ([ADR-0056](adr/0056-a-shot-is-viewed-or-not.md)). The `reject` colour, the cross, its glyph and the dimmed photo of the first build were withdrawn on 2026-12-12 and came back on 2026-12-29 ([brand design](brand-design.md) §10, calls 49 and 176). Linear lends its density, its calm and its shortcuts kept in view. The darkroom lends the safelight, the contact sheet and the pencil. The app writes in plain words. The reasons, goals and anti-goals are in the [brand design](brand-design.md).
 
 ## 2. The design system
 
-The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 46 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
+The design system is a private claude.ai artifact: <https://claude.ai/artifact/PXMu14tLrbx2CHuyHdmbGb>. `brand/design-system/SYSTEM.md` records the same URL. It holds the brand book, the tokens in 2 themes (dark first, then light), 47 components with live previews and guidelines, a cover, and the assets. Agents designing for image-roll read its README first.
 
 Its source lives in this repository, at the same paths the artifact uses.
 
@@ -85,3 +85,4 @@ A visual change starts as a mockup and waits for a pick before any code. Each qu
 | [261226-edit-not-shown](../brand/design-system/mockups/261226-edit-not-shown/README.md) | How the sheet and the search say that a photo is shown without its edit (#116, W12) | A: "Edit not shown" in the place of the "Edited" tag, and after the time in a search row, with no colour (2026-12-26). Call 160 in [brand-design.md](brand-design.md) §10 |
 | [261228-turn-and-auto](../brand/design-system/mockups/261228-turn-and-auto/README.md) | Where the keys R (turn) and A (auto exposure) show in the full-screen bar, and how the app says that a quick version is on screen | 1B, both in the bar and "0 Clear stars" out of it, and 2A, "Edited, quick version", on a tile "Quick version" (2026-12-28). In the system, calls 161 to 168 in [brand-design.md](brand-design.md) §10. In the app since #132 |
 | [261228-undo-and-redo](../brand/design-system/mockups/261228-undo-and-redo/README.md) | Which keys the toast's button shows for Undo and Redo, and what one press takes back | A: "Undo ⌘Z" and "Redo ⇧⌘Z", "Ctrl" on Windows and Linux, with Redo in the toast after an undo (2026-12-28). In the system, calls 170 to 175 in [brand-design.md](brand-design.md) §10 |
+| [261229-rows-and-picks](../brand/design-system/mockups/261229-rows-and-picks/README.md) | How the sheet keeps groups apart, how a rejected photo looks, and the words for a kept photo and for the app's tip (#116) | 1A with 1C behind a button, "One group per row"; 2A, the cross and the dimmed photo; 3B with "Suggested" for the tip; the photo size, "Kept only", the count of photos not viewed, and "Suggestions" with a tooltip (2026-12-29). In the system, with the new Tooltip, calls 176 to 192 in [brand-design.md](brand-design.md) §10 |

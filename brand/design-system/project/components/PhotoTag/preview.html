@@ -1,4 +1,4 @@
-<!-- @dsCard group="Shot" height=440 subtitle="The small solid tags over a photo: Pick, the formats, a video’s length" -->
+<!-- @dsCard group="Shot" height=460 subtitle="The small solid tags over a photo: Suggested, the formats, a video’s length" -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -16,7 +16,7 @@
   .eg { color: var(--ink-secondary); }
   /* A tag over a photo is solid, so its contrast never depends on the photo. */
   .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
-  .tag-pick { background: var(--ink); color: var(--on-ink); }
+  .tag-suggested { background: var(--ink); color: var(--on-ink); }
   .tag-play { width: 30px; height: 30px; padding: 0; border-radius: var(--radius-full); }
   .tag-play .glyph { margin-left: 2px; }
   .shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
@@ -38,7 +38,8 @@
   .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
   .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .state[data-state="kept"] { color: var(--keep); }
-  .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
+  .state[data-state="rejected"] { color: var(--reject); }
+  .state[data-state="not-viewed"] { color: var(--ink-secondary); }
   .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
   .stack { display: grid; gap: var(--space-4); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
@@ -64,7 +65,7 @@
 </svg>
 <div class="stack">
 <div class="row">
-<span class="tag tag-pick label-small">Pick</span>
+<span class="tag tag-suggested label-small">Suggested</span>
 <span class="tag code-small">Suggested skip</span>
 <span class="tag code-small">RAW+JPG</span>
 <span class="tag code-small">RAW</span>
@@ -76,20 +77,20 @@
 <span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span>
 </div>
 <div class="places">
-<div class="eg-block"><p class="eg caption">Pick at the top, the formats at the bottom</p>
-<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tag at-bottom code-small">RAW+JPG</span></div>
+<div class="eg-block"><p class="eg caption">Suggested at the top, the formats at the bottom</p>
+<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-suggested at-top label-small">Suggested</span><span class="tag at-bottom code-small">RAW+JPG</span></div>
 </div>
 <div class="eg-block"><p class="eg caption">The analysis suggests a skip</p>
 <div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-p5"/></svg></div><span class="tag at-top code-small">Suggested skip</span><span class="tag at-bottom code-small">HEIC+MOV</span></div>
 </div>
 <div class="eg-block"><p class="eg caption">A shot with edits: “Edited” after the formats</p>
-<div class="shot-photo"><div class="photo"><svg class="look-warm" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited</span></span></div>
+<div class="shot-photo"><div class="photo"><svg class="look-warm" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-suggested at-top label-small">Suggested</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edited</span></span></div>
 </div>
 <div class="eg-block"><p class="eg caption">A quick version of the edits, on a tile</p>
-<div class="shot-photo"><div class="photo"><svg class="look-quick" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Quick version</span></span></div>
+<div class="shot-photo"><div class="photo"><svg class="look-quick" viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-suggested at-top label-small">Suggested</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Quick version</span></span></div>
 </div>
 <div class="eg-block"><p class="eg caption">Edits that can’t be shown: “Edit not shown”, above the formats where both don’t fit</p>
-<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-pick at-top label-small">Pick</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edit not shown</span></span></div>
+<div class="shot-photo"><div class="photo"><svg viewBox="0 0 300 200" aria-hidden="true" focusable="false"><use href="#ph-s1"/></svg></div><span class="tag tag-suggested at-top label-small">Suggested</span><span class="tags-bottom"><span class="tag code-small">RAW+JPG</span><span class="tag code-small">Edit not shown</span></span></div>
 </div>
 <div class="eg-block"><p class="eg caption">A video: the play disc and its length</p>
 <div class="shot-photo"><div class="photo"><svg viewBox="0 0 320 180" aria-hidden="true" focusable="false"><use href="#ph-v1"/></svg></div><span class="tag at-bottom code-small">MOV 4K</span><span class="tag tag-play"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2.4v7.2L9.6 6z" fill="currentColor"/></svg></span><span class="tag at-end code-small">0:42</span></div>

@@ -23,7 +23,7 @@
   kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--space-1); box-sizing: border-box; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--tile); color: var(--ink); font: 500 11px/1 var(--font-mono), system-ui, "Apple Symbols", "Segoe UI Symbol", sans-serif; }
   /* A tag over a photo is solid, so its contrast never depends on the photo. */
   .tag { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); height: 18px; padding: 0 var(--space-1-5); box-sizing: border-box; border-radius: var(--radius-sm); background: var(--canvas); color: var(--ink); white-space: nowrap; }
-  .tag-pick { background: var(--ink); color: var(--on-ink); }
+  .tag-suggested { background: var(--ink); color: var(--on-ink); }
   .tag-play { width: 30px; height: 30px; padding: 0; border-radius: var(--radius-full); }
   .tag-play .glyph { margin-left: 2px; }
   .shot { min-width: 0; display: grid; gap: var(--space-2); align-content: start; border-radius: var(--radius-md); }
@@ -45,7 +45,8 @@
   .score .caption { margin-right: var(--space-1); color: var(--ink-secondary); }
   .state { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
   .state[data-state="kept"] { color: var(--keep); }
-  .state[data-state="undecided"], .state[data-state="video"] { color: var(--ink-secondary); }
+  .state[data-state="rejected"] { color: var(--reject); }
+  .state[data-state="not-viewed"] { color: var(--ink-secondary); }
   .rank, .unscored { color: var(--ink-secondary); white-space: nowrap; }
   .touch { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line); background: var(--canvas); }
   .touch .btn { flex: 1; height: 36px; padding: 0 var(--space-1-5); }
@@ -147,7 +148,7 @@
 <aside class="detail-side" aria-label="About this shot">
 <div class="detail-title">
 <h1 class="title-1"><span class="shot-no">28</span>DSCF4133</h1>
-<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="tag tag-pick label-small">Pick</span></div>
+<div class="cap-row"><span class="state caption" data-state="not-viewed"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Not viewed</span><span class="tag tag-suggested label-small">Suggested</span></div>
 </div>
 <section class="detail-stars">
 <h2 class="detail-h caption">Stars</h2>
@@ -228,7 +229,7 @@
 <aside class="detail-side is-alone" aria-label="About this shot, edited">
 <div class="detail-title">
 <h1 class="title-1"><span class="shot-no">24</span>DSCF4112</h1>
-<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span></div>
+<div class="cap-row"><span class="state caption" data-state="not-viewed"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Not viewed</span></div>
 </div>
 <section>
 <h2 class="detail-h caption">Edits</h2>
@@ -247,7 +248,7 @@
 <aside class="detail-side is-alone" aria-label="About this shot, a quick version">
 <div class="detail-title">
 <h1 class="title-1"><span class="shot-no">28</span>DSCF4133</h1>
-<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span></div>
+<div class="cap-row"><span class="state caption" data-state="not-viewed"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Not viewed</span></div>
 </div>
 <section>
 <h2 class="detail-h caption">Edits</h2>
@@ -262,7 +263,7 @@
 <aside class="detail-side is-alone" aria-label="About this shot, a suggested skip">
 <div class="detail-title">
 <h1 class="title-1"><span class="shot-no">25</span>DSCF4130</h1>
-<div class="cap-row"><span class="state caption" data-state="undecided"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>Undecided</span><span class="tag code-small">Suggested skip</span></div>
+<div class="cap-row"><span class="state caption-strong" data-state="rejected"><svg class="glyph" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Rejected</span><span class="tag code-small">Suggested skip</span></div>
 </div>
 <dl class="facts">
 <div><dt class="caption">Score</dt><dd class="code">38</dd></div>

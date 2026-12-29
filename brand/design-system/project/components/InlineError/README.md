@@ -18,7 +18,7 @@ What failed, what is safe, and the one thing to do about it, shown where the fai
 | Failure | Says | Action |
 | --- | --- | --- |
 | A preview | "The preview for DSCF4138 didn’t load." "The original is safe on the server." | "Retry preview" |
-| A decision the server refused | "The keep for DSCF4129 wasn’t saved." "DSCF4129 is still undecided." Then the server’s reason in `caption` and `ink-secondary`. With no answer from the server: "DSCF4129 is still undecided." · "The server didn’t answer." / "Check that it is running, then retry." | "Retry keep", "Show shot", "Dismiss message" |
+| A decision the server refused | "The keep for DSCF4129 wasn’t saved." "DSCF4129 isn’t kept." Then the server’s reason in `caption` and `ink-secondary`. With no answer from the server: "DSCF4129 isn’t kept." · "The server didn’t answer." / "Check that it is running, then retry." | "Retry keep", "Show shot", "Dismiss message" |
 | A decision the server did not answer in time | "It isn’t known whether the keep for DSCF4129 was saved." / "The server didn’t answer in time." · "DSCF4129 shows what the server last confirmed." / "Check it, then retry or dismiss this message." | The same three |
 | A turn or an exposure the server refused (R and A) | "The turn of DSCF4133 wasn’t saved." or "The exposure of DSCF4133 wasn’t set." "DSCF4133 shows only the changes that were saved.": other turns of it can be. Then the server’s reason, as for a decision. Turns that failed one after another share one panel: "2 turns of DSCF4133 weren’t saved." | "Retry turn" or "Retry auto exposure", "Show shot", "Dismiss message" |
 | A turn the server did not answer in time | "It isn’t known whether the turn of DSCF4133 was saved." / "The server didn’t answer in time." · "DSCF4133 shows what the server last confirmed." / "Check it, then turn it again or dismiss this message." | "Show shot", "Dismiss message". No retry: it could turn the photo twice |
@@ -58,12 +58,13 @@ A keep the server refused, or a keep it would not clear, is the one failure that
 - Several stack, one panel each, `space-3` apart, the newest first. A second refusal for the same shot replaces the first. Past half the window's height the stack scrolls in itself, so the sheet stays in view.
 - The shot's ShotTile says the same in its caption, "Keep wasn’t saved".
 - **A refused turn or exposure** sits in the same place under the same rules. The photo goes back to what is saved. Only a later turn settles a turn, and only a later exposure an exposure.
+- **A shot whose "viewed" mark did not reach the server** has no message: the app sends it again with the next ones, and nothing about the approval depends on it.
 - While one shows, ApproveRoll is off. An approval would act on a decision the reviewer did not mean.
 - A failed undo or redo sits in the same place with "Retry undo" or "Retry redo", and "Dismiss message".
 
 ## Never
 
-`keep` or `accent` for an error, or for the result note. `error-ink` for a discarded or rejected shot: that is no error. A paragraph of several facts: they are a list. An error code before the sentence. An error in a Toast.
+`keep` or `accent` for an error, or for the result note. `error-ink` for a rejected shot: that is no error, and it has `reject`. `reject` for an error. A paragraph of several facts: they are a list. An error code before the sentence. An error in a Toast.
 
 ## You provide
 

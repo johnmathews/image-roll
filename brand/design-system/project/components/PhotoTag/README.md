@@ -9,7 +9,7 @@ A small solid tag over a photo: the analysis's suggestion, the shot's file forma
 
 | Tag | Looks | Where | Says |
 | --- | --- | --- | --- |
-| Pick | `ink` fill, `on-ink` text, `label-small` | Top left | The analysis ranks this shot best in its group. One or two per group |
+| Suggested | `ink` fill, `on-ink` text, `label-small` | Top left | The analysis ranks this shot best in its group. One or two per group |
 | Suggested skip | `canvas`, `ink`, `code-small` | Top left | The analysis found a clear failure: closed eyes, a blurred subject, an exact duplicate |
 | Formats | `canvas`, `ink`, `code-small` | Bottom left | The shot's files, joined by a plus sign: "RAW+JPG", "RAW", "JPG", "HEIC", "HEIC+MOV" |
 | Edited | `canvas`, `ink`, `code-small` | Bottom left, `space-1` after the formats | The photo is drawn with the edits saved for it, or that picture is on its way. Where there is no photo to see ("Preview didn’t load.", "Set aside", "Deleted", "No preview") it says only that the shot has edits |
@@ -21,15 +21,16 @@ A small solid tag over a photo: the analysis's suggestion, the shot's file forma
 | Play disc | 30px, `canvas`, `radius-full`, the triangle glyph | Centre | This shot is a video |
 
 - A RAW file from any camera reads "RAW". A rendered file reads its own format. A video reads its container and resolution: "MOV 4K".
-- Pick and Suggested skip never share a photo.
+- Suggested and Suggested skip never share a photo.
+- "Suggested" is the app's tip (mockup `261229-rows-and-picks`, 3B). It does not say "pick", because picking is what the reviewer does.
 
 ## States
 
-A tag has none. It does not change when the shot is kept or focused.
+A tag has none. It does not change when the shot is kept, rejected or focused: a rejected photo dims under it and the tag does not.
 
 ## Never
 
-`keep` or `accent` on a tag. A suggestion is a hint and never a state. A see-through tag. Two tags in one corner: "Edited", its two quick versions or "Edit not shown" with the formats is the one exception, for both say which picture this is, and Pick may hold the corner above.
+`keep`, `reject` or `accent` on a tag. A suggestion is a hint and never a state. A see-through tag. Two tags in one corner: "Edited", its two quick versions or "Edit not shown" with the formats is the one exception, for both say which picture this is, and Suggested may hold the corner above.
 
 ## You provide
 
